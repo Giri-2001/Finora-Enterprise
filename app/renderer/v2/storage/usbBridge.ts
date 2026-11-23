@@ -267,12 +267,22 @@ interface FinoraAndroidUsbPlugin {
 // ANDROID CAPACITOR PLUGIN
 // ============================================================
 
-const finoraAndroidUsbPlugin =
-  registerPlugin<
-    FinoraAndroidUsbPlugin
-  >(
-    "FinoraUsb",
-  );
+const finoraAndroidUsbPlugin = (() => {
+  if (Capacitor.getPlatform() !== "android") {
+    return {} as FinoraAndroidUsbPlugin;
+  }
+
+  const registry = globalThis as typeof globalThis & {
+    __paisaruleFinoraUsbPlugin?: unknown;
+  };
+
+  if (!registry.__paisaruleFinoraUsbPlugin) {
+    registry.__paisaruleFinoraUsbPlugin =
+      registerPlugin<FinoraAndroidUsbPlugin>("FinoraUsb");
+  }
+
+  return registry.__paisaruleFinoraUsbPlugin as FinoraAndroidUsbPlugin;
+})();
 
 // ============================================================
 // ELECTRON BRIDGE RESOLUTION

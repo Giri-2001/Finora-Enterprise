@@ -3065,7 +3065,7 @@ function PaisaruleVerifiedAdminShell() {
     let inFlight = false;
 
     async function recheck() {
-      if (disposed || inFlight) return;
+      if (disposed || inFlight || !token) return;
 
       inFlight = true;
       const revision = revisionRef.current;
