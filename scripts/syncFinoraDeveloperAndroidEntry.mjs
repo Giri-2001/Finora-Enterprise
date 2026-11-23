@@ -9,7 +9,7 @@ const target = resolve(
 const html = await readFile(source, "utf8");
 
 if (
-  !html.includes("FINORA Control Center") ||
+  !html.includes("PAISARULE Control Center") ||
   !/controlCenter-[^"']+\.(js|css)/.test(html)
 ) {
   throw new Error(

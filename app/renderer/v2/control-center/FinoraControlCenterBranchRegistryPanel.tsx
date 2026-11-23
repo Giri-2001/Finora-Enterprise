@@ -2907,7 +2907,7 @@ export default function FinoraControlCenterBranchRegistryPanel({
                   "pointer",
               }}
             >
-              FINORA Prices
+              PAISARULE Prices
             </button>
           )}
           {directoryMode && !openedBranch && (

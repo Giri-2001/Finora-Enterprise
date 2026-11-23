@@ -1,3 +1,4 @@
+import type { FinoraOwnerAuthorityScope } from "./finoraOwnerAuthorityScope.js";
 ﻿// ============================================================
 // FINORA ENTERPRISE OS
 // PORTABLE BRANCH AUTH V2 CREDENTIAL ROTATION RECOVERY SERVICE
@@ -42,6 +43,7 @@ import type {
 export interface FinoraPortableBranchAuthCredentialRotationRecoveryV2Input {
   portableStore:
     FinoraPortableBranchAuthV2Store;
+  scope?: FinoraOwnerAuthorityScope;
 }
 
 export interface FinoraPortableBranchAuthCredentialRotationRecoveredTransactionV2 {
@@ -161,7 +163,7 @@ async function recoverCredentialRotationsV2Internal(
   }
 
   const storeResult =
-    await readFinoraControlStore();
+    await readFinoraControlStore(input.scope);
 
   if (
     !storeResult.success ||
@@ -257,6 +259,7 @@ async function recoverCredentialRotationsV2Internal(
         transaction,
         portableStore:
           input.portableStore,
+        scope: input.scope,
       });
 
     if (!result.success) {

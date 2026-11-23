@@ -597,7 +597,7 @@ export default function FinoraControlCenterIncomePricingPanel({
                 "#f8fafc",
             }}
           >
-            FINORA Prices
+            PAISARULE Prices
           </div>
 
           <div

@@ -24,14 +24,14 @@ export default function FinoraControlCenterHeaderPrices() {
           whiteSpace: "nowrap",
         }}
       >
-        FINORA Prices
+        PAISARULE Prices
       </button>
 
       {open && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="FINORA Prices"
+          aria-label="PAISARULE Prices"
           style={{
             position: "fixed",
             inset: 0,

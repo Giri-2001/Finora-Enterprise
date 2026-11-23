@@ -11,6 +11,9 @@ import {
 } from "./finoraPortableFreshDeviceHydrationCoordinator.js";
 
 import type {
+  FinoraOwnerAuthorityScope,
+} from "./finoraOwnerAuthorityScope.js";
+import type {
   FinoraFreshDeviceBootstrapHydrationPlan,
 } from "./finoraPortableFreshDeviceBootstrapCoordinator.js";
 
@@ -25,6 +28,7 @@ import type {
 export async function hydrateFinoraPortableFreshDeviceFromPlan(
   plan:
     FinoraFreshDeviceBootstrapHydrationPlan,
+  scope?: FinoraOwnerAuthorityScope,
 ): Promise<
   FinoraPortableFreshDeviceHydrationResult
 > {
@@ -41,6 +45,7 @@ export async function hydrateFinoraPortableFreshDeviceFromPlan(
           const result =
             await applyFinoraPortableFreshDeviceHydrationState(
               input,
+              scope,
             );
 
           if (

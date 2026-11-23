@@ -196,6 +196,23 @@ export function registerFinoraBranchLoginSessionHandlers(
         storageMode: "LOCAL" | "USB";
       },
     ) => Promise<boolean>,
+  // Trusted Main-process callback only.
+  // This is a candidate handoff, NOT credential authorization.
+  onVerifiedFirstLoginSetup?:
+    (input: {
+      sender: object;
+      session: {
+        sessionId: string;
+        userId: string;
+        ownerId: string;
+        businessId: string;
+        branchId: string;
+      };
+    }) => Promise<void>,
+  // Trusted Main-process notification for every fresh login attempt.
+  // Called before any credential authentication begins.
+  onFirstLoginAttempt?:
+    (sender: object) => void,
 ): void {
   if (
     loginSessionHandlersRegistered
@@ -238,6 +255,14 @@ export function registerFinoraBranchLoginSessionHandlers(
         event.sender,
         loginGeneration,
       );
+      // Clear previous Owner's first-login completion authority
+      // before attempting any new login from this trusted sender.
+      try {
+        onFirstLoginAttempt?.(event.sender);
+      } catch {
+        return serviceFailure();
+      }
+
 
       let loginResult:
         Awaited<ReturnType<typeof createFinoraBranchLoginSession>>
@@ -503,6 +528,36 @@ export function registerFinoraBranchLoginSessionHandlers(
         }
       }
 
+      // FIRST_LOGIN_TRUSTED_HANDOFF_V1
+      // Only the current trusted sender's successful REAL Owner login
+      // can nominate a first-login completion authority.
+      // The Main-process consumer MUST independently verify scope.
+      if (
+        onVerifiedFirstLoginSetup &&
+        finoraLoginGenerationBySender.get(event.sender) ===
+          loginGeneration &&
+        !event.sender.isDestroyed() &&
+        loginResult?.success === true &&
+        loginResult.data.role === "OWNER" &&
+        loginResult.data.dataContext === "REAL" &&
+        loginResult.data.credentialChangeRequired === true
+      ) {
+        try {
+          await onVerifiedFirstLoginSetup({
+            sender: event.sender,
+            session: {
+              sessionId: loginResult.data.sessionId,
+              userId: loginResult.data.userId,
+              ownerId: loginResult.data.ownerId,
+              businessId: loginResult.data.businessId,
+              branchId: loginResult.data.branchId,
+            },
+          });
+        } catch {
+          // Never enter credential setup after a failed trusted handoff.
+          return serviceFailure();
+        }
+      }
       return loginResult ?? serviceFailure();
     },
   );

@@ -319,6 +319,8 @@ GET_SERVER_FOUR_PLAN_PRICING:
 
 GET_SERVER_BRANCH_DIRECTORY:
     "finora:control-center:get-server-branch-directory",
+  GET_PENDING_REGISTRATION_APPLICATIONS:
+    "finora:control-center:get-pending-registration-applications",
 
   GET_BRANCH_REGISTRY:
     "finora:control-center:get-branch-registry",
@@ -2332,6 +2334,107 @@ registerFinoraDeveloperSecurityControlCenterHandler(
       });
     },
   );
+  // PAISARULE C5-T2-R10-D
+  // Developer unlock is enforced by the protected IPC wrapper.
+  // Main Process alone owns the local Admin token.
+  registerFinoraDeveloperProtectedControlCenterHandler(
+    FINORA_CONTROL_CENTER_IPC_CHANNELS.GET_PENDING_REGISTRATION_APPLICATIONS,
+    async (event) => {
+      if (!isTrustedFinoraControlCenterRenderer(event.senderFrame)) {
+        return failure("REGISTRATION_RENDERER_NOT_TRUSTED");
+      }
+
+      if (process.env.RAILWAY_PROJECT_ID) {
+        return failure("REGISTRATION_ADMIN_LOCAL_ONLY");
+      }
+
+      const token =
+        process.env.PAISARULE_REGISTRATION_ADMIN_LOCAL_TOKEN;
+
+      if (
+        typeof token !== "string" ||
+        !/^[A-Za-z0-9_-]{43,128}$/.test(token)
+      ) {
+        return failure("REGISTRATION_ADMIN_LOCAL_TOKEN_REQUIRED");
+      }
+
+      return executePrivileged(async () => {
+        const response = await fetch(
+          "http://127.0.0.1:55440/registration/admin/applications/pending",
+          {
+            method: "GET",
+            redirect: "error",
+            cache: "no-store",
+            headers: {
+              Authorization: `Bearer ${token}`
+            },
+            signal: AbortSignal.timeout(5000)
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error(
+            response.status === 401 || response.status === 403
+              ? "REGISTRATION_ADMIN_ACCESS_DENIED"
+              : "REGISTRATION_ADMIN_API_UNAVAILABLE"
+          );
+        }
+
+        const contentType =
+          response.headers.get("content-type") || "";
+
+        if (!contentType.includes("application/json")) {
+          throw new Error("REGISTRATION_ADMIN_RESPONSE_INVALID");
+        }
+
+        const text = await response.text();
+
+        if (text.length > 200000) {
+          throw new Error("REGISTRATION_ADMIN_RESPONSE_TOO_LARGE");
+        }
+
+        const result: unknown = JSON.parse(text);
+
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !("success" in result) ||
+          result.success !== true ||
+          !("applications" in result) ||
+          !Array.isArray(result.applications) ||
+          result.applications.length > 100
+        ) {
+          throw new Error("REGISTRATION_ADMIN_RESPONSE_INVALID");
+        }
+
+        const valid = result.applications.every(
+          (item: unknown) =>
+            item !== null &&
+            typeof item === "object" &&
+            "registrationIntentId" in item &&
+            typeof item.registrationIntentId === "string" &&
+            "businessName" in item &&
+            typeof item.businessName === "string" &&
+            "reviewDueAt" in item &&
+            typeof item.reviewDueAt === "string" &&
+            "remainingSeconds" in item &&
+            typeof item.remainingSeconds === "number" &&
+            Number.isFinite(item.remainingSeconds) &&
+            "approvalStatus" in item &&
+            item.approvalStatus === "PENDING"
+        );
+
+        if (!valid) {
+          throw new Error("REGISTRATION_ADMIN_RECORD_INVALID");
+        }
+
+        return {
+          applications: result.applications
+        };
+      });
+    },
+  );
+
 registerFinoraDeveloperProtectedControlCenterHandler(
     FINORA_CONTROL_CENTER_IPC_CHANNELS.GET_SERVER_BRANCH_DIRECTORY,
     async (event, query: unknown) => {

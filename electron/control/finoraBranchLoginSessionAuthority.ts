@@ -1,3 +1,4 @@
+import type { FinoraOwnerAuthorityScope } from "./finoraOwnerAuthorityScope.js";
 /* ============================================================
    FINORA ENTERPRISE OS
 
@@ -360,7 +361,9 @@ interface FinoraBranchLoginSessionRecord {
   sessionId:
     string;
 
-  credentialId:
+    verifiedOwnerScope?: FinoraOwnerAuthorityScope;
+
+credentialId:
     string;
 
   selectedStorageMode:
@@ -924,6 +927,8 @@ async function authorizePrincipal(
 
   trustedObservedNow?:
     Date,
+
+  verifiedOwnerScope?: FinoraOwnerAuthorityScope,
 ): Promise<
   FinoraBranchAuthorizationResult
 > {
@@ -959,6 +964,7 @@ async function authorizePrincipal(
         principal.branchId,
     },
       trustedObservedNow,
+      verifiedOwnerScope,
     );
 
   if (
@@ -1148,6 +1154,7 @@ async function authorizePrincipal(
       principal.businessId,
       principal.branchId,
       requestedStorageMode,
+      verifiedOwnerScope,
     );
 
   if (
@@ -1162,7 +1169,7 @@ async function authorizePrincipal(
 
       error:
         entitlementResult.error ??
-          "Unable to verify FINORA storage entitlement.",
+          "Unable to verify PAISARULE storage entitlement.",
     };
   }
 
@@ -1196,7 +1203,7 @@ async function authorizePrincipal(
         "STORAGE_ENTITLEMENT_DENIED",
 
       error:
-        `No active ${requestedStorageMode} storage entitlement exists for this FINORA login.`,
+        `No active ${requestedStorageMode} storage entitlement exists for this PAISARULE login.`,
     };
   }
 
@@ -1229,6 +1236,9 @@ export type FinoraBranchFreshDeviceRecoveryResult =
   | {
       success:
         true;
+
+      /** Trusted Main-process recovery result only. */
+      verifiedOwnerScope?: FinoraOwnerAuthorityScope;
     }
   | Extract<
       FinoraBranchLoginResult,
@@ -1286,6 +1296,8 @@ export async function createFinoraBranchLoginSession(
         "A valid FINORA login request is required.",
     };
   }
+
+  let recoveryVerifiedScope: FinoraOwnerAuthorityScope | undefined;
 
   let authenticationResult =
     await authenticateFinoraBranchCredential({
@@ -1347,6 +1359,8 @@ export async function createFinoraBranchLoginSession(
       return recoveryResult;
     }
 
+    recoveryVerifiedScope = recoveryResult.verifiedOwnerScope;
+
     authenticationResult =
       await authenticateFinoraBranchCredential({
         username:
@@ -1354,7 +1368,9 @@ export async function createFinoraBranchLoginSession(
 
         password:
           request.password,
-      });
+      },
+        recoveryResult.verifiedOwnerScope,
+      );
   }
 
   if (
@@ -1422,7 +1438,7 @@ export async function createFinoraBranchLoginSession(
   // ----------------------------------------------------------
 
   const legacyControlStoreResult =
-    await readFinoraControlStore();
+    await readFinoraControlStore(recoveryVerifiedScope);
 
   if (
     !legacyControlStoreResult.success ||
@@ -1630,7 +1646,7 @@ export async function createFinoraBranchLoginSession(
     }
 
     const repairedControlStoreResult =
-      await readFinoraControlStore();
+      await readFinoraControlStore(recoveryVerifiedScope);
 
     if (
       !repairedControlStoreResult.success ||
@@ -1853,12 +1869,29 @@ export async function createFinoraBranchLoginSession(
       principal,
       request.storageMode,
       new Date(serverTimeResult.data.serverTimeMs),
+      recoveryVerifiedScope,
     );
 
   if (
     !authorizationResult.success
   ) {
     return authorizationResult;
+  }
+
+  if (
+    recoveryVerifiedScope &&
+    (
+      recoveryVerifiedScope.userId !== principal.userId ||
+      recoveryVerifiedScope.ownerId !== principal.ownerId ||
+      recoveryVerifiedScope.businessId !== principal.businessId ||
+      recoveryVerifiedScope.branchId !== principal.branchId
+    )
+  ) {
+    return {
+      success: false,
+      errorCode: "AUTHENTICATION_FAILED",
+      error: "Verified Owner scope does not match authenticated principal.",
+    };
   }
 
   pruneExpiredSessions();
@@ -1876,6 +1909,8 @@ export async function createFinoraBranchLoginSession(
   const record:
     FinoraBranchLoginSessionRecord = {
       sessionId,
+
+      verifiedOwnerScope: recoveryVerifiedScope,
 
       credentialId:
         principal.credentialId,
@@ -1992,7 +2027,7 @@ export async function resolveFinoraBranchOperationalSessionContext(
   }
 
   const storeResult =
-    await readFinoraControlStore();
+    await readFinoraControlStore(record.verifiedOwnerScope);
 
   if (
     !storeResult.success ||
@@ -2046,7 +2081,25 @@ export async function resolveFinoraBranchOperationalSessionContext(
     };
   }
 
-  const principal =
+    if (
+    record.verifiedOwnerScope &&
+    (
+      credential.userId !== record.verifiedOwnerScope.userId ||
+      credential.ownerId !== record.verifiedOwnerScope.ownerId ||
+      credential.businessId !== record.verifiedOwnerScope.businessId ||
+      credential.branchId !== record.verifiedOwnerScope.branchId
+    )
+  ) {
+    activeSessions.delete(request.sessionId);
+
+    return {
+      success: false,
+      errorCode: "SESSION_INVALID",
+      error: "Session Owner identity no longer matches its verified scope.",
+    };
+  }
+
+const principal =
     toPrincipalFromCredential(
       credential,
     );
@@ -2056,6 +2109,7 @@ export async function resolveFinoraBranchOperationalSessionContext(
       principal,
       record.selectedStorageMode,
       resolveSessionAuthoritativeNow(record, monotonicNowMs()),
+      record.verifiedOwnerScope,
     );
 
   if (
@@ -2119,6 +2173,66 @@ export async function resolveFinoraBranchOperationalSessionContext(
   };
 }
 
+// ============================================================
+// SERVER-VERIFIED FIRST LOGIN OWNER SCOPE
+//
+// Main-process use only. A locally authenticated session without
+// server-verified Owner scope is never sufficient for credential
+// rotation. Revalidate live session and fail closed.
+// ============================================================
+
+export async function resolveFinoraVerifiedFirstLoginOwnerScope(
+  sessionId: string,
+): Promise<FinoraOwnerAuthorityScope | null> {
+  if (typeof sessionId !== "string" || !sessionId.trim()) {
+    return null;
+  }
+
+  const record = activeSessions.get(sessionId);
+  const signedScope = record?.verifiedOwnerScope;
+
+  if (!record || !signedScope) {
+    return null;
+  }
+
+  try {
+    const validation =
+      await resolveFinoraBranchOperationalSessionContext({
+        sessionId,
+      });
+
+    if (!validation.success) {
+      return null;
+    }
+
+    // Protect against invalidation or replacement while awaiting.
+    if (activeSessions.get(sessionId) !== record) {
+      return null;
+    }
+
+    const principal = validation.data.principal;
+
+    if (
+      validation.data.session.role !== "OWNER" ||
+      principal.dataContext !== "REAL" ||
+      principal.userId !== signedScope.userId ||
+      principal.ownerId !== signedScope.ownerId ||
+      principal.businessId !== signedScope.businessId ||
+      principal.branchId !== signedScope.branchId
+    ) {
+      return null;
+    }
+
+    return {
+      userId: signedScope.userId,
+      ownerId: signedScope.ownerId,
+      businessId: signedScope.businessId,
+      branchId: signedScope.branchId,
+    };
+  } catch {
+    return null;
+  }
+}
 // ============================================================
 // SESSION ACTIVITY
 //

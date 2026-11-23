@@ -45,6 +45,12 @@ import { app, safeStorage } from "electron";
 import path from "node:path";
 
 import fs from "node:fs/promises";
+import {
+  resolveFinoraOwnerAuthorityDirectory,
+} from "./finoraOwnerAuthorityScope.js";
+import type {
+  FinoraOwnerAuthorityScope,
+} from "./finoraOwnerAuthorityScope.js";
 
 import {
   loadFinoraInstallationBindingVault,
@@ -3918,11 +3924,15 @@ function createEmptyControlStore(): FinoraControlStorePackage {
 // FILE PATH
 // ============================================================
 
-function getControlDirectory(): string {
+function getControlDirectory(scope?: FinoraOwnerAuthorityScope): string {
   if (!app.isReady()) {
     throw new Error(
       "FINORA Control Store is unavailable before Electron app readiness.",
     );
+  }
+
+  if (scope !== undefined) {
+    return resolveFinoraOwnerAuthorityDirectory(app.getPath("userData"), scope);
   }
 
   return path.join(
@@ -3932,8 +3942,8 @@ function getControlDirectory(): string {
   );
 }
 
-function getControlFile(): string {
-  return path.join(getControlDirectory(), CONTROL_FILE_NAME);
+function getControlFile(scope?: FinoraOwnerAuthorityScope): string {
+  return path.join(getControlDirectory(scope), CONTROL_FILE_NAME);
 }
 
 // ============================================================
@@ -4004,6 +4014,7 @@ async function decryptControlPayload(
 
 async function persistControlStorePackage(
   controlStore: FinoraControlStorePackage,
+  scope?: FinoraOwnerAuthorityScope,
 ): Promise<void> {
   if (!isControlStorePackage(controlStore)) {
     throw new Error(
@@ -4011,9 +4022,9 @@ async function persistControlStorePackage(
     );
   }
 
-  const controlDirectory = getControlDirectory();
+  const controlDirectory = getControlDirectory(scope);
 
-  const controlFile = getControlFile();
+  const controlFile = getControlFile(scope);
 
   const temporaryFile = `${controlFile}.tmp`;
 
@@ -4033,9 +4044,9 @@ async function persistControlStorePackage(
   await fs.rename(temporaryFile, controlFile);
 }
 
-async function controlFileExists(): Promise<boolean> {
+async function controlFileExists(scope?: FinoraOwnerAuthorityScope): Promise<boolean> {
   try {
-    await fs.access(getControlFile());
+    await fs.access(getControlFile(scope));
 
     return true;
   } catch {
@@ -4047,15 +4058,17 @@ async function controlFileExists(): Promise<boolean> {
 // READ CONTROL STORE
 // ============================================================
 
-export async function readFinoraControlStore(): Promise<
+export async function readFinoraControlStore(
+  scope?: FinoraOwnerAuthorityScope,
+): Promise<
   FinoraControlStoreResult<FinoraControlStorePackage>
 > {
   try {
-    if (!(await controlFileExists())) {
+    if (!(await controlFileExists(scope))) {
       return success(createEmptyControlStore());
     }
 
-    const encrypted = await fs.readFile(getControlFile());
+    const encrypted = await fs.readFile(getControlFile(scope));
 
     if (encrypted.length === 0) {
       return failure("FINORA Control Store file is empty.");
@@ -4083,7 +4096,7 @@ export async function readFinoraControlStore(): Promise<
     }
 
     if (decrypted.shouldReEncrypt) {
-      await persistControlStorePackage(parsed);
+      await persistControlStorePackage(parsed, scope);
     }
 
     return success(parsed);
@@ -4503,10 +4516,11 @@ export async function findFinoraStorageEntitlement(
   businessId: string,
   branchId: string,
   storageMode: FinoraControlStorageMode,
+  scope?: FinoraOwnerAuthorityScope,
 ): Promise<
   FinoraControlStoreResult<FinoraControlStorageEntitlement | undefined>
 > {
-  const currentResult = await readFinoraControlStore();
+  const currentResult = await readFinoraControlStore(scope);
 
   if (!currentResult.success || !currentResult.data) {
     return failure(
@@ -10055,12 +10069,14 @@ export interface FinoraPortableBranchAuthV2PendingCredentialRotationReadResult {
 }
 export interface FinoraPortableBranchAuthV2CredentialRotationPrepareInput {
   transaction: FinoraPortableBranchAuthCredentialRotationTransactionV2;
+  scope?: FinoraOwnerAuthorityScope;
 }
 
 export interface FinoraPortableBranchAuthV2CredentialRotationTransitionInput {
   transactionId: string;
 
   transitionedAt: string;
+  scope?: FinoraOwnerAuthorityScope;
 }
 
 export interface FinoraPortableBranchAuthV2CredentialRotationMutationResult {
@@ -10081,7 +10097,7 @@ function portableBranchAuthV2CredentialRotationTransactionsEqual(
 }
 
 async function readPendingPortableBranchAuthV2CredentialRotationInternal(
-  credentialId: string,
+  credentialId: string, scope?: FinoraOwnerAuthorityScope
 ): Promise<
   FinoraControlStoreResult<FinoraPortableBranchAuthV2PendingCredentialRotationReadResult>
 > {
@@ -10092,7 +10108,7 @@ async function readPendingPortableBranchAuthV2CredentialRotationInternal(
   }
 
   const currentResult =
-    await readFinoraControlStore();
+    await readFinoraControlStore(scope);
 
   if (
     !currentResult.success ||
@@ -10173,7 +10189,7 @@ async function preparePortableBranchAuthV2CredentialRotationTransactionInternal(
     );
   }
 
-  const currentResult = await readFinoraControlStore();
+  const currentResult = await readFinoraControlStore(input.scope);
 
   if (!currentResult.success || !currentResult.data) {
     return failure(
@@ -10264,7 +10280,7 @@ async function preparePortableBranchAuthV2CredentialRotationTransactionInternal(
   controlStore.updatedAt = transaction.updatedAt;
 
   try {
-    await persistControlStorePackage(controlStore);
+    await persistControlStorePackage(controlStore, input.scope);
   } catch (error) {
     return failure(
       error instanceof Error
@@ -10292,7 +10308,7 @@ async function markPortableBranchAuthV2CredentialRotationPortableReplacedInterna
     );
   }
 
-  const currentResult = await readFinoraControlStore();
+  const currentResult = await readFinoraControlStore(input.scope);
 
   if (!currentResult.success || !currentResult.data) {
     return failure(
@@ -10367,7 +10383,7 @@ async function markPortableBranchAuthV2CredentialRotationPortableReplacedInterna
   controlStore.updatedAt = input.transitionedAt;
 
   try {
-    await persistControlStorePackage(controlStore);
+    await persistControlStorePackage(controlStore, input.scope);
   } catch (error) {
     return failure(
       error instanceof Error
@@ -10395,7 +10411,7 @@ async function applyPortableBranchAuthV2CredentialRotationControlStateInternal(
     );
   }
 
-  const currentResult = await readFinoraControlStore();
+  const currentResult = await readFinoraControlStore(input.scope);
 
   if (!currentResult.success || !currentResult.data) {
     return failure(
@@ -10716,7 +10732,7 @@ async function applyPortableBranchAuthV2CredentialRotationControlStateInternal(
   controlStore.updatedAt = input.transitionedAt;
 
   try {
-    await persistControlStorePackage(controlStore);
+    await persistControlStorePackage(controlStore, input.scope);
   } catch (error) {
     return failure(
       error instanceof Error
@@ -10746,7 +10762,7 @@ async function completePortableBranchAuthV2CredentialRotationTransactionInternal
     );
   }
 
-  const currentResult = await readFinoraControlStore();
+  const currentResult = await readFinoraControlStore(input.scope);
 
   if (!currentResult.success || !currentResult.data) {
     return failure(
@@ -10835,7 +10851,7 @@ async function completePortableBranchAuthV2CredentialRotationTransactionInternal
   controlStore.updatedAt = input.transitionedAt;
 
   try {
-    await persistControlStorePackage(controlStore);
+    await persistControlStorePackage(controlStore, input.scope);
   } catch (error) {
     return failure(
       error instanceof Error
@@ -10850,18 +10866,18 @@ async function completePortableBranchAuthV2CredentialRotationTransactionInternal
 }
 
 export function readPendingFinoraPortableBranchAuthV2CredentialRotation(
-  credentialId: string,
+  credentialId: string, scope?: FinoraOwnerAuthorityScope
 ): Promise<
   FinoraControlStoreResult<FinoraPortableBranchAuthV2PendingCredentialRotationReadResult>
 > {
   return controlPackageApplyQueue.then(
     () =>
       readPendingPortableBranchAuthV2CredentialRotationInternal(
-        credentialId,
+        credentialId, scope
       ),
     () =>
       readPendingPortableBranchAuthV2CredentialRotationInternal(
-        credentialId,
+        credentialId, scope
       ),
   );
 }
@@ -13733,10 +13749,11 @@ export async function findFinoraBranchAccessGrant(
   businessId: string,
 
   branchId: string,
+  scope?: FinoraOwnerAuthorityScope,
 ): Promise<
   FinoraControlStoreResult<FinoraControlBranchAccessGrant | undefined>
 > {
-  const currentResult = await readFinoraControlStore();
+  const currentResult = await readFinoraControlStore(scope);
 
   if (!currentResult.success || !currentResult.data) {
     return failure(
@@ -13881,6 +13898,7 @@ function portableFreshDeviceHydrationValuesEqual(
 async function applyPortableFreshDeviceHydrationInternal(
   input:
     FinoraPortableFreshDeviceHydrationApplyInput,
+  scope?: FinoraOwnerAuthorityScope,
 ): Promise<
   FinoraControlStoreResult<
     FinoraPortableFreshDeviceHydrationApplyResult
@@ -14134,8 +14152,22 @@ async function applyPortableFreshDeviceHydrationInternal(
   // LOAD ENCRYPTED LOCAL CONTROL STORE
   // ----------------------------------------------------------
 
+  // An explicit scope is accepted only when it matches the validated
+  // hydration credential. Legacy callers remain on the legacy store.
+  if (
+    scope !== undefined &&
+    (
+      scope.userId !== credential.userId ||
+      scope.ownerId !== credential.ownerId ||
+      scope.businessId !== credential.businessId ||
+      scope.branchId !== credential.branchId
+    )
+  ) {
+    return failure("PAISARULE hydration Owner authority scope mismatch.");
+  }
+
   const currentResult =
-    await readFinoraControlStore();
+    await readFinoraControlStore(scope);
 
   if (
     !currentResult.success ||
@@ -14796,6 +14828,7 @@ async function applyPortableFreshDeviceHydrationInternal(
   try {
     await persistControlStorePackage(
       controlStore,
+      scope,
     );
   }
   catch (
@@ -14843,6 +14876,7 @@ async function applyPortableFreshDeviceHydrationInternal(
 export function applyFinoraPortableFreshDeviceHydrationState(
   input:
     FinoraPortableFreshDeviceHydrationApplyInput,
+  scope?: FinoraOwnerAuthorityScope,
 ): Promise<
   FinoraControlStoreResult<
     FinoraPortableFreshDeviceHydrationApplyResult
@@ -14853,10 +14887,12 @@ export function applyFinoraPortableFreshDeviceHydrationState(
       () =>
         applyPortableFreshDeviceHydrationInternal(
           input,
+          scope,
         ),
       () =>
         applyPortableFreshDeviceHydrationInternal(
           input,
+          scope,
         ),
     );
 

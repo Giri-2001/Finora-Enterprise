@@ -25,7 +25,7 @@ import {
 import path from "node:path";
 
 const FINORA_DEVELOPER_PRODUCT_NAME =
-  "FINORA Developer Control Center";
+  "PAISARULE Developer Control Center";
 
 const FINORA_DEVELOPER_USER_DATA_NAME =
   "FINORA Developer Control Center";
@@ -112,14 +112,22 @@ if (!hasSingleInstanceLock) {
         // main-process authority boundary is installed.
         // ----------------------------------------------------
 
-        const {
-          registerFinoraControlCenterHandlers,
-        } =
-          await import(
-            "./control-center/finoraControlCenterIpc.js"
-          );
-
-        registerFinoraControlCenterHandlers();
+        // PAISARULE C5-T2-R12-C
+        // Development: register Cloud-only Admin IPC.
+        // Packaged legacy authority is unchanged until release migration.
+        if (!app.isPackaged) {
+          const { registerPaisaruleCloudOnlyHandlers } =
+            await import(
+              "./control-center/paisaruleCloudOnlyIpc.js"
+            );
+          registerPaisaruleCloudOnlyHandlers();
+        } else {
+          const { registerFinoraControlCenterHandlers } =
+            await import(
+              "./control-center/finoraControlCenterIpc.js"
+            );
+          registerFinoraControlCenterHandlers();
+        }
 
         await openDeveloperControlCenter();
 

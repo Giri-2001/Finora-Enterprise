@@ -1,0 +1,936 @@
+.pr-cloud {
+  --cloud-accent: #D49A08;
+  --cloud-text: #172035;
+  --cloud-muted: #707b91;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #f5f7fb;
+  color: var(--cloud-text);
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+}
+
+.pr-cloud * { box-sizing: border-box; }
+
+.pr-cloud-container {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(420px, .92fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.pr-cloud-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 48px clamp(30px, 5vw, 95px);
+  overflow: hidden;
+  color: white;
+  background:
+    radial-gradient(ellipse at 15% 82%, #663ccf88, transparent 50%),
+    radial-gradient(ellipse at 95% 10%, #4c31bd88, transparent 50%),
+    linear-gradient(145deg, #10143d, #21125a 60%, #130e38);
+}
+
+.pr-cloud-brand::after {
+  content: "";
+  position: absolute;
+  right: -120px;
+  bottom: -200px;
+  width: 510px;
+  height: 510px;
+  border: 1px solid #ffffff24;
+  border-radius: 50%;
+  box-shadow: 0 0 0 85px #ffffff05, 0 0 0 170px #ffffff04;
+  pointer-events: none;
+}
+
+.pr-cloud-brand-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 23px;
+  font-weight: 850;
+  letter-spacing: 2px;
+}
+
+.pr-cloud-brandmark,
+.pr-cloud-welcome-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: linear-gradient(145deg, #ffdf83, #bc8100);
+  color: #1d1746;
+  font-weight: 900;
+  border-radius: 14px;
+  box-shadow: 0 9px 25px #00000015;
+}
+
+.pr-cloud-brandmark { width: 48px; height: 48px; font-size: 30px; }
+
+.pr-cloud-brand-content { position: relative; z-index: 1; max-width: 580px; }
+
+.pr-cloud-eyebrow {
+  font-size: 11px;
+  letter-spacing: 2.7px;
+  color: #e9d4ff;
+  font-weight: 700;
+}
+
+.pr-cloud-brand-content h1 {
+  font-size: clamp(42px, 4vw, 68px);
+  line-height: 1.13;
+  letter-spacing: -2.5px;
+  margin: 26px 0;
+  font-weight: 800;
+}
+
+.pr-cloud-brand-content h1 span { color: #f4c455; }
+
+.pr-cloud-brand-content p {
+  max-width: 440px;
+  color: #e0def6;
+  font-size: 17px;
+  line-height: 1.8;
+}
+
+.pr-cloud-features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 36px;
+}
+
+.pr-cloud-features span {
+  border: 1px solid #ffffff36;
+  background: #ffffff12;
+  border-radius: 100px;
+  padding: 10px 15px;
+  font-size: 12px;
+}
+
+.pr-cloud-brand-footer {
+  position: relative;
+  z-index: 1;
+  color: #c3bfe2;
+  font-size: 12px;
+}
+
+.pr-cloud-login-section {
+  display: flex;
+  flex-direction: column;
+  padding: 30px clamp(24px, 4vw, 72px) 20px;
+  background: #fafbfe;
+}
+
+.pr-cloud-login-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pr-cloud-theme-picker { display: flex; align-items: center; gap: 14px; }
+
+.pr-cloud-theme-dot {
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border: 3px solid white;
+  border-radius: 50%;
+  box-shadow: 0 1px 8px #18203a20;
+  cursor: pointer;
+}
+
+.pr-cloud-theme-dot.is-active {
+  outline: 2px solid var(--cloud-accent);
+  outline-offset: 2px;
+}
+
+.pr-cloud-live {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #16875b;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.pr-cloud-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #14a96e;
+}
+
+.pr-cloud-auth-wrap {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 480px;
+  margin: 35px auto;
+}
+
+.pr-cloud-auth-card {
+  padding: clamp(25px, 3vw, 42px);
+  border-radius: 25px;
+  background: white;
+  border: 1px solid #e8ebf3;
+  box-shadow: 0 24px 80px #1e29420c;
+}
+
+.pr-cloud-welcome-icon {
+  width: 49px;
+  height: 49px;
+  margin-bottom: 24px;
+  font-size: 27px;
+  background: var(--cloud-accent);
+  color: white;
+}
+
+.pr-cloud-heading h2 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -.8px;
+}
+
+.pr-cloud-heading p {
+  color: var(--cloud-muted);
+  font-size: 14px;
+  margin: 9px 0 30px;
+}
+
+.pr-cloud-field { margin-bottom: 21px; }
+
+.pr-cloud-field label {
+  display: block;
+  margin-bottom: 9px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.pr-cloud-field input {
+  display: block;
+  width: 100%;
+  height: 52px;
+  border: 1px solid #dce1ed;
+  background: #fbfcff;
+  border-radius: 12px;
+  padding: 0 15px;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--cloud-text);
+  outline: none;
+}
+
+.pr-cloud-field input:focus {
+  border-color: var(--cloud-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cloud-accent) 14%, transparent);
+}
+
+.pr-cloud-password-wrap { position: relative; }
+
+.pr-cloud-password-wrap input { padding-right: 70px; }
+
+.pr-cloud-eye {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  padding: 8px;
+  background: transparent;
+  color: #68748a;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pr-cloud-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin: 4px 0 25px;
+  font-size: 13px;
+}
+
+.pr-cloud-remember {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.pr-cloud-remember input { accent-color: var(--cloud-accent); }
+
+.pr-cloud-text-button {
+  color: var(--cloud-accent);
+  background: transparent;
+  border: none;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pr-cloud-primary,
+.pr-cloud-demo,
+.pr-cloud-register {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 750;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+
+.pr-cloud-primary:hover,
+.pr-cloud-demo:hover,
+.pr-cloud-register:hover {
+  transform: translateY(-1px);
+}
+
+.pr-cloud-primary {
+  color: white;
+  border: 0;
+  background: linear-gradient(110deg, var(--cloud-accent), #5821c1);
+  box-shadow: 0 9px 22px #4826af20;
+}
+
+.pr-cloud-primary span { font-size: 23px; }
+
+.pr-cloud-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 23px 0;
+  color: #9ba3b4;
+  font-size: 11px;
+}
+
+.pr-cloud-divider::before,
+.pr-cloud-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #e5e8ef;
+}
+
+.pr-cloud-demo {
+  color: #5321aa;
+  background: #f1ebff;
+  border: 0;
+  margin-bottom: 13px;
+}
+
+.pr-cloud-register {
+  color: var(--cloud-accent);
+  background: white;
+  border: 1.5px solid var(--cloud-accent);
+}
+
+.pr-cloud-message {
+  margin: 15px 0 0;
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  background: #f4f2ff;
+  color: #51428b;
+}
+
+.pr-cloud-secure-note {
+  text-align: center;
+  color: #8791a4;
+  font-size: 12px;
+  margin-top: 23px;
+}
+
+.pr-cloud-footer {
+  text-align: center;
+  color: #9aa2b2;
+  font-size: 11px;
+}
+
+.pr-cloud-mobile-brand { display: none; }
+
+.pr-cloud--royal-navy { background: #edf3ff; }
+.pr-cloud--amethyst { background: #f6f0ff; }
+.pr-cloud--emerald { background: #eaf8f3; }
+.pr-cloud--obsidian { background: #e8eaf0; }
+
+.pr-cloud--obsidian .pr-cloud-primary {
+  background: linear-gradient(110deg, #303540, #111827);
+}
+
+.pr-cloud--emerald .pr-cloud-primary {
+  background: linear-gradient(110deg, #00a781, #087c81);
+}
+
+.pr-cloud--royal-navy .pr-cloud-primary {
+  background: linear-gradient(110deg, #2875e4, #182b79);
+}
+
+@media (max-width: 1000px) {
+  .pr-cloud-container { grid-template-columns: 1fr; }
+  .pr-cloud-brand { display: none; }
+  .pr-cloud-login-section {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+  .pr-cloud-auth-wrap { max-width: 470px; }
+  .pr-cloud-mobile-brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 9px;
+    margin-bottom: 30px;
+  }
+  .pr-cloud-mobile-brand strong {
+    font-size: 28px;
+    letter-spacing: 2px;
+    font-weight: 900;
+  }
+  .pr-cloud-mobile-brand small {
+    color: #7c8497;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .pr-cloud-login-section { padding: 22px 17px; }
+  .pr-cloud-auth-wrap { margin: 36px auto; }
+  .pr-cloud-auth-card { padding: 24px 19px; border-radius: 22px; }
+  .pr-cloud-heading h2 { font-size: 26px; }
+  .pr-cloud-theme-picker { gap: 12px; }
+  .pr-cloud-theme-dot { width: 24px; height: 24px; }
+  .pr-cloud-mobile-brand { margin-bottom: 25px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-cloud-primary,
+  .pr-cloud-demo,
+  .pr-cloud-register { transition: none; }
+}
+
+/* PAISARULE CLOUD LOGIN - TASK 1.5-R1 */
+
+.pr-cloud .pr-cloud-logo {
+  display: block;
+  object-fit: contain;
+  background: transparent;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+}
+
+.pr-cloud .pr-cloud-brandmark.pr-cloud-logo {
+  width: 54px;
+  height: 54px;
+}
+
+.pr-cloud .pr-cloud-welcome-icon.pr-cloud-logo {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 12px;
+  box-shadow: 0 8px 22px #1e29421a;
+}
+
+.pr-cloud .pr-cloud-auth-topbar {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 13px;
+}
+
+.pr-cloud .pr-cloud-theme-picker {
+  justify-content: center;
+}
+
+.pr-cloud .pr-cloud-live {
+  justify-content: center;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+.pr-cloud .pr-cloud-eye {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  right: 7px;
+  font-size: 0;
+}
+
+.pr-cloud .pr-cloud-eye svg {
+  width: 20px;
+  height: 20px;
+}
+
+.pr-cloud .pr-cloud-auth-card {
+  width: 100%;
+  padding: 18px 25px 17px;
+}
+
+.pr-cloud .pr-cloud-login-section {
+  min-width: 0;
+  padding-top: 12px;
+  padding-bottom: 10px;
+}
+
+.pr-cloud .pr-cloud-auth-wrap {
+  max-width: 490px;
+}
+
+.pr-cloud .pr-cloud-heading h2 {
+  font-size: 25px;
+}
+
+.pr-cloud .pr-cloud-heading p {
+  margin: 6px 0 19px;
+}
+
+.pr-cloud .pr-cloud-field {
+  margin-bottom: 12px;
+}
+
+.pr-cloud .pr-cloud-field label {
+  margin-bottom: 6px;
+}
+
+.pr-cloud .pr-cloud-field input {
+  height: 46px;
+}
+
+.pr-cloud .pr-cloud-options {
+  margin: 1px 0 16px;
+}
+
+.pr-cloud .pr-cloud-primary,
+.pr-cloud .pr-cloud-demo,
+.pr-cloud .pr-cloud-register {
+  min-height: 46px;
+}
+
+.pr-cloud .pr-cloud-divider {
+  margin: 14px 0;
+}
+
+.pr-cloud .pr-cloud-secure-note {
+  margin-top: 9px;
+}
+
+.pr-cloud .pr-cloud-footer {
+  margin-top: 6px;
+}
+
+@media (max-width: 1000px) {
+  .pr-cloud .pr-cloud-mobile-brand {
+    display: none;
+  }
+
+  .pr-cloud .pr-cloud-login-section {
+    min-height: 100dvh;
+    justify-content: center;
+    padding: 12px;
+  }
+
+  .pr-cloud .pr-cloud-auth-wrap {
+    width: 100%;
+    max-width: 460px;
+  }
+}
+
+@media (max-width: 640px) {
+  .pr-cloud .pr-cloud-auth-card {
+    padding: 14px 17px 13px;
+    border-radius: 21px;
+  }
+
+  .pr-cloud .pr-cloud-auth-topbar {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .pr-cloud .pr-cloud-theme-picker {
+    gap: 10px;
+  }
+
+  .pr-cloud .pr-cloud-theme-dot {
+    width: 21px;
+    height: 21px;
+  }
+
+  .pr-cloud .pr-cloud-welcome-icon.pr-cloud-logo {
+    width: 45px;
+    height: 45px;
+    margin-bottom: 8px;
+  }
+
+  .pr-cloud .pr-cloud-heading h2 {
+    font-size: 21px;
+  }
+
+  .pr-cloud .pr-cloud-heading p {
+    margin: 5px 0 12px;
+    font-size: 12px;
+  }
+
+  .pr-cloud .pr-cloud-field {
+    margin-bottom: 10px;
+  }
+
+  .pr-cloud .pr-cloud-field input {
+    height: 43px;
+    font-size: 13px;
+  }
+
+  .pr-cloud .pr-cloud-options {
+    margin: 0 0 11px;
+    font-size: 12px;
+  }
+
+  .pr-cloud .pr-cloud-primary,
+  .pr-cloud .pr-cloud-demo,
+  .pr-cloud .pr-cloud-register {
+    min-height: 43px;
+  }
+
+  .pr-cloud .pr-cloud-divider {
+    margin: 11px 0;
+  }
+
+  .pr-cloud .pr-cloud-demo {
+    margin-bottom: 8px;
+  }
+}
+
+@media (max-width: 420px) {
+  .pr-cloud .pr-cloud-login-section {
+    padding: 8px 10px;
+  }
+
+  .pr-cloud .pr-cloud-auth-card {
+    padding: 12px 14px;
+  }
+
+  .pr-cloud .pr-cloud-theme-dot {
+    width: 20px;
+    height: 20px;
+  }
+
+  .pr-cloud .pr-cloud-heading p {
+    margin-bottom: 10px;
+  }
+
+  .pr-cloud .pr-cloud-field label {
+    margin-bottom: 5px;
+  }
+
+  .pr-cloud .pr-cloud-field input {
+    height: 42px;
+  }
+
+  .pr-cloud .pr-cloud-primary,
+  .pr-cloud .pr-cloud-demo,
+  .pr-cloud .pr-cloud-register {
+    min-height: 42px;
+  }
+}
+
+@media (max-height: 720px) and (max-width: 1000px) {
+  .pr-cloud .pr-cloud-login-section {
+    justify-content: flex-start;
+  }
+
+  .pr-cloud .pr-cloud-auth-wrap {
+    margin-top: auto;
+    margin-bottom: auto;
+  }
+}
+
+/* PAISARULE TASK 1.6-B: AUTHORITATIVE LOGIN THEMES */
+
+.pr-cloud {
+  background: var(--cloud-page);
+  color: var(--cloud-foreground);
+}
+
+.pr-cloud .pr-cloud-login-section {
+  background: var(--cloud-page);
+  color: var(--cloud-foreground);
+}
+
+.pr-cloud .pr-cloud-auth-card {
+  background: var(--cloud-surface);
+  border-color: var(--cloud-outline);
+  color: var(--cloud-foreground);
+  box-shadow: 0 18px 54px rgba(0,0,0,.13);
+}
+
+.pr-cloud .pr-cloud-heading h2,
+.pr-cloud .pr-cloud-field label,
+.pr-cloud .pr-cloud-remember {
+  color: var(--cloud-foreground);
+}
+
+.pr-cloud .pr-cloud-heading p,
+.pr-cloud .pr-cloud-secure-note,
+.pr-cloud .pr-cloud-footer {
+  color: var(--cloud-foreground-soft);
+}
+
+.pr-cloud .pr-cloud-field input {
+  background: var(--cloud-surface-soft);
+  color: var(--cloud-foreground);
+  border-color: var(--cloud-outline);
+}
+
+.pr-cloud .pr-cloud-field input::placeholder {
+  color: var(--cloud-foreground-soft);
+  opacity: .85;
+}
+
+.pr-cloud .pr-cloud-field input:focus {
+  border-color: var(--cloud-accent);
+  outline: 2px solid var(--cloud-accent);
+  outline-offset: 1px;
+}
+
+.pr-cloud .pr-cloud-eye,
+.pr-cloud .pr-cloud-text-button {
+  color: var(--cloud-accent);
+}
+
+.pr-cloud .pr-cloud-eye:hover {
+  background: var(--cloud-surface-soft);
+}
+
+.pr-cloud .pr-cloud-primary,
+.pr-cloud.pr-cloud--royal-navy .pr-cloud-primary,
+.pr-cloud.pr-cloud--amethyst .pr-cloud-primary,
+.pr-cloud.pr-cloud--emerald .pr-cloud-primary,
+.pr-cloud.pr-cloud--obsidian .pr-cloud-primary {
+  background: var(--cloud-accent);
+  color: #fff;
+  border: 1px solid var(--cloud-accent);
+}
+
+.pr-cloud.pr-cloud--obsidian .pr-cloud-primary {
+  color: #161922;
+}
+
+.pr-cloud .pr-cloud-register {
+  background: transparent;
+  border-color: var(--cloud-accent);
+  color: var(--cloud-accent);
+}
+
+.pr-cloud .pr-cloud-demo {
+  background: var(--cloud-surface-soft);
+  color: var(--cloud-foreground);
+  border: 1px solid var(--cloud-outline);
+}
+
+.pr-cloud .pr-cloud-divider {
+  color: var(--cloud-foreground-soft);
+}
+
+.pr-cloud .pr-cloud-divider::before,
+.pr-cloud .pr-cloud-divider::after {
+  background: var(--cloud-outline);
+}
+
+.pr-cloud .pr-cloud-theme-dot {
+  background: var(--cloud-swatch);
+}
+
+.pr-cloud .pr-cloud-live {
+  color: var(--cloud-foreground-soft);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.pr-cloud .pr-cloud-live-dot {
+  background: #8a93a4;
+}
+
+.pr-cloud .pr-cloud-auth-topbar {
+  position: relative;
+  padding-right: 0;
+  flex-direction: row;
+  justify-content: center;
+  min-height: 34px;
+  margin-bottom: 15px;
+}
+
+.pr-cloud .pr-cloud-theme-picker {
+  margin: 0 auto;
+}
+
+.pr-cloud .pr-cloud-live {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.pr-cloud--royal-navy .pr-cloud-brand {
+  background: linear-gradient(155deg,#071327,#162e57,#0d1728);
+}
+
+.pr-cloud--amethyst .pr-cloud-brand {
+  background: linear-gradient(155deg,#190b32,#4b237d,#171022);
+}
+
+.pr-cloud--emerald .pr-cloud-brand {
+  background: linear-gradient(155deg,#071d19,#175947,#0c1b17);
+}
+
+.pr-cloud--obsidian .pr-cloud-brand {
+  background: linear-gradient(155deg,#090b10,#282c34,#0b0d12);
+}
+
+@media (max-width: 640px) {
+  .pr-cloud .pr-cloud-auth-topbar {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    gap: 6px;
+    margin-bottom: 9px;
+  }
+
+  .pr-cloud .pr-cloud-live {
+    position: static;
+    transform: none;
+    align-self: flex-end;
+    margin-top: -2px;
+  }
+}
+
+/* PAISARULE_TASK_1_6_C_GOLD_FIX */
+
+/* Imperial Gold: premium Ivory / White / Gold left panel */
+.pr-cloud--imperial-gold .pr-cloud-brand {
+  color: #172035;
+  background:
+    radial-gradient(
+      ellipse at 14% 85%,
+      rgba(227, 184, 83, 0.24),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 90% 12%,
+      rgba(247, 213, 130, 0.32),
+      transparent 50%
+    ),
+    linear-gradient(
+      145deg,
+      #ffffff 0%,
+      #fffaf0 45%,
+      #f4e7c6 100%
+    );
+}
+
+.pr-cloud--imperial-gold .pr-cloud-brand-name {
+  color: #172035;
+}
+
+.pr-cloud--imperial-gold .pr-cloud-eyebrow {
+  color: #9b6a10;
+}
+
+.pr-cloud--imperial-gold .pr-cloud-brand-content h1 {
+  color: #172035;
+}
+
+.pr-cloud--imperial-gold .pr-cloud-brand-content h1 span {
+  color: #b78008;
+}
+
+.pr-cloud--imperial-gold .pr-cloud-brand-content p {
+  color: #526078;
+}
+
+.pr-cloud--imperial-gold .pr-cloud-features span {
+  color: #7c5b1b;
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(188, 139, 37, 0.25);
+}
+
+.pr-cloud--imperial-gold .pr-cloud-brand-footer {
+  color: #7e7464;
+}
+
+.pr-cloud--imperial-gold .pr-cloud-brand::after {
+  border-color: rgba(179, 132, 31, 0.16);
+  box-shadow:
+    0 0 0 85px rgba(205, 158, 55, 0.035),
+    0 0 0 170px rgba(205, 158, 55, 0.025);
+}
+
+/* Heading font: 11px -> 16px (+5px) across all themes */
+.pr-cloud .pr-cloud-eyebrow {
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .pr-cloud .pr-cloud-eyebrow {
+    font-size: 16px;
+  }
+}
+
+/* PAISARULE STATUS STATE COLORS */
+/* Text and dot always share the same state color. */
+
+.pr-cloud .pr-cloud-live[data-status="CHECKING"] {
+  color: #758094 !important;
+}
+
+.pr-cloud .pr-cloud-live[data-status="LIVE"] {
+  color: #13864f !important;
+}
+
+.pr-cloud .pr-cloud-live[data-status="OFFLINE"] {
+  color: #c23444 !important;
+}
+
+/* CurrentColor follows the exact text color. */
+
+.pr-cloud .pr-cloud-live[data-status] .pr-cloud-live-dot {
+  background: currentColor !important;
+  background-color: currentColor !important;
+  color: inherit !important;
+  opacity: 1 !important;
+}
+
+/* Dark palette contrast adjustments. */
+
+.pr-cloud--royal-navy .pr-cloud-live[data-status="CHECKING"],
+.pr-cloud--obsidian .pr-cloud-live[data-status="CHECKING"] {
+  color: #a9b3c4 !important;
+}
+
+.pr-cloud--royal-navy .pr-cloud-live[data-status="LIVE"],
+.pr-cloud--obsidian .pr-cloud-live[data-status="LIVE"] {
+  color: #42dc91 !important;
+}
+
+.pr-cloud--royal-navy .pr-cloud-live[data-status="OFFLINE"],
+.pr-cloud--obsidian .pr-cloud-live[data-status="OFFLINE"] {
+  color: #ff7885 !important;
+}

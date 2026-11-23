@@ -84,6 +84,8 @@ const CONTROL_CENTER_CHANNELS = {
     "finora-control-center:save-server-four-plan-pricing",
 GET_SERVER_BRANCH_DIRECTORY:
     "finora:control-center:get-server-branch-directory",
+  GET_PENDING_REGISTRATION_APPLICATIONS:
+    "finora:control-center:get-pending-registration-applications",
 
   GET_BRANCH_REGISTRY:
     "finora:control-center:get-branch-registry",
@@ -1405,6 +1407,43 @@ export interface FinoraControlCenterBridge {
         import("./finoraFourPlanPricingSaveClient.js").FinoraPricingSaveResult
       >
     >;
+  // PAISARULE_C5_T2_R13_G3
+  reviewRegistrationApplication:
+    (input: {
+      registrationIntentId: string;
+      decision: "APPROVED" | "REJECTED";
+      reason?: string;
+    }) => Promise<
+      FinoraControlCenterResult<{
+        registrationIntentId: string;
+        status: "APPROVED" | "REJECTED";
+        reviewedAt: string;
+      }>
+    >;
+  // PAISARULE_C5_T2_R13_I5
+  getRegistrationReviewHistory:
+    (input: {
+      status: "ALL" | "PENDING" | "APPROVED" | "REJECTED";
+      limit: number;
+    }) => Promise<
+      FinoraControlCenterResult<{
+        applications: unknown[];
+        count: number;
+        status: "ALL" | "PENDING" | "APPROVED" | "REJECTED";
+      }>
+    >;
+  // PAISARULE_R97_PIN_BRIDGE
+  verifyPaisaruleAdminPin:
+    (pin: string) => Promise<{ success: boolean }>;
+
+  disconnectPaisaruleAdmin:
+    () => Promise<{ success: boolean }>;
+  getPendingRegistrationApplications:
+    () => Promise<
+      FinoraControlCenterResult<{
+        applications: unknown[];
+      }>
+    >;
 getServerBranchDirectory:
     (
       query?: FinoraServerDirectoryQuery,
@@ -2019,6 +2058,54 @@ const controlCenterBridge:
         FinoraControlCenterResult<
           import("./finoraFourPlanPricingSaveClient.js").FinoraPricingSaveResult
         >
+      >,
+  // PAISARULE_C5_T2_R13_G3
+  reviewRegistrationApplication:
+    (input) =>
+      ipcRenderer.invoke(
+        "finora:control-center:review-registration-application",
+        input,
+      ) as Promise<
+        FinoraControlCenterResult<{
+          registrationIntentId: string;
+          status: "APPROVED" | "REJECTED";
+          reviewedAt: string;
+        }>
+      >,
+  // PAISARULE_C5_T2_R13_I5
+  getRegistrationReviewHistory:
+    (input) =>
+      ipcRenderer.invoke(
+        "finora:control-center:get-registration-review-history",
+        input,
+      ) as Promise<
+        FinoraControlCenterResult<{
+          applications: unknown[];
+          count: number;
+          status: "ALL" | "PENDING" | "APPROVED" | "REJECTED";
+        }>
+      >,
+  // PAISARULE_R97_PIN_BRIDGE
+  verifyPaisaruleAdminPin:
+    (pin) =>
+      ipcRenderer.invoke(
+        "paisarule:admin:verify-pin",
+        pin
+      ) as Promise<{ success: boolean }>,
+
+  disconnectPaisaruleAdmin:
+    () =>
+      ipcRenderer.invoke(
+        "paisarule:admin:disconnect"
+      ) as Promise<{ success: boolean }>,
+  getPendingRegistrationApplications:
+    () =>
+      ipcRenderer.invoke(
+        CONTROL_CENTER_CHANNELS.GET_PENDING_REGISTRATION_APPLICATIONS,
+      ) as Promise<
+        FinoraControlCenterResult<{
+          applications: unknown[];
+        }>
       >,
 getServerBranchDirectory:
     (query) =>

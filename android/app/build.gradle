@@ -40,7 +40,7 @@ android {
         developer {
             dimension "finoraApp"
             applicationId "com.finora.developer.controlcenter"
-            resValue "string", "finora_variant_label", "FINORA Developer"
+            resValue "string", "finora_variant_label", "PAISARULE Developer"
             buildConfigField "boolean", "FINORA_DEVELOPER_VARIANT", "true"
         }
     }

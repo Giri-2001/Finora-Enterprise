@@ -1,0 +1,245 @@
+/* PAISARULE C5-T2-R8: premium read-only registration directory */
+
+.pr-admin-registration {
+  --pr-admin-accent: var(--theme-primary, #c59a3b);
+  margin: 22px 0;
+  padding: clamp(18px, 3vw, 30px);
+  border: 1px solid rgba(140, 150, 165, 0.23);
+  border-radius: 22px;
+  background: var(--surface, rgba(120, 130, 145, 0.045));
+  color: inherit;
+  box-shadow: 0 16px 45px rgba(12, 24, 42, 0.08);
+  font-size: 14px;
+}
+
+[data-theme="imperial-gold"] .pr-admin-registration,
+.theme-imperial-gold .pr-admin-registration {
+  --pr-admin-accent: #c59a3b;
+}
+[data-theme="royal-navy"] .pr-admin-registration,
+.theme-royal-navy .pr-admin-registration {
+  --pr-admin-accent: #3575d5;
+}
+[data-theme="amethyst"] .pr-admin-registration,
+.theme-amethyst .pr-admin-registration {
+  --pr-admin-accent: #9858cf;
+}
+[data-theme="emerald"] .pr-admin-registration,
+.theme-emerald .pr-admin-registration {
+  --pr-admin-accent: #15966f;
+}
+[data-theme="obsidian"] .pr-admin-registration,
+.theme-obsidian .pr-admin-registration {
+  --pr-admin-accent: #858b98;
+}
+
+.pr-admin-registration * {
+  box-sizing: border-box;
+}
+
+.pr-admin-registration-header,
+.pr-admin-registration-card-top,
+.pr-admin-registration-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.pr-admin-registration-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.13em;
+  font-weight: 800;
+  color: var(--pr-admin-accent);
+}
+
+.pr-admin-registration h2 {
+  font-size: clamp(21px, 2.6vw, 29px);
+  letter-spacing: -0.025em;
+  margin: 8px 0;
+}
+
+.pr-admin-registration h3 {
+  font-size: 17px;
+  margin: 0 0 5px;
+}
+
+.pr-admin-registration p {
+  line-height: 1.6;
+}
+
+.pr-admin-registration button,
+.pr-admin-registration input {
+  font: inherit;
+  font-size: 13px;
+  border-radius: 11px;
+}
+
+.pr-admin-registration button {
+  cursor: pointer;
+  min-height: 42px;
+  padding: 10px 15px;
+  border: 1px solid var(--pr-admin-accent);
+  color: inherit;
+  background: transparent;
+  font-weight: 700;
+}
+
+.pr-admin-registration button:hover:not(:disabled) {
+  box-shadow: 0 4px 14px rgba(50, 65, 90, 0.12);
+}
+
+.pr-admin-registration button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pr-admin-registration button:focus-visible,
+.pr-admin-registration input:focus-visible {
+  outline: 2px solid var(--pr-admin-accent);
+  outline-offset: 3px;
+}
+
+.pr-admin-registration-summary,
+.pr-admin-registration-metrics,
+.pr-admin-registration-details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pr-admin-registration-summary {
+  margin: 20px 0;
+}
+
+.pr-admin-registration-summary > div,
+.pr-admin-registration-metrics > div,
+.pr-admin-registration-details > div {
+  padding: 15px;
+  background: rgba(125, 135, 150, 0.07);
+  border: 1px solid rgba(135, 145, 160, 0.14);
+  border-radius: 13px;
+  min-width: 0;
+}
+
+.pr-admin-registration-summary span,
+.pr-admin-registration-metrics span,
+.pr-admin-registration-details dt {
+  display: block;
+  font-size: 12px;
+  opacity: 0.75;
+  margin-bottom: 8px;
+}
+
+.pr-admin-registration-summary strong,
+.pr-admin-registration-metrics strong,
+.pr-admin-registration-details dd {
+  display: block;
+  font-size: 15px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.pr-admin-registration-summary small {
+  font-size: 11px;
+  display: block;
+  margin-top: 7px;
+  opacity: 0.75;
+}
+
+.pr-admin-registration-notice {
+  padding: 18px;
+  border-radius: 13px;
+  background: rgba(125, 135, 150, 0.08);
+  border: 1px dashed rgba(135, 145, 160, 0.35);
+}
+
+.pr-admin-registration-search {
+  display: grid;
+  gap: 7px;
+  margin: 18px 0;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.pr-admin-registration-search input {
+  width: 100%;
+  min-height: 46px;
+  padding: 12px 14px;
+  border: 1px solid rgba(140, 150, 165, 0.4);
+  color: inherit;
+  background: transparent;
+}
+
+.pr-admin-registration-list {
+  display: grid;
+  gap: 15px;
+}
+
+.pr-admin-registration-card {
+  border: 1px solid rgba(140, 150, 165, 0.24);
+  border-top: 3px solid var(--pr-admin-accent);
+  border-radius: 17px;
+  padding: clamp(15px, 2.5vw, 23px);
+  background: rgba(125, 135, 150, 0.035);
+}
+
+.pr-admin-registration-card-top p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.pr-admin-registration-pending {
+  font-weight: 800;
+  font-size: 11px;
+  color: #a46d13;
+  background: rgba(242, 176, 60, 0.12);
+  border-radius: 9px;
+  padding: 8px 11px;
+}
+
+.pr-admin-registration-metrics {
+  margin: 17px 0;
+}
+
+.pr-admin-registration-card-bottom {
+  border-top: 1px solid rgba(135, 145, 160, 0.2);
+  padding-top: 15px;
+  font-size: 12px;
+}
+
+.pr-admin-registration-details {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 18px 0 0;
+}
+
+.pr-admin-registration-footnote {
+  margin: 20px 0 0;
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+@media (max-width: 780px) {
+  .pr-admin-registration-summary,
+  .pr-admin-registration-metrics {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .pr-admin-registration-details {
+    grid-template-columns: 1fr;
+  }
+
+  .pr-admin-registration-header button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-admin-registration button {
+    transition: none;
+  }
+}

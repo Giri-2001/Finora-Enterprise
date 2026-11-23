@@ -1,3 +1,6 @@
+import { resolveAdminApiContext } from "./paisaruleAdminEndpointPolicy";
+import PaisaruleCloudAdminLogin from "./PaisaruleCloudAdminLogin";
+
 import { FinoraControlCenterServerEffectivePricingPanel } from "./FinoraControlCenterServerEffectivePricingPanel";
 import {
   FinoraControlCenterServerBranchDirectoryPanel,
@@ -26,6 +29,7 @@ const finoraTrustExportNative =
   );
 import {
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { LoaderCircle, ShieldCheck } from "lucide-react";
@@ -43,6 +47,7 @@ import FinoraControlCenterHeaderWalletHistory from "./FinoraControlCenterHeaderW
 import FinoraControlCenterLiveWalletPanel from "./FinoraControlCenterLiveWalletPanel";
 import FinoraControlCenterPendingRechargesPanel from "./FinoraControlCenterPendingRechargesPanel";
 import FinoraControlCenterDashboardOverview from "./FinoraControlCenterDashboardOverview";
+import PaisarulePendingRegistrations from "./PaisarulePendingRegistrations";
 import FinoraControlCenterServerConnectionPanel from "./FinoraControlCenterServerConnectionPanel";
 import FinoraControlCenterIssuanceWorkspace from "./FinoraControlCenterIssuanceWorkspace";
 import "./FinoraControlCenterResponsive.css";
@@ -96,7 +101,7 @@ const ADMIN_RECOVERY_SECURITY_CODE_INPUT_MAX_LENGTH =
 
 import FinoraDeletedBranchRestorePanel from "./FinoraDeletedBranchRestorePanel";
 
-export default function FinoraControlCenterShell() {
+function FinoraLegacyControlCenterShell() {
   const [
     gateMode,
     setGateMode,
@@ -108,6 +113,7 @@ export default function FinoraControlCenterShell() {
     securityCode,
     setSecurityCode,
   ] = useState("");
+  const [showLoginSecurityCode, setShowLoginSecurityCode] = useState(false);
 
   const [
     adminRecoverySecurityCode,
@@ -673,7 +679,7 @@ export default function FinoraControlCenterShell() {
           boxSizing:
             "border-box",
           padding:
-            "30px",
+            "24px 26px",
           border:
             "1px solid rgba(148, 163, 184, 0.24)",
           borderRadius:
@@ -702,7 +708,7 @@ export default function FinoraControlCenterShell() {
               0.72,
           }}
         >
-          FINORA Developer
+          PAISARULE Developer
         </div>
 
         <h1
@@ -727,7 +733,7 @@ export default function FinoraControlCenterShell() {
             ? "Developer Security Code setup required"
             : accessUnavailable
               ? "FINORA Developer Control Center unavailable"
-              : "Enter your security code to access FINORA Developer Control Center"}
+              : "Enter Security Code to access PAISARULE Control Center"}
         </h1>
 
         {setupRequired ? (
@@ -1213,9 +1219,10 @@ export default function FinoraControlCenterShell() {
               Security Code
             </label>
 
-            <input
+            <div style={{ position: "relative", width: "100%" }}>
+<input
               autoFocus
-              type="password"
+              type={showLoginSecurityCode ? "text" : "password"}
               autoComplete="current-password"
               spellCheck={false}
               maxLength={
@@ -1252,8 +1259,7 @@ export default function FinoraControlCenterShell() {
                   "46px",
                 boxSizing:
                   "border-box",
-                padding:
-                  "10px 12px",
+                padding: "10px 48px 10px 12px",
                 border:
                   "1px solid rgba(148, 163, 184, 0.38)",
                 borderRadius:
@@ -1270,6 +1276,48 @@ export default function FinoraControlCenterShell() {
                   "15px",
               }}
             />
+<button
+  type="button"
+  aria-label={showLoginSecurityCode ? "Hide Security Code" : "Show Security Code"}
+  title={showLoginSecurityCode ? "Hide Security Code" : "Show Security Code"}
+  aria-pressed={showLoginSecurityCode}
+  onClick={() => setShowLoginSecurityCode((v) => !v)}
+  onMouseDown={(event) => event.preventDefault()}
+  style={{
+    position: "absolute",
+    right: "8px",
+    top: "50%",
+    transform: "translateY(-50%)",
+    width: "34px",
+    height: "34px",
+    padding: 0,
+    border: "none",
+    borderRadius: "7px",
+    background: "transparent",
+    color: "#cbd5e1",
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  }}
+>
+  <svg
+    width="19"
+    height="19"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+    <circle cx="12" cy="12" r="3" />
+    {showLoginSecurityCode && <path d="m3 3 18 18" />}
+  </svg>
+</button>
+</div>
 
             {checking && (
               <p
@@ -1338,6 +1386,10 @@ export default function FinoraControlCenterShell() {
                   0
               }
               style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
                 width:
                   "100%",
                 minHeight:
@@ -1663,7 +1715,7 @@ const [
                 700,
             }}
           >
-            FINORA Control Center
+            PAISARULE Control Center
           </h1>
 
           <div
@@ -2663,6 +2715,7 @@ const [
   <>
 
   <FinoraControlCenterServerConnectionPanel />
+  <PaisarulePendingRegistrations />
   <FinoraControlCenterDashboardOverview />
 </>
 )}
@@ -2842,3 +2895,451 @@ const [
 }
 
 
+
+
+// PAISARULE C5-T2-R12-C
+// Vite development Control Center uses new Cloud UI.
+// Packaged legacy UI remains until final release migration.
+function resolvePaisaruleLocalAdminApi(): string {
+  const pageOrigin =
+    typeof window === "undefined"
+      ? ""
+      : window.location.origin;
+
+  const context = resolveAdminApiContext(pageOrigin);
+
+  if (
+    context.mode !== "LOCAL_TEST" ||
+    context.origin !== "http://127.0.0.1:43187"
+  ) {
+    throw new Error("CLOUD_ADMIN_BACKEND_NOT_READY");
+  }
+
+  return context.origin;
+}
+const PR_SESSION_TOKEN = /^[0-9a-f]{64}$/;
+
+function PaisaruleVerifiedAdminShell() {
+  const [token, setToken] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [message, setMessage] = useState("");
+  const tokenRef = useRef<string | null>(null);
+  const revisionRef = useRef(0);
+
+  // D63: isolated Vite development only.
+  // Production must use an HttpOnly server-managed session cookie.
+  const DEV_SESSION_KEY = "paisarule.admin.local.session.v1";
+  const restoreStartedRef = useRef(false);
+  const [restoring, setRestoring] = useState(true);
+
+  function clearDevSession() {
+    if (!import.meta.env.DEV) return;
+    try {
+      window.sessionStorage.removeItem(DEV_SESSION_KEY);
+    } catch {
+      // UI locking must never depend on Web Storage.
+    }
+  }
+
+  function saveDevSession(value: string) {
+    if (!import.meta.env.DEV || !PR_SESSION_TOKEN.test(value)) {
+      return;
+    }
+
+    try {
+      window.sessionStorage.setItem(DEV_SESSION_KEY, value);
+    } catch {
+      // Login still works when browser storage is unavailable.
+    }
+  }
+
+  async function checkServerSession(value: string): Promise<boolean> {
+    if (!PR_SESSION_TOKEN.test(value)) return false;
+
+    try {
+      const response = await fetch(
+        resolvePaisaruleLocalAdminApi() + "/admin/local/v1/session",
+        {
+          method: "GET",
+          headers: {
+            Authorization: "Bearer " + value
+          },
+          cache: "no-store"
+        }
+      );
+
+      if (!response.ok) return false;
+
+      const data: {
+        success?: boolean;
+        authenticated?: boolean;
+      } = await response.json();
+
+      return (
+        data.success === true &&
+        data.authenticated === true
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function lock(reason: string) {
+    revisionRef.current += 1;
+    tokenRef.current = null;
+    clearDevSession();
+    setToken(null);
+    setChecking(false);
+    setMessage(reason);
+  }
+
+  async function acceptSession(value: string) {
+    if (!PR_SESSION_TOKEN.test(value)) {
+      lock("FAIL: INVALID_ADMIN_SESSION");
+      return;
+    }
+
+    const revision = ++revisionRef.current;
+
+    tokenRef.current = value;
+    setChecking(true);
+    setMessage("");
+
+    const valid = await checkServerSession(value);
+
+    if (revision !== revisionRef.current) return;
+
+    setChecking(false);
+
+    if (!valid) {
+      lock("FAIL: SERVER_SESSION_NOT_VERIFIED");
+      return;
+    }
+
+    saveDevSession(value);
+    setToken(value);
+  }
+
+  useEffect(() => {
+    if (restoreStartedRef.current) return;
+    restoreStartedRef.current = true;
+
+    if (!import.meta.env.DEV) {
+      setRestoring(false);
+      return;
+    }
+
+    let saved: string | null = null;
+
+    try {
+      saved = window.sessionStorage.getItem(DEV_SESSION_KEY);
+    } catch {
+      saved = null;
+    }
+
+    if (!saved) {
+      setRestoring(false);
+      return;
+    }
+
+    if (!PR_SESSION_TOKEN.test(saved)) {
+      clearDevSession();
+      setRestoring(false);
+      return;
+    }
+
+    // Never trust Web Storage without live server verification.
+    void (async () => {
+      try {
+        await acceptSession(saved);
+      } finally {
+        setRestoring(false);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+
+    let disposed = false;
+    let inFlight = false;
+
+    async function recheck() {
+      if (disposed || inFlight) return;
+
+      inFlight = true;
+      const revision = revisionRef.current;
+      const valid = await checkServerSession(token);
+      inFlight = false;
+
+      if (disposed || revision !== revisionRef.current) {
+        return;
+      }
+
+      if (!valid) {
+        lock("Admin session expired or unavailable. Sign in again.");
+      }
+    }
+
+    function onFocus() {
+      void recheck();
+    }
+
+    const interval = window.setInterval(() => {
+      void recheck();
+    }, 30000);
+
+    window.addEventListener("focus", onFocus);
+
+    void recheck();
+
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [token]);
+
+  async function logout() {
+    const previousToken = tokenRef.current;
+
+    // Always lock the local UI immediately.
+    lock("Signed out locally.");
+
+    if (!previousToken) return;
+
+    try {
+      const response = await fetch(
+        resolvePaisaruleLocalAdminApi() + "/admin/local/v1/logout",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + previousToken
+          },
+          cache: "no-store"
+        }
+      );
+
+      const result: { success?: boolean } =
+        await response.json();
+
+      if (!response.ok || result.success !== true) {
+        setMessage(
+          "Local access locked. Server logout not confirmed."
+        );
+      }
+    } catch {
+      setMessage(
+        "Local access locked. Server logout not confirmed."
+      );
+    }
+  }
+
+  if (restoring) {
+    return (
+      <main
+        role="status"
+        aria-live="polite"
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          background: "#0f172a",
+          color: "#ecfdf5",
+          fontFamily: "Arial, Helvetica, sans-serif"
+        }}
+      >
+        Verifying your PAISARULE Master Admin session...
+      </main>
+    );
+  }
+
+  if (!token) {
+    return (
+      <>
+        <PaisaruleCloudAdminLogin
+          onAuthenticated={(value) => {
+            void acceptSession(value);
+          }}
+        />
+        {(checking || message) && (
+          <p
+            role="status"
+            aria-live="polite"
+            style={{
+              margin: 0,
+              padding: 12,
+              textAlign: "center",
+              color: "#e2e8f0",
+              background: "#0f172a"
+            }}
+          >
+            {checking
+              ? "Checking Master Admin server session..."
+              : message}
+          </p>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div
+      data-paisarule-server-session="verified"
+      style={{ minHeight: "100vh", background: "#0f172a" }}
+    >
+      <header
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 12,
+          padding: "10px 18px",
+          color: "#ecfdf5",
+          background: "#102a28"
+        }}
+      >
+        <strong> <span style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>PAISARULE - Verified Master Admin Session</span> </strong>
+        <button
+          type="button"
+          onClick={() => void logout()}
+          style={{
+            border: "1px solid #34d399",
+            borderRadius: 8,
+            background: "#064e3b",
+            color: "#ffffff",
+            padding: "9px 16px",
+            cursor: "pointer"
+          }}
+        > <span style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>Logout</span> </button>
+      </header>
+
+      <div
+          style={{
+            minHeight: "calc(100vh - 64px)",
+            background: "#0f172a",
+            color: "#f8fafc",
+            padding: "32px",
+          }}
+        >
+          <div
+            style={{
+              maxWidth: 1150,
+              margin: "0 auto",
+            }}
+          >
+            <div
+              style={{
+                color: "#34d399",
+                fontSize: 12,
+                fontWeight: 800,
+                letterSpacing: 2,
+              }}
+            >
+              PAISARULE CLOUD
+            </div>
+
+            <h1 style={{ marginBottom: 8 }}>
+              Master Admin Dashboard
+            </h1>
+
+            <p style={{ color: "#94a3b8" }}>
+              Secure administration through your verified
+              Master Admin session.
+            </p>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns:
+                  "repeat(auto-fit, minmax(240px, 1fr))",
+                gap: 16,
+                marginTop: 28,
+              }}
+            >
+              <div
+                style={{
+                  background: "#1c2942",
+                  border: "1px solid #334155",
+                  borderRadius: 16,
+                  padding: 24,
+                }}
+              >
+                <div style={{ color: "#93c5fd" }}>
+                  Authentication
+                </div>
+
+                <h2 style={{ color: "#34d399" }}>
+                  Verified
+                </h2>
+
+                <p style={{ color: "#cbd5e1" }}>
+                  PIN and Gmail OTP login completed.
+                  No second PIN is required.
+                </p>
+              </div>
+
+              <div
+                style={{
+                  background: "#1c2942",
+                  border: "1px solid #334155",
+                  borderRadius: 16,
+                  padding: 24,
+                }}
+              >
+                <div style={{ color: "#93c5fd" }}>
+                  Registration Records
+                </div>
+
+                <h2>Not Connected</h2>
+
+                <p style={{ color: "#cbd5e1" }}>
+                  Authenticated read-only API integration
+                  is pending. No registration count is
+                  displayed until server data is verified.
+                </p>
+              </div>
+
+              <div
+                style={{
+                  background: "#1c2942",
+                  border: "1px solid #334155",
+                  borderRadius: 16,
+                  padding: 24,
+                }}
+              >
+                <div style={{ color: "#93c5fd" }}>
+                  Administration
+                </div>
+
+                <h2>Read-Only Setup</h2>
+
+                <p style={{ color: "#cbd5e1" }}>
+                  Production operations and registration
+                  write actions remain unavailable.
+                </p>
+              </div>
+            </div>
+
+            <p
+              style={{
+                color: "#94a3b8",
+                marginTop: 28,
+                fontSize: 13,
+              }}
+            >
+              This is an isolated local test dashboard.
+              Use Logout above to revoke the verified session.
+            </p>
+          </div>
+        </div>
+    </div>
+  );
+}
+export default function FinoraControlCenterShell() {
+  if (import.meta.env.DEV) {
+    return <PaisaruleVerifiedAdminShell />;
+  }
+
+  return <FinoraLegacyControlCenterShell />;
+}

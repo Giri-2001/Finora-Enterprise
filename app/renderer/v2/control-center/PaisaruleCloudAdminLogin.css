@@ -1,0 +1,219 @@
+.pr-admin-login-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  background: #0e0e0e;
+  color: #f8fafc;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.pr-admin-login-card {
+  width: 100%;
+  max-width: 800px;
+  background: #101010;
+  border: 1px solid #353535;
+  border-radius: 20px;
+  padding: 30px;
+  box-sizing: border-box;
+}
+
+.pr-admin-login-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  margin-bottom: 34px;
+}
+
+.pr-admin-login-heading svg {
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+
+.pr-admin-login-heading h1 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.4;
+  font-weight: 750;
+  letter-spacing: -0.3px;
+}
+
+.pr-admin-login-heading p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+.pr-admin-login-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.pr-admin-login-fields label {
+  font-weight: 650;
+  font-size: 15px;
+  margin-top: 8px;
+}
+
+.pr-admin-login-input-wrap {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  background: #303030;
+  border: 1px solid #494949;
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.pr-admin-login-input-wrap input,
+.pr-admin-otp-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 62px;
+  box-sizing: border-box;
+  padding: 15px 16px;
+  background: #303030;
+  color: #fff;
+  border: 1px solid #494949;
+  border-radius: 11px;
+  outline: none;
+  font: inherit;
+  font-size: 17px;
+}
+
+.pr-admin-login-input-wrap input {
+  border: none;
+  border-radius: 0;
+}
+
+.pr-admin-login-fields input:focus-visible {
+  outline: 2px solid #34d399;
+  outline-offset: -2px;
+}
+
+.pr-admin-login-fields input::placeholder {
+  color: #b2b2bd;
+}
+
+.pr-admin-login-eye {
+  appearance: none;
+  -webkit-appearance: none;
+  outline: none;
+  box-shadow: none;
+  border: 0;
+  color: #e5e7eb;
+  background: transparent;
+  padding: 15px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pr-admin-login-email {
+  min-height: 56px;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 16px;
+  background: #303030;
+  border: 1px solid #494949;
+  border-radius: 11px;
+  color: #e5e7eb;
+  gap: 10px;
+}
+
+.pr-admin-send-otp,
+.pr-admin-login-submit {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 12px 16px;
+}
+
+.pr-admin-send-otp {
+  margin-top: 4px;
+  border: 1px solid #36594e;
+  background: #19352d;
+  color: #d1fae5;
+}
+
+.pr-admin-login-submit {
+  margin-top: 12px;
+  min-height: 62px;
+  border: 0;
+  background: #0d1916;
+  color: #f8fafc;
+  font-size: 17px;
+}
+
+.pr-admin-send-otp:disabled,
+.pr-admin-login-submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+
+.pr-admin-login-security {
+  margin: 26px 0 0;
+  color: #a8adb7;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+  .pr-admin-login-page {
+    padding: 18px;
+  }
+
+  .pr-admin-login-card {
+    max-width: 580px;
+    padding: 24px;
+  }
+}
+
+@media (max-width: 480px) {
+  .pr-admin-login-page {
+    padding: 12px;
+  }
+
+  .pr-admin-login-card {
+    padding: 22px 17px;
+    border-radius: 16px;
+  }
+
+  .pr-admin-login-heading {
+    margin-bottom: 25px;
+  }
+
+  .pr-admin-login-heading h1 {
+    font-size: 16px;
+  }
+
+  .pr-admin-login-heading p {
+    font-size: 12px;
+  }
+
+  .pr-admin-login-fields input {
+    font-size: 16px;
+  }
+
+  .pr-admin-login-submit {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+}

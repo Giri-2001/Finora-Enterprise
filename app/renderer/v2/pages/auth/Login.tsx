@@ -4104,7 +4104,19 @@ if (
     }
   }
 
-  function openSecurityCodeRecoveryMode(): void {
+    async function openBookDemo(): Promise<void> {
+    const { showFinoraDialog } = await import(
+      "../../components/common/dialog/finoraDialog.service"
+    );
+
+    await showFinoraDialog({
+      title: "డెమో బుక్ చేసుకోండి",
+      message:
+        "PAISARULE వడ్డీ వ్యాపారం లేదా గోల్డ్ లోన్ వ్యాపారం చేసే వారికి.\n\nకనీసం ₹5,00,000 వ్యాపార టర్నోవర్ ఉన్నవారికి 7 రోజుల డెమో ఇస్తాము.\n\nడెమో తర్వాత మీ వ్యాపారానికి సరిపోతే Real Branch ID అందిస్తాము.\n\nWhatsApp: 9640091503\n\nదయచేసి WhatsAppలో మెసేజ్ చేయండి.",
+      confirmText: "సరే",
+    } as any);
+  }
+function openSecurityCodeRecoveryMode(): void {
     if (loginBusy || forgotPasswordBusy || securityCodeRecoveryBusy) return;
     setForgotPasswordMode(false);
     setSecurityCodeRecoveryMode(true);
@@ -6997,7 +7009,9 @@ if (
             )}
 
 
-                        <button
+
+
+<button
               type="button"
               onClick={
                 credentialMode === "FORCE_CREDENTIAL_CHANGE"
@@ -7086,6 +7100,72 @@ if (
                     >
                       Recover Security Code
                     </button>
+              {/* PAISARULE_EASY_LOGIN_R1_ACTION_ROW */}
+<div style={{
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: 8,
+  width: "100%",
+  marginTop: 10
+}}>
+<button
+                type="button"
+                onClick={() => {
+                  void openBookDemo();
+                }}
+                style={{
+                  ...loginStyles.primaryButton,
+                  width: "fit-content",
+                  height: "38px",
+                  padding: "0 20px",
+                  margin: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <span style={loginStyles.primaryButtonContent}>
+                  Book Demo
+                </span>
+              </button>
+{/* PAISARULE_C147_R119_R5_FIRST_LOGIN */}
+            {credentialMode === "LOGIN" && (
+              <button
+                type="button"
+                disabled={loginBusy}
+                onClick={() => {
+                  if (!deviceSecurityCodeRequired) {
+                    setDeviceSecurityCodeRequired(true);
+                    setDeviceSecurityCode("");
+                    setError("");
+                    setCredentialEnrollmentMessage(
+                      "First Login: enter your Temporary Security Code from Control Center."
+                    );
+                    return;
+                  }
+                  void authenticateOwner();
+                }}
+                style={{
+                  ...loginStyles.primaryButton,
+                  width: "fit-content",
+                  height: "38px",
+                  padding: "0 20px",
+                  margin: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: loginBusy ? "not-allowed" : "pointer",
+                  opacity: loginBusy ? 0.65 : 1,
+                }}
+              >
+                <span style={loginStyles.primaryButtonContent}>{deviceSecurityCodeRequired
+                  ? "Verify Temporary Credentials"
+                  : "First Login Setup"}</span>
+              </button>
+            )}
+</div>
                     <></>
 
                   </>

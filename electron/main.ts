@@ -10129,9 +10129,94 @@ app.whenReady().then(async () => {
         restoreFinoraFullBranchFromNativeBackup,
     });
 
+    // PAISARULE R23-R55: Main-process-only first-login authority.
+    // This store is initially empty and therefore fails closed.
+    // A later verified-login callback must populate it.
+    // PAISARULE R23-R73: Reject stale async handoffs after Owner switching.
+    const firstLoginHandoffGenerationBySender =
+      new WeakMap<object, number>();
+    const firstLoginAuthorityBySender = new WeakMap<
+      object,
+      {
+        scope: {
+          userId: string;
+          ownerId: string;
+          businessId: string;
+          branchId: string;
+        };
+        username: string;
+        expiresAt: number;
+        rotationRequestId: string | null;
+      }
+    >();
+
     registerFinoraBranchCredentialHandlers(
       isTrustedRenderer,
       portableBranchAuthV2Store,
+      async (event, request) => {
+        const authority =
+          firstLoginAuthorityBySender.get(event.sender);
+
+        if (!authority) {
+          return null;
+        }
+
+        if (Date.now() >= authority.expiresAt) {
+          firstLoginAuthorityBySender.delete(event.sender);
+          return null;
+        }
+
+        if (
+          !request ||
+          typeof request !== "object" ||
+          Array.isArray(request)
+        ) {
+          return null;
+        }
+
+        const candidate =
+          request as Record<string, unknown>;
+
+        if (
+          typeof candidate.username !== "string" ||
+          typeof candidate.rotationRequestId !== "string"
+        ) {
+          return null;
+        }
+
+        const username =
+          candidate.username.trim().normalize("NFKC").toLowerCase();
+
+        const requestId = candidate.rotationRequestId.trim();
+
+        if (
+          !username ||
+          username !== authority.username ||
+          !requestId
+        ) {
+          return null;
+        }
+
+        // Retrying the same rotation is permitted.
+        // A different rotation request is not.
+        if (
+          authority.rotationRequestId !== null &&
+          authority.rotationRequestId !== requestId
+        ) {
+          return null;
+        }
+
+        authority.rotationRequestId = requestId;
+
+        return { ...authority.scope };
+      },
+
+      // PAISARULE R23-R63:
+      // Only durable credential completion invokes this callback.
+      // Scope is restricted to the invoking Electron sender.
+      (event) => {
+        firstLoginAuthorityBySender.delete(event.sender);
+      },
     );
     const portableFreshDeviceLoginRecovery =
       createFinoraPortableFreshDeviceLoginRecovery(
@@ -12593,6 +12678,7 @@ app.whenReady().then(async () => {
 
                   return {
                     success: true,
+                    verifiedOwnerScope: serverFirstResult.verifiedOwnerScope,
                   };
                 }
 
@@ -13019,6 +13105,7 @@ app.whenReady().then(async () => {
         return {
           success:
             true,
+                    verifiedOwnerScope: serverFirstResult.verifiedOwnerScope,
         };
       },
       async (request) => {
@@ -13349,6 +13436,117 @@ app.whenReady().then(async () => {
         } catch {
           return false;
         }
+      },
+
+      // PAISARULE R23-R58:
+      // Trusted Main Process first-login completion handoff.
+      // Does not extend or reactivate the temporary login session.
+      async ({ sender, session }) => {
+        const webContents = sender as Electron.WebContents;
+
+        if (
+          !webContents ||
+          typeof webContents.isDestroyed !== "function" ||
+          webContents.isDestroyed()
+        ) {
+          throw new Error("FIRST_LOGIN_SENDER_UNAVAILABLE");
+        }
+
+        // Clear any earlier Owner authority for this sender first.
+        firstLoginAuthorityBySender.delete(webContents);
+
+        const handoffGeneration =
+          firstLoginHandoffGenerationBySender.get(webContents) ?? 0;
+
+        const {
+          resolveFinoraVerifiedFirstLoginOwnerScope,
+        } = await import(
+          "./control/finoraBranchLoginSessionAuthority.js"
+        );
+
+        const scope =
+          await resolveFinoraVerifiedFirstLoginOwnerScope(
+            session.sessionId
+          );
+
+        if (!scope) {
+          throw new Error("FIRST_LOGIN_OWNER_SCOPE_NOT_VERIFIED");
+        }
+
+        const context =
+          await resolveFinoraBranchOperationalSessionContext({
+            sessionId: session.sessionId,
+          });
+
+        if (!context.success) {
+          throw new Error("FIRST_LOGIN_SESSION_NOT_VERIFIED");
+        }
+
+        const principal = context.data.principal;
+
+        const keys = [
+          "userId",
+          "ownerId",
+          "businessId",
+          "branchId",
+        ] as const;
+
+        const identitiesMatch = keys.every(
+          (key) =>
+            scope[key] === session[key] &&
+            principal[key] === scope[key]
+        );
+
+        if (
+          !identitiesMatch ||
+          context.data.session.role !== "OWNER" ||
+          principal.dataContext !== "REAL" ||
+          webContents.isDestroyed()
+        ) {
+          throw new Error("FIRST_LOGIN_IDENTITY_MISMATCH");
+        }
+
+        const username =
+          principal.username
+            .trim()
+            .normalize("NFKC")
+            .toLowerCase();
+
+        if (!username) {
+          throw new Error("FIRST_LOGIN_USERNAME_UNAVAILABLE");
+        }
+
+        // Main-process only, sender-bound, short-lived authority.
+        // The IPC resolver additionally binds rotationRequestId.
+        // A newer login attempt invalidates this async callback.
+        if (
+          webContents.isDestroyed() ||
+          firstLoginHandoffGenerationBySender.get(webContents) !==
+            handoffGeneration
+        ) {
+          throw new Error("FIRST_LOGIN_STALE_HANDOFF");
+        }
+
+        firstLoginAuthorityBySender.set(webContents, {
+          scope: { ...scope },
+          username,
+          expiresAt: Date.now() + 15 * 60 * 1000,
+          rotationRequestId: null,
+        });
+      },
+
+      // PAISARULE R23-R60 / R23-R73:
+      // Invalidate existing and in-flight Owner handoffs.
+      (sender) => {
+        const previousGeneration =
+          firstLoginHandoffGenerationBySender.get(sender) ?? 0;
+
+        firstLoginHandoffGenerationBySender.set(
+          sender,
+          previousGeneration + 1
+        );
+
+        firstLoginAuthorityBySender.delete(sender);
       },
     );
 

@@ -1,3 +1,4 @@
+import type { FinoraOwnerAuthorityScope } from "./finoraOwnerAuthorityScope.js";
 import {
   randomUUID,
 } from "node:crypto";
@@ -114,6 +115,7 @@ export interface FinoraPortableBranchAuthCredentialRotationCoordinatorV2Input {
 
   portableStore:
     FinoraPortableBranchAuthV2Store;
+  scope?: FinoraOwnerAuthorityScope;
 }
 
 export interface FinoraPortableBranchAuthCredentialRotationResumeV2Input {
@@ -122,6 +124,7 @@ export interface FinoraPortableBranchAuthCredentialRotationResumeV2Input {
 
   portableStore:
     FinoraPortableBranchAuthV2Store;
+  scope?: FinoraOwnerAuthorityScope;
 }
 export type FinoraPortableBranchAuthCredentialRotationCoordinatorV2ErrorCode =
   | "INVALID_REQUEST"
@@ -542,6 +545,7 @@ async function rotatePortableBranchAuthCredentialV2Internal(
     await recoverFinoraPortableBranchAuthCredentialRotationsV2({
       portableStore:
         input.portableStore,
+      scope: input.scope,
     });
 
   if (!preAuthRecovery.success) {
@@ -580,7 +584,7 @@ async function rotatePortableBranchAuthCredentialV2Internal(
       );
 
     const recoveredStoreResult =
-      await readFinoraControlStore();
+      await readFinoraControlStore(input.scope);
 
     if (
       !recoveredStoreResult.success ||
@@ -652,7 +656,7 @@ async function rotatePortableBranchAuthCredentialV2Internal(
 
       password:
         request.currentPassword,
-    });
+    }, input.scope);
 
   if (!authentication.success) {
     if (
@@ -689,7 +693,7 @@ async function rotatePortableBranchAuthCredentialV2Internal(
   // ==========================================================
 
   const controlStoreResult =
-    await readFinoraControlStore();
+    await readFinoraControlStore(input.scope);
 
   if (
     !controlStoreResult.success ||
@@ -762,7 +766,8 @@ async function rotatePortableBranchAuthCredentialV2Internal(
   const pendingRotationResult =
     await readPendingFinoraPortableBranchAuthV2CredentialRotation(
       currentCredential.credentialId,
-    );
+    input.scope,
+     );
 
   if (
     !pendingRotationResult.success ||
@@ -1270,6 +1275,7 @@ const prepareResult =
     await prepareFinoraPortableBranchAuthV2CredentialRotationTransaction({
       transaction:
         preparedTransaction,
+      scope: input.scope,
     });
 
   if (!prepareResult.success) {
@@ -1320,6 +1326,7 @@ const prepareResult =
 
       transitionedAt:
         new Date().toISOString(),
+      scope: input.scope,
     });
 
   if (!portableReplacedResult.success) {
@@ -1346,6 +1353,7 @@ const prepareResult =
 
       transitionedAt:
         new Date().toISOString(),
+      scope: input.scope,
     });
 
   if (!controlAppliedResult.success) {
@@ -1366,6 +1374,7 @@ const prepareResult =
 
       transitionedAt:
         new Date().toISOString(),
+      scope: input.scope,
     });
 
   if (!completeResult.success) {
@@ -1467,6 +1476,7 @@ async function resumePortableBranchAuthCredentialRotationV2Internal(
 
         transitionedAt:
           new Date().toISOString(),
+        scope: input.scope,
       });
 
     if (!portableReplacedResult.success) {
@@ -1492,6 +1502,7 @@ async function resumePortableBranchAuthCredentialRotationV2Internal(
 
         transitionedAt:
           new Date().toISOString(),
+        scope: input.scope,
       });
 
     if (!controlAppliedResult.success) {
@@ -1517,6 +1528,7 @@ async function resumePortableBranchAuthCredentialRotationV2Internal(
 
         transitionedAt:
           new Date().toISOString(),
+        scope: input.scope,
       });
 
     if (!completeResult.success) {

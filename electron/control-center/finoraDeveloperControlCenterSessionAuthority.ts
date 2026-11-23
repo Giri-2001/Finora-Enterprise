@@ -1,3 +1,9 @@
+import { app as paisaruleDevElectronApp } from "electron";
+
+// PAISARULE_R11_C4_DEV_DIRECT_ENTRY
+// Never auto-authorize a packaged Control Center.
+// Strictly restrict this development convenience to the
+// dedicated Electron product and its existing isolated userData.
 /* ============================================================
    FINORA ENTERPRISE OS
    DEVELOPER CONTROL CENTER SESSION AUTHORITY
@@ -183,8 +189,25 @@ createFinoraDeveloperControlCenterSessionAuthority(
         undefined
     );
 
+function isPaisaruleDevDirectEntryAllowed(): boolean {
+  if (
+    process.env.PAISARULE_DEV_CONTROL_DIRECT_ENTRY !== "1" ||
+    process.env.RAILWAY_PROJECT_ID ||
+    paisaruleDevElectronApp.isPackaged ||
+    paisaruleDevElectronApp.getName() !==
+      "PAISARULE Developer Control Center"
+  ) {
+    return false;
+  }
+
+  const userData =
+    paisaruleDevElectronApp.getPath("userData");
+
+  return /(?:^|[\\/])FINORA Developer Control Center$/i
+    .test(userData);
+}
   let unlocked =
-    false;
+    isPaisaruleDevDirectEntryAllowed();
 
   let failedAttempts =
     0;

@@ -1,3 +1,4 @@
+import type { FinoraOwnerAuthorityScope } from "./finoraOwnerAuthorityScope.js";
 /* ============================================================
    FINORA ENTERPRISE OSâ„¢
 
@@ -337,6 +338,7 @@ export function resolveFinoraBranchCredentialAuthGeneration(
 export async function authenticateFinoraBranchCredential(
   input:
     unknown,
+  scope?: FinoraOwnerAuthorityScope,
 ): Promise<
   FinoraBranchCredentialAuthenticationResult
 > {
@@ -373,7 +375,7 @@ export async function authenticateFinoraBranchCredential(
     );
 
   const storeResult =
-    await readFinoraControlStore();
+    await readFinoraControlStore(scope);
 
   if (
     !storeResult.success ||
@@ -394,7 +396,16 @@ export async function authenticateFinoraBranchCredential(
         item.status ===
           "ACTIVE" &&
         item.canonicalUsername ===
-          canonicalUsername,
+          canonicalUsername &&
+        (
+          scope === undefined ||
+          (
+            item.userId === scope.userId &&
+            item.ownerId === scope.ownerId &&
+            item.businessId === scope.businessId &&
+            item.branchId === scope.branchId
+          )
+        ),
     );
 
   // ----------------------------------------------------------

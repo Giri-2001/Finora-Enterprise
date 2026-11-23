@@ -156,6 +156,13 @@ export interface FinoraServerFirstLoginEnrollmentSuccess {
 
   credentialChangeRequired:
     boolean;
+
+  verifiedOwnerScope: {
+    userId: string;
+    ownerId: string;
+    businessId: string;
+    branchId: string;
+  };
 }
 
 export interface FinoraServerFirstLoginEnrollmentFailure {
@@ -1503,9 +1510,19 @@ const verifiedEvidence =
         server.issuedAt,
     };
 
+  // Scope originates exclusively from the authenticated, signed server
+  // bootstrap. Never derive this identity from USB folders or device IDs.
+  const verifiedOwnerScope = {
+    userId: server.userId,
+    ownerId: server.ownerId,
+    businessId: server.businessId,
+    branchId: server.branchId,
+  };
+
   const hydrationResult =
     await hydrateFinoraPortableFreshDeviceFromPlan(
       plan,
+      verifiedOwnerScope,
     );
 
   if (
@@ -1533,5 +1550,7 @@ const verifiedEvidence =
     portableAuthFingerprint,
 
     credentialChangeRequired,
+
+    verifiedOwnerScope,
   };
 }

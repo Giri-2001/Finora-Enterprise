@@ -615,7 +615,7 @@ export default function FinoraControlCenterPlanPricingWorkspace({
             fontSize: 24,
             fontWeight: 700,
           }}>
-            FINORA Prices
+            PAISARULE Prices
           </h1>
           <p style={{
             margin: "7px 0 0",
@@ -795,10 +795,7 @@ export default function FinoraControlCenterPlanPricingWorkspace({
           color: "#fde68a",
           margin: 0,
         }}>
-          Before Save: Changes are not applied until you save.
-          Save sends all 16 plan prices to the authenticated FINORA server.
-          Success means all 16 prices were saved and verified in PostgreSQL.
-          Saved prices become available to the Owner App; Owner App display is verified separately.
+          Before Save: All 4 subscription prices will be saved and verified in PostgreSQL. Changes apply only after saving.
         </p>
 
         {draftMessage && (

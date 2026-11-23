@@ -1,3 +1,4 @@
+import type { FinoraOwnerAuthorityScope } from "./finoraOwnerAuthorityScope.js";
 /* ===========================================================
    FINORA ENTERPRISE OS
 
@@ -247,6 +248,8 @@ export async function evaluateFinoraAuthoritativeBranchAccess(
 
   trustedObservedNow?:
     Date,
+
+  verifiedOwnerScope?: FinoraOwnerAuthorityScope,
 ): Promise<
   FinoraBranchAccessAuthorityResult
 > {
@@ -327,12 +330,30 @@ export async function evaluateFinoraAuthoritativeBranchAccess(
   // persisted grant for this exact branch identity.
   // ----------------------------------------------------------
 
-  const grantResult =
+    // A trusted scope must identify the exact requested Owner.
+  // Never derive scope from a renderer request or USB folder.
+  if (
+    verifiedOwnerScope &&
+    (
+      verifiedOwnerScope.userId !== request.userId ||
+      verifiedOwnerScope.ownerId !== request.ownerId ||
+      verifiedOwnerScope.businessId !== request.businessId ||
+      verifiedOwnerScope.branchId !== request.branchId
+    )
+  ) {
+    return failure(
+      "INVALID_REQUEST",
+      "Verified Owner scope does not match Branch Access identity.",
+    );
+  }
+
+const grantResult =
     await findFinoraBranchAccessGrant(
       request.userId,
       request.ownerId,
       request.businessId,
       request.branchId,
+      verifiedOwnerScope,
     );
 
   if (!grantResult.success) {

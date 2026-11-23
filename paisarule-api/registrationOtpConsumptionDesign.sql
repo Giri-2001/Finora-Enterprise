@@ -1,0 +1,156 @@
+-- PAISARULE TASK 2-R3-E4-E4-A
+-- FINAL REGISTRATION OTP CONSUMPTION CONTRACT
+--
+-- DESIGN ONLY. NOT AN EXECUTABLE MIGRATION.
+-- DO NOT RUN AGAINST PRODUCTION OR TEST DATABASE.
+--
+-- Existing V2 OTP and Registration Intent schemas
+-- are authoritative inputs to this design.
+--
+-- FINAL REGISTRATION REQUIREMENTS
+--
+-- R01: Caller must authenticate the registration
+--      bearer token against the exact intent UUID
+--      and immutable normalized Gmail.
+--
+-- R02: Registration Intent authorization must
+--      happen in the SAME transaction as business
+--      creation and OTP consumption.
+--
+-- R03: Lock ordering must be consistent:
+--
+--      BEGIN
+--      Gmail advisory transaction lock
+--      Gmail security row FOR UPDATE
+--      Registration Intent row FOR UPDATE
+--      OTP challenge row FOR UPDATE
+--      Business creation and related inserts
+--      OTP consumption UPDATE
+--      Intent consumption UPDATE
+--      COMMIT
+--
+-- R04: The selected OTP must match:
+--      registration_intent_id
+--      email
+--      challenge_id
+--      request_id
+--      delivery_status = SENT
+--
+-- R05: OTP must have verified_at IS NOT NULL.
+--      OTP must have consumed_at IS NULL.
+--      OTP must have revoked_at IS NULL.
+--
+-- R06: Registration Intent must have:
+--      revoked_at IS NULL
+--      consumed_at IS NULL
+--      expires_at > clock_timestamp()
+--
+-- R07: OTP verification must have occurred
+--      before the OTP expiry deadline:
+--      verified_at <= expires_at
+--
+--      Whether Final Save itself must happen
+--      within the original 10-minute OTP window
+--      remains a policy decision.
+--
+-- R08: The API must not trust a client-supplied
+--      businessId or branchId as an authority.
+--      Server generates authoritative identifiers.
+--
+-- R09: Business creation must be idempotent by
+--      registration_intent_id and must enforce
+--      applicable uniqueness at database level.
+--      Confirm actual business table structure
+--      before writing executable SQL.
+--
+-- R10: The following conditional updates are
+--      SQL TEMPLATES ONLY. Caller must validate
+--      rowCount = 1 after EACH update.
+--
+-- OTP consumption template:
+--
+-- UPDATE paisarule_registration_otp
+-- SET consumed_at = clock_timestamp(),
+--     updated_at = clock_timestamp()
+-- WHERE registration_intent_id = $1
+--   AND email = $2
+--   AND challenge_id = $3
+--   AND request_id = $4
+--   AND verified_at IS NOT NULL
+--   AND verified_at <= expires_at
+--   AND consumed_at IS NULL
+--   AND revoked_at IS NULL
+-- RETURNING registration_intent_id, challenge_id;
+--
+-- Intent consumption template:
+--
+-- UPDATE paisarule_registration_intents
+-- SET consumed_at = clock_timestamp(),
+--     updated_at = clock_timestamp()
+-- WHERE registration_intent_id = $1
+--   AND email = $2
+--   AND revoked_at IS NULL
+--   AND consumed_at IS NULL
+--   AND expires_at > clock_timestamp()
+-- RETURNING registration_intent_id;
+--
+-- R11: Business creation plus both conditional
+--      updates must belong to ONE transaction.
+--      No separate COMMIT between these steps.
+--
+-- R12: If business insertion fails, OTP and
+--      Intent must remain unconsumed after ROLLBACK.
+--
+-- R13: If either consumption UPDATE returns
+--      rowCount != 1, ROLLBACK everything,
+--      including business insertion.
+--
+-- R14: Concurrent Final Save requests must not
+--      create duplicate businesses.
+--      Authorization and row locks alone are
+--      insufficient without DB uniqueness.
+--
+-- R15: Consumed Intent or consumed OTP cannot
+--      be used for another registration.
+--
+-- R16: Final Save must not accept a RESERVED
+--      or FAILED delivery as confirmed SENT.
+--
+-- R17: Business identity creation, registration
+--      approval workflow, and subscriptions
+--      must follow separately validated rules.
+--
+-- R18: After COMMIT, only sanitized status
+--      and authoritative identifiers may be
+--      returned. No OTP/token/hash leakage.
+--
+-- REQUIRED FUTURE TESTS
+--
+-- T01: Verified OTP + authorized Intent succeeds.
+-- T02: Unverified OTP blocks registration.
+-- T03: Wrong challenge blocks registration.
+-- T04: Revoked OTP blocks registration.
+-- T05: Expired Intent blocks registration.
+-- T06: Consumed OTP blocks replay.
+-- T07: Consumed Intent blocks replay.
+-- T08: Business insert failure rolls back both.
+-- T09: OTP consumption conflict rolls back all.
+-- T10: Intent consumption conflict rolls back all.
+-- T11: Concurrent Final Save produces one record.
+-- T12: Unauthorized bearer token blocks all writes.
+-- T13: Delivery not SENT blocks Final Save.
+-- T14: No secret appears in public response.
+--
+-- OPEN IMPLEMENTATION DEPENDENCIES
+--
+-- Business registration table schema not audited.
+-- Server-generated business ID creation not wired.
+-- Final Save endpoint not wired.
+-- Registration uniqueness/index strategy pending.
+-- Gmail email immutability enforcement pending.
+-- Delivery SENT/FAILED provider integration pending.
+-- Real PostgreSQL concurrency testing pending.
+--
+-- PRODUCTION MIGRATION: HOLD
+-- RAILWAY DEPLOY: HOLD
+-- BUSINESS DATA WRITES: NONE

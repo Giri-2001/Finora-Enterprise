@@ -1,3 +1,4 @@
+import type { FinoraOwnerAuthorityScope } from "./finoraOwnerAuthorityScope.js";
 /* ============================================================
    FINORA ENTERPRISE OS
 
@@ -156,12 +157,26 @@ function isAuthorizedCredentialRenderer(
 let credentialHandlersRegistered =
   false;
 
+type FinoraTrustedFirstLoginScopeResolver = (
+  event: IpcMainInvokeEvent,
+  request: unknown,
+) =>
+  | FinoraOwnerAuthorityScope
+  | null
+  | Promise<FinoraOwnerAuthorityScope | null>;
 export function registerFinoraBranchCredentialHandlers(
   isTrustedRenderer:
     FinoraControlRendererValidator,
 
   portableV2Store:
     FinoraPortableBranchAuthV2Store,
+
+  resolveTrustedFirstLoginScope?:
+    FinoraTrustedFirstLoginScopeResolver,
+  // Main-process-only notification after durable completion.
+  // Must not turn a successful rotation into a failure.
+  onSuccessfulFirstLoginCompletion?:
+    (event: IpcMainInvokeEvent) => void,
 ): void {
   if (
     credentialHandlersRegistered
@@ -702,6 +717,30 @@ export function registerFinoraBranchCredentialHandlers(
       }
 
       try {
+        // Owner scope must originate from trusted Main Process authority.
+        // Renderer identity fields are never accepted as scope.
+        const verifiedScope =
+          resolveTrustedFirstLoginScope
+            ? await resolveTrustedFirstLoginScope(event, request)
+            : null;
+
+        if (
+          !verifiedScope ||
+          (["userId", "ownerId", "businessId", "branchId"] as const)
+            .some(
+              (key) =>
+                typeof verifiedScope[key] !== "string" ||
+                verifiedScope[key].trim().length === 0,
+            )
+        ) {
+          return {
+            success: false,
+            errorCode: "OWNER_SCOPE_NOT_VERIFIED" as const,
+            error:
+              "Verified Owner authority is unavailable for permanent credential setup.",
+          };
+        }
+
         const completionResult =
           await completeFinoraPortableBranchAuthFirstLoginCredentialsV2({
             request:
@@ -711,10 +750,22 @@ export function registerFinoraBranchCredentialHandlers(
 
             portableStore:
               portableV2Store,
+
+            scope:
+              verifiedScope,
           });
 
         if (!completionResult.success) {
           return completionResult;
+        }
+
+        // Durable server + portable + control completion succeeded.
+        // Invalidate this sender's completion authority.
+        // Cleanup failure must never misreport rotation as failed.
+        try {
+          onSuccessfulFirstLoginCompletion?.(event);
+        } catch {
+          // Main-process cleanup is best-effort after durability.
         }
 
         const credential =

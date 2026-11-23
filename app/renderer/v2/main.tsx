@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./app/App";
+import PaisaruleCloudLogin from "./pages/auth/PaisaruleCloudLogin";
 
 import "./styles/finora.interactions.css";
 
@@ -50,7 +51,16 @@ createRoot(
 
     <ThemeProvider>
 
-      <App />
+      {(
+        import.meta.env.DEV ||
+        (
+          window.location.protocol === "https:" &&
+          (
+            window.location.hostname.toLowerCase() === "paisarule.com" ||
+            window.location.hostname.toLowerCase() === "www.paisarule.com"
+          )
+        )
+      ) ? <PaisaruleCloudLogin /> : <App />}
 
     </ThemeProvider>
 

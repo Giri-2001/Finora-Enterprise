@@ -4,7 +4,35 @@ import { defineConfig } from "vite";
 export default defineConfig({
   base: "./",
 
-  plugins: [react()],
+  plugins: [
+    react(),
+
+    // PAISARULE D49: local development only.
+    // Production HTML and CSP are never modified.
+    {
+      name: "paisarule-local-admin-dev-csp",
+      apply: "serve" as const,
+
+      transformIndexHtml(html, context) {
+        const page = context.path.split("?")[0];
+
+        if (page !== "/control-center.html") {
+          return html;
+        }
+
+        const rule = /connect-src\s+'self'(?=\s|;|")/i;
+
+        if (!rule.test(html)) {
+          return html;
+        }
+
+        return html.replace(
+          rule,
+          "connect-src 'self' http://127.0.0.1:43187"
+        );
+      },
+    },
+  ],
 
   // Development-only same-origin bridge for authoritative server time.
   // Never mock, cache, or bypass the Railway time response.

@@ -3845,7 +3845,7 @@ setEnrollmentOpenState(
                   color: "#94a3b8",
                 }}
               >
-                Prepare a new FINORA owner, business and branch.
+                Prepare a new PAISARULE owner, business and branch.
                 Production provisioning securely creates the owner, business, branch, subscription, wallet and temporary login credentials.
               </p>
             </div>
@@ -3892,7 +3892,7 @@ setEnrollmentOpenState(
                         color: "#f8fafc",
                       }}
                     >
-                      FINORA Production Server Access
+                      PAISARULE Production Server Access
                     </div>
 
                     <div

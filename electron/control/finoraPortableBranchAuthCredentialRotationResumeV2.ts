@@ -1,3 +1,4 @@
+import type { FinoraOwnerAuthorityScope } from "./finoraOwnerAuthorityScope.js";
 ﻿// ============================================================
 // FINORA ENTERPRISE OS
 // PORTABLE BRANCH AUTH V2 CREDENTIAL ROTATION RESUME ENGINE
@@ -48,6 +49,7 @@ export interface FinoraPortableBranchAuthCredentialRotationResumeV2Input {
 
   portableStore:
     FinoraPortableBranchAuthV2Store;
+  scope?: FinoraOwnerAuthorityScope;
 }
 
 export type FinoraPortableBranchAuthCredentialRotationResumeV2ErrorCode =
@@ -237,6 +239,7 @@ async function resumeCredentialRotationV2Internal(
 
         transitionedAt:
           new Date().toISOString(),
+        scope: input.scope,
       });
 
     if (!portableReplacedResult.success) {
@@ -266,6 +269,7 @@ async function resumeCredentialRotationV2Internal(
 
         transitionedAt:
           new Date().toISOString(),
+        scope: input.scope,
       });
 
     if (!controlAppliedResult.success) {
@@ -295,6 +299,7 @@ async function resumeCredentialRotationV2Internal(
 
         transitionedAt:
           new Date().toISOString(),
+        scope: input.scope,
       });
 
     if (!completeResult.success) {

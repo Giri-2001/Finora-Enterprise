@@ -284,6 +284,22 @@ export async function completeFinoraOwnerFirstLoginCredentialsOnServer(
         );
       }
 
+      // Diagnostic metadata only. Never log request credentials,
+      // response body, session IDs, or Owner identifiers.
+      const safeServerErrorCode =
+        typeof responseObject.error === "string" &&
+        /^[A-Z][A-Z0-9_]{0,63}$/.test(responseObject.error)
+          ? responseObject.error
+          : "UNKNOWN";
+
+      console.warn(
+        "[PAISARULE FIRST LOGIN SERVER REJECTION]",
+        JSON.stringify({
+          httpStatus: response.status,
+          errorCode: safeServerErrorCode,
+        }),
+      );
+
       return failure(
         "SERVER_REJECTED",
         "FINORA server rejected the first-login credential change.",

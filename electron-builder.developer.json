@@ -1,8 +1,8 @@
 {
   "appId": "com.finora.developer.controlcenter",
-  "productName": "FINORA Developer",
-  "artifactName": "Finora_Control_Center.${ext}",
-  "icon": "assets/icons/finora.ico",
+  "productName": "PAISARULE Developer",
+  "artifactName": "PAISARULE_Control_Center.${ext}",
+  "icon": "assets/icons/paisarule_official.ico",
   "asar": true,
   "directories": {
     "output": "release-developer"

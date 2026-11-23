@@ -128,7 +128,7 @@ export default function FinoraControlCenterServerConnectionPanel() {
   } as const;
 
   return (
-    <section aria-label="FINORA Production Server Connection"
+    <section aria-label="PAISARULE Production Server Connection"
       style={{
         padding: "18px 22px",
         marginBottom: 20,
@@ -150,7 +150,7 @@ export default function FinoraControlCenterServerConnectionPanel() {
           <Server size={28} color="#93c5fd" />
           <div>
             <div style={{ fontSize: 19, fontWeight: 800 }}>
-              FINORA Production Server
+              PAISARULE Production Server
             </div>
             <div style={{ fontSize: 12, color: "#94a3b8" }}>
               api.finoraenterprise.com

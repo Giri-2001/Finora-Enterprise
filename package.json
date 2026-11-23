@@ -7,7 +7,7 @@
   "license": "UNLICENSED",
   "main": "dist-electron/main.js",
   "scripts": {
-    "dev": "concurrently -k \"vite\" \"npm:electron:dev\"",
+    "dev": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/startPaisaruleDualDev.ps1",
     "electron:build": "tsc -p tsconfig.electron.json",
     "electron:dev": "npm run electron:build && wait-on tcp:5173 && electron .",
     "build": "vite build && npm run electron:build && node scripts/syncFinoraDeveloperAndroidEntry.mjs",
@@ -58,6 +58,8 @@
       "!dist/control-center.html",
       "!dist/assets/controlCenter-*",
       "dist-electron/main.js",
+      "dist-electron/*.js",
+      "dist-electron/selectedEmiWaiverNativeAudit.js",
       "dist-electron/preload.js",
       "dist-electron/finoraUsbResetScopePolicy.js",
       "dist-electron/control/**/*.js",
