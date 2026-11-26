@@ -1,0 +1,35 @@
+{
+    "project":  "PAISARULE",
+    "feature":  "D518 Registration",
+    "targetDatabase":  "paisarule_d518_migration_disposable",
+    "productionAllowed":  false,
+    "databaseConnectionsAllowed":  false,
+    "executionApproved":  false,
+    "migrationCount":  4,
+    "migrations":  [
+                       {
+                           "order":  1,
+                           "file":  "registrationIsolatedMigrationBundle.sql",
+                           "sha256":  "96134B1F060448105039430233DC42B8EB79FE1A162E07F2A80EC463227EB1F0",
+                           "executionApproved":  false
+                       },
+                       {
+                           "order":  2,
+                           "file":  "registrationApplicationProfilesMigrationD518.sql",
+                           "sha256":  "484AD09642D0728743403EC336B1AAE9579F6AFD2F3D4AE840417B2B3EA3AA1A",
+                           "executionApproved":  false
+                       },
+                       {
+                           "order":  3,
+                           "file":  "registrationUsernameReservationSchemaDraft.sql",
+                           "sha256":  "B5DB0AE7854A50A36072C37D7D3BA9B13E86928F1331F3FE0A6BB81F2EEEEC51",
+                           "executionApproved":  false
+                       },
+                       {
+                           "order":  4,
+                           "file":  "registrationBusinessBranchMigrationD518.sql",
+                           "sha256":  "011831DA00EF424D50BA8C42C45794DFE3B921D3CEC4B1780F7A52A9C4C963BD",
+                           "executionApproved":  false
+                       }
+                   ]
+}

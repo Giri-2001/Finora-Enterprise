@@ -221,6 +221,65 @@ export async function verifyRegistrationOtp(
   }
 }
 
+/*
+ * PAISARULE_D518_R186_AUTOMATIC_SUBMIT
+ *
+ * Separate from legacy PENDING registration.
+ * This function does not store credentials.
+ * Caller must supply a verified registration session.
+ * Production routing remains server-disabled.
+ */
+export async function submitAutomaticRegistration(
+  base: string,
+  session: RegistrationSession,
+  profile: RegistrationProfile,
+  password: string,
+  confirmPassword: string
+): Promise<ApiResult> {
+  requireSession(session);
+
+  if (!session.challengeId || !UUID.test(session.challengeId)) {
+    throw new Error("OTP_VERIFICATION_REQUIRED");
+  }
+
+  if (
+    typeof session.bearerToken !== "string" ||
+    !/^[a-f0-9]{64}$/.test(session.bearerToken)
+  ) {
+    throw new Error("REGISTRATION_AUTH_REQUIRED");
+  }
+
+  if (password !== confirmPassword) {
+    throw new Error("PASSWORD_CONFIRMATION_MISMATCH");
+  }
+
+  const { code, data } = await post(
+    base,
+    "/registration/automatic/submit",
+    {
+      registrationIntentId: session.registrationIntentId,
+      email: session.email,
+      challengeId: session.challengeId,
+      bearerToken: session.bearerToken,
+      profile,
+      password,
+      confirmPassword
+    },
+    session.bearerToken
+  );
+
+  if (
+    code !== 201 ||
+    data.success !== true ||
+    data.status !== "SELF_REGISTERED" ||
+    data.accessStatus !== "LOCKED" ||
+    data.registrationIntentId !== session.registrationIntentId
+  ) {
+    throw apiError(data, "AUTOMATIC_REGISTRATION_NOT_CONFIRMED");
+  }
+
+  return data;
+}
 export async function submitRegistration(
   base: string,
   session: RegistrationSession,

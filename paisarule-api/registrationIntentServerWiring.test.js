@@ -44,7 +44,39 @@ function boot(settings = {}) {
         }
       }
     },
-    "./registrationUsernameHttpHandler": {
+    "./registrationPublicSecurityGate": {
+    createRegistrationPublicSecurityGate() {
+      return {
+        async handle(req, res) {
+          res.writeHead(503, {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store"
+          });
+          res.end(JSON.stringify({
+            success: false,
+            error: "REGISTRATION_SERVICE_NOT_READY"
+          }));
+          return true;
+        }
+      };
+    }
+  },
+  "./paisaruleCloudAdminHttpRoute": {
+    createCloudAdminHttpRoute() {
+      return async () => false;
+    }
+  },
+  "./paisaruleCloudAdminAuthHttp": {
+    createCloudAdminAuthHttp() {
+      return async () => false;
+    }
+  },
+  "./paisaruleCloudAdminAuthenticationGateway": {
+    createCloudAdminAuthenticationGateway() {
+      return async () => false;
+    }
+  },
+  "./registrationUsernameHttpHandler": {
       ROUTE: "/registration/username-availability",
       createUsernameHttpHandler() {
         return async () => {};
@@ -191,7 +223,22 @@ function boot(settings = {}) {
         return modules[name];
       }
 
-      throw new Error("UNMOCKED_REQUIRE " + name);
+      if (
+  name.startsWith("./") &&
+  source.includes('require("' + name + '")')
+) {
+  return new Proxy(Object.create(null), {
+    get(_target, exportedName) {
+      return function unexpectedModuleExecution() {
+        throw new Error(
+          "UNEXPECTED_MODULE_EXECUTION " +
+          name + "." + String(exportedName)
+        );
+      };
+    }
+  });
+}
+throw new Error("UNMOCKED_REQUIRE " + name);
     },
     process: fakeProcess,
     Buffer,

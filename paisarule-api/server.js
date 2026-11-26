@@ -328,6 +328,7 @@ const otpResendReady =
  * Production OTP service construction.
  * No public activation in this patch.
  */
+let registrationOtpProductionIngressReady = false;
 let registrationOtpPublicRoutes = null;
 
 const publicOtpRequested =
@@ -390,12 +391,20 @@ if (
       return null;
     }
   })();
+  registrationOtpProductionIngressReady =
+    productionTrustedIngress !== null &&
+    typeof productionTrustedIngress.resolve === "function";
   registrationOtpPublicRoutes = Object.freeze({
     send: require("./registrationProductionOtpSendRoute")
       .createRegistrationProductionOtpSendRoute({
         service: publicOtpSendService,
         trustedIngress: productionTrustedIngress,
-        enabled: false
+        enabled:
+          process.env.PAISARULE_REGISTRATION_RELEASE_APPROVED === "1" &&
+          process.env.PAISARULE_REGISTRATION_PUBLIC_ENABLED === "1" &&
+          process.env.PAISARULE_REGISTRATION_OTP_PUBLIC_ENABLED === "1" &&
+          process.env.PAISARULE_REGISTRATION_PROXY_HEADER_VERIFIED === "1" &&
+          productionTrustedIngress !== null
       }),
 
     verify: createRegistrationOtpVerifyHttpRoute({
@@ -670,15 +679,118 @@ const prCloudAdminAuthHandler =
  * Cloud Admin routes registered but disabled.
  */
 const {
-  createCloudAdminAuthenticationGateway
-} = require("./paisaruleCloudAdminAuthenticationGateway");
+  createCloudAdminCloudRuntime
+} = require("./paisaruleCloudAdminCloudRuntime");
+
+// D518-R369: Full Cloud Admin runtime composition.
+//
+// Fail closed unless Railway production deployment,
+// explicit release authorization and complete secure
+// configuration are all present.
+//
+// Never trust request headers alone for Admin identity.
+const prCloudAdminRuntimeRequested =
+  process.env.RAILWAY_PROJECT_ID &&
+  HOST !== "127.0.0.1" &&
+  process.env.PAISARULE_CLOUD_ADMIN_RELEASE_APPROVED === "1";
+
+function prAdminHexSecret(name) {
+  const value = process.env[name];
+  if (typeof value !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(value)) {
+    throw new Error("CLOUD_ADMIN_SECRET_INVALID_" + name);
+  }
+  return Buffer.from(value, "hex");
+}
+
+const prCloudAdminRuntime =
+  prAdminCloudRuntimeFactory();
+
+function prAdminCloudRuntimeFactory() {
+  if (!prCloudAdminRuntimeRequested) {
+    return createCloudAdminCloudRuntime({
+      enabled: false
+    });
+  }
+
+  if (!dbPool) {
+    throw new Error("CLOUD_ADMIN_DATABASE_REQUIRED");
+  }
+
+  const resendApiKey =
+    process.env.PAISARULE_ADMIN_RESEND_API_KEY;
+
+  const teamName =
+    process.env.PAISARULE_ADMIN_CF_TEAM;
+
+  const audience =
+    process.env.PAISARULE_ADMIN_CF_AUDIENCE;
+
+  const allowedEmail =
+    process.env.PAISARULE_ADMIN_ALLOWED_EMAIL;
+
+  if (typeof resendApiKey !== "string" ||
+      !resendApiKey.startsWith("re_") ||
+      typeof teamName !== "string" ||
+      !/^[a-z0-9-]{3,63}$/.test(teamName) ||
+      typeof audience !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(audience) ||
+      typeof allowedEmail !== "string" ||
+      !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(allowedEmail)) {
+    throw new Error("CLOUD_ADMIN_CONFIGURATION_INCOMPLETE");
+  }
+
+  return createCloudAdminCloudRuntime({
+    enabled: true,
+    pool: dbPool,
+    otpSecret: prAdminHexSecret(
+      "PAISARULE_ADMIN_OTP_SECRET_HEX"
+    ),
+    csrfSecret: prAdminHexSecret(
+      "PAISARULE_ADMIN_CSRF_SECRET_HEX"
+    ),
+    resendApiKey,
+    teamName,
+    audience,
+    allowedEmail
+  });
+}
 
 const prCloudAdminGateway =
-  createCloudAdminAuthenticationGateway({
-    enabled: false
-  });
+  prCloudAdminRuntime.handle;
 
+/*
+ * PAISARULE D518-R368
+ * Cloud Admin Pending registration route.
+ *
+ * Authentication comes exclusively from the
+ * existing Cloud Admin Authentication Gateway.
+ * Disabled gateway => disabled pending route.
+ * Do not use request headers as authentication.
+ */
+const {
+  createRegistrationCloudAdminPendingRoute
+} = require("./registrationCloudAdminPendingRoute");
+
+const prCloudAdminPendingCloudRoute =
+  createRegistrationCloudAdminPendingRoute({
+    enabled:
+      !!dbPool &&
+      !!prCloudAdminGateway.registrationAuth,
+    pool: dbPool,
+    registrationAuth:
+      prCloudAdminGateway.registrationAuth || null
+  });
 const server = http.createServer(async (req, res) => {
+  // D518-R368: Cloud Admin PENDING, fail closed.
+  // Preserve the separate localhost Admin handler.
+  if (
+    req.url === "/registration/admin/applications/pending" &&
+    !prPendingAdminEnabled
+  ) {
+    await prCloudAdminPendingCloudRoute(req, res);
+    return;
+  }
 
   // PAISARULE_D198_PUBLIC_GATEWAY
   // Production gateway remains disabled until the
@@ -1178,7 +1290,17 @@ const productionRegistrationPaths = new Set([
 
         // Explicitly disabled until production OTP,
         // migrations, anti-abuse and admin readiness pass.
-        enabled: false
+        enabled:
+          process.env.PAISARULE_REGISTRATION_RELEASE_APPROVED === "1" &&
+          process.env.PAISARULE_REGISTRATION_PUBLIC_ENABLED === "1" &&
+          process.env.PAISARULE_REGISTRATION_INTENT_ENABLED === "1" &&
+          process.env.PAISARULE_REGISTRATION_SUBMIT_ENABLED === "1" &&
+          process.env.PAISARULE_REGISTRATION_OTP_PUBLIC_ENABLED === "1" &&
+          process.env.PAISARULE_REGISTRATION_PROXY_HEADER_VERIFIED === "1" &&
+          registrationIntentRoute !== null &&
+          registrationSubmitRoute !== null &&
+          registrationOtpPublicRoutes !== null &&
+          registrationOtpProductionIngressReady
       });
 
     await publicGateway.handle(req, res, pathname);

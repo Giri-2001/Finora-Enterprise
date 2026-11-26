@@ -9,6 +9,7 @@ import {
   createRegistrationIntent,
   sendRegistrationOtp,
   verifyRegistrationOtp,
+  submitAutomaticRegistration,
   submitRegistration
 } from "./paisaruleRegistrationLocalClient";
 import type {
@@ -39,6 +40,7 @@ type Props = {
   theme: RegistrationTheme;
   onThemeChange: (theme: RegistrationTheme) => void;
   onBack: () => void;
+  onContinueToSubscription?: () => void;
 };
 
 const THEMES: Array<{
@@ -66,8 +68,18 @@ export default function PaisaruleBusinessRegistration({
   theme,
   onThemeChange,
   onBack,
+  onContinueToSubscription,
 }: Props) {
   const [form, setForm] = useState<BusinessForm>(INITIAL);
+  // PAISARULE_D518_R193_PASSWORD_UI
+  // In-memory credentials; never included in BusinessForm fingerprint.
+  // Keep disabled until automatic submit and success UX are integrated.
+  const automaticRegistrationUiEnabled = false;
+
+  const [ownerCredentials, setOwnerCredentials] = useState({
+    password: "",
+    confirmPassword: ""
+  });
   const [verification, setVerification] =
     useState<VerificationMethod>("gmail");
   const [accepted, setAccepted] = useState(false);
@@ -93,6 +105,10 @@ export default function PaisaruleBusinessRegistration({
 
     invalidateRegistration();
     setForm({ ...INITIAL });
+    setOwnerCredentials({
+      password: "",
+      confirmPassword: ""
+    });
     setVerification("gmail");
     setAccepted(false);
     setMessage("");
@@ -242,6 +258,24 @@ export default function PaisaruleBusinessRegistration({
 
     try {
       if (registrationStage === "verified") {
+        // PAISARULE_D518_R195_F1_AUTOMATIC_SUBMIT
+        if (automaticRegistrationUiEnabled) {
+          const pwd = ownerCredentials.password;
+          const confirmation = ownerCredentials.confirmPassword;
+
+          if (
+            pwd.length < 12 ||
+            pwd.length > 128 ||
+            new TextEncoder().encode(pwd).length > 256
+          ) {
+            throw new Error("PASSWORD_POLICY_INVALID");
+          }
+
+          if (pwd !== confirmation) {
+            throw new Error("PASSWORD_CONFIRMATION_MISMATCH");
+          }
+        }
+
         const session = registrationSession.current;
 
         if (!session ||
@@ -249,7 +283,21 @@ export default function PaisaruleBusinessRegistration({
           throw new Error("REGISTRATION_SESSION_CHANGED");
         }
 
-        const result = await submitRegistration(
+        const result = automaticRegistrationUiEnabled
+          ? await submitAutomaticRegistration(
+              apiBase.trim(),
+              session,
+              {
+                businessName: form.businessName.trim(),
+                branchArea: form.branchArea.trim(),
+                ownerName: form.ownerName.trim(),
+                whatsapp: form.whatsapp,
+                username: form.username
+              },
+              ownerCredentials.password,
+              ownerCredentials.confirmPassword
+            )
+          : await submitRegistration(
           apiBase.trim(),
           session,
           {
@@ -265,7 +313,14 @@ export default function PaisaruleBusinessRegistration({
           throw new Error("REGISTRATION_FORM_CHANGED");
         }
 
-        if (result.status !== "PENDING") {
+        if (
+          automaticRegistrationUiEnabled
+            ? (
+                result.status !== "SELF_REGISTERED" ||
+                result.accessStatus !== "LOCKED"
+              )
+            : result.status !== "PENDING"
+        ) {
           throw new Error("REGISTRATION_NOT_CONFIRMED");
         }
 
@@ -284,6 +339,13 @@ export default function PaisaruleBusinessRegistration({
 
         registrationSession.current = null;
 
+        // PAISARULE_D518_R197_SUCCESS
+        // Clear form credentials only after server-confirmed success.
+        setOwnerCredentials({
+          password: "",
+          confirmPassword: ""
+        });
+
         setCompletedRegistration({
           reference,
           businessName: form.businessName.trim(),
@@ -299,7 +361,7 @@ export default function PaisaruleBusinessRegistration({
         void finoraSuccess(
           "Your PAISARULE registration has been received successfully. Your application is pending approval. We aim to complete the approval process within 24 hours. After approval, please check your Gmail for your secure password setup link.",
           {
-            heading: "Registration Submitted Successfully",
+            heading: automaticRegistrationUiEnabled ? "Business Registered Successfully" : "Registration Submitted Successfully",
             confirmLabel: "OK, Thank You"
           }
         );
@@ -528,22 +590,34 @@ export default function PaisaruleBusinessRegistration({
               maxLength={24}
               required
             />
-            <small>
-              4-24 characters: lowercase letters, numbers, dot or underscore.
-              Server verification status:
-              {usernameAvailability.username !== form.username.trim().toLowerCase()
-                ? "Checking..."
-                : usernameAvailability.status === "available"
-                  ? "Available — verified by server"
-                  : usernameAvailability.status === "taken"
-                    ? "Username already taken"
-                    : usernameAvailability.status === "checking"
-                      ? "Checking availability..."
-                      : usernameAvailability.status === "invalid"
-                        ? "Enter a valid username"
-                        : usernameAvailability.status === "unavailable"
-                          ? "Verification unavailable — please try later"
-                          : "Enter a username to check availability"}
+            <small
+              style={{
+                color:
+                  usernameAvailability.username === form.username.trim().toLowerCase() &&
+                  usernameAvailability.status === "available"
+                    ? "#15803d"
+                    : usernameAvailability.username === form.username.trim().toLowerCase() &&
+                        usernameAvailability.status === "taken"
+                      ? "#dc2626"
+                      : undefined
+              }}
+              aria-live="polite"
+            >
+              {!form.username.trim()
+                ? "Enter 4-24 characters"
+                : usernameAvailability.username !== form.username.trim().toLowerCase()
+                  ? "Checking username..."
+                  : usernameAvailability.status === "available"
+                    ? "Username available"
+                    : usernameAvailability.status === "taken"
+                      ? "Username already registered"
+                      : usernameAvailability.status === "checking"
+                        ? "Checking username..."
+                        : usernameAvailability.status === "invalid"
+                          ? "Use 4-24 characters: a-z, 0-9, dot or underscore; start with a letter"
+                          : usernameAvailability.status === "unavailable"
+                            ? "Unable to verify username - please try again"
+                            : "Checking username..."}
             </small>
           </label>
 </div>
@@ -607,6 +681,50 @@ export default function PaisaruleBusinessRegistration({
             </div>
           </label>
 
+          {automaticRegistrationUiEnabled && (
+            <div className="pr-registration-grid">
+              <label className="pr-registration-field">
+                <span>Create Password *</span>
+                <input
+                  type="password"
+                  value={ownerCredentials.password}
+                  onChange={(event) =>
+                    setOwnerCredentials((previous) => ({
+                      ...previous,
+                      password: event.target.value
+                    }))
+                  }
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={128}
+                  disabled={registrationBusy}
+                  required
+                />
+                <small>
+                  Use 12-128 characters. Password is required for Owner Login.
+                </small>
+              </label>
+
+              <label className="pr-registration-field">
+                <span>Confirm Password *</span>
+                <input
+                  type="password"
+                  value={ownerCredentials.confirmPassword}
+                  onChange={(event) =>
+                    setOwnerCredentials((previous) => ({
+                      ...previous,
+                      confirmPassword: event.target.value
+                    }))
+                  }
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={128}
+                  disabled={registrationBusy}
+                  required
+                />
+              </label>
+            </div>
+          )}
           <fieldset className="pr-registration-verify">
             <legend>Choose Mandatory OTP Verification *</legend>
             <label>
@@ -710,16 +828,16 @@ export default function PaisaruleBusinessRegistration({
           <div className="pr-registration-success-mark">
             Registration received
           </div>
-          <h2>Registration Submitted Successfully</h2>
+          <h2>{automaticRegistrationUiEnabled ? "Business Registered Successfully" : "Registration Submitted Successfully"}</h2>
           <p>
-            Your application is awaiting review.
+            {automaticRegistrationUiEnabled ? "Your business has been registered. Subscription access is locked until activation." : "Your application is awaiting review."}
             Keep your registration details for reference.
           </p>
 
           <dl className="pr-registration-success-details">
             <div>
-              <dt>Approval Status</dt>
-              <dd>PENDING</dd>
+              <dt>{automaticRegistrationUiEnabled ? "Registration Status" : "Approval Status"}</dt>
+              <dd>{automaticRegistrationUiEnabled ? "SELF_REGISTERED" : "PENDING"}</dd>
             </div>
             <div>
               <dt>Application Reference</dt>
@@ -747,6 +865,18 @@ export default function PaisaruleBusinessRegistration({
           </dl>
 
           <div className="pr-registration-success-actions">
+            {/* PAISARULE_D518_R201_F1_SUBSCRIPTION_CALLBACK */}
+            {automaticRegistrationUiEnabled &&
+              onContinueToSubscription && (
+                <button
+                  type="button"
+                  onClick={onContinueToSubscription}
+                  className="pr-registration-success-primary"
+                  style={{ backgroundColor: successAccent }}
+                >
+                  Continue to Subscription
+                </button>
+              )}
             {completedRegistration.reference && (
               <button type="button"
                 onClick={copyApplicationReference}

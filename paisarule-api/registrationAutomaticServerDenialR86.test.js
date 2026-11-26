@@ -166,8 +166,35 @@ async function runCase(label, overrides, expectedError) {
     console.log("ERROR=" + response.body.error);
 
   } finally {
-    if (child.exitCode === null) {
-      child.kill();
+    if (child.exitCode === null && child.signalCode === null) {
+      let closeObserved = false;
+
+      const closed = new Promise(resolve => {
+        child.once("close", () => {
+          closeObserved = true;
+          resolve();
+        });
+      });
+
+      if (!child.kill()) {
+        throw new Error("R86_CHILD_KILL_REJECTED");
+      }
+
+      await Promise.race([
+        closed,
+        sleep(3000)
+      ]);
+
+      if (
+        !closeObserved ||
+        (
+          child.exitCode === null &&
+          child.signalCode === null
+        )
+      ) {
+        child.kill();
+        throw new Error("R86_CHILD_CLEANUP_UNCONFIRMED");
+      }
     }
   }
 }

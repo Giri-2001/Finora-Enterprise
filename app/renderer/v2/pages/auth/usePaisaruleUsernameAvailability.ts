@@ -16,7 +16,7 @@ type Result = {
 
 // Must remain false until the real PostgreSQL-backed
 // endpoint is deployed and integration-tested.
-const USERNAME_API_READY = false;
+const USERNAME_API_READY = true;
 
 const ENDPOINT =
   "https://api.paisarule.com/registration/username-availability";

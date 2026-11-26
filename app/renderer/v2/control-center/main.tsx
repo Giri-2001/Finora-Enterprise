@@ -4,6 +4,9 @@ import {
   createRoot,
 } from "react-dom/client";
 
+import PaisaruleCloudAdminBrowserBoundary
+  from "./PaisaruleCloudAdminBrowserBoundary";
+
 import FinoraControlCenterShell
   from "./FinoraControlCenterShell";
 
@@ -53,7 +56,23 @@ createRoot(
   rootElement,
 ).render(
   <React.StrictMode>
-    <FinoraControlCenterShell />
+    {(
+      (
+        import.meta.env.DEV &&
+        (
+          window.location.origin === "http://127.0.0.1:5173" ||
+          window.location.origin === "http://localhost:5173"
+        )
+      ) ||
+      (
+        window.location.protocol === "file:" ||
+        window.location.protocol === "app:"
+      )
+    ) ? (
+      <FinoraControlCenterShell />
+    ) : (
+      <PaisaruleCloudAdminBrowserBoundary />
+    )}
     <FinoraDialogHost />
   </React.StrictMode>,
 );
