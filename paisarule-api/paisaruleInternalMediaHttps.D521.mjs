@@ -116,6 +116,79 @@ export function createInternalMediaHttps({
 
             if(response.status!==200) {
 
+                const allowedCodes=new Set([
+                    "INTERNAL_REQUEST_REQUIRED",
+                    "STORAGE_AUTH_REQUIRED",
+                    "STORAGE_AUTH_DENIED",
+                    "STORAGE_SCOPE_DENIED",
+                    "STORAGE_OPERATION_DENIED",
+                    "STORAGE_RELEASE_DISABLED",
+                    "STORAGE_RECONCILIATION_REQUIRED",
+                    "MEDIA_RELEASE_DISABLED",
+                    "MEDIA_RUNTIME_UNAVAILABLE",
+                    "MEDIA_CONFIGURATION_UNAVAILABLE",
+                    "PRIVATE_MEDIA_BUCKET_REQUIRED"
+                ]);
+
+                let code="UNCLASSIFIED_STORAGE_DENIAL";
+
+                try {
+
+                    const reader=response.body?.getReader();
+
+                    if(reader) {
+
+                        const decoder=new TextDecoder();
+
+                        let size=0;
+                        let text="";
+
+                        try {
+
+                            for(;;) {
+
+                                const chunk=await reader.read();
+
+                                if(chunk.done) break;
+
+                                size+=chunk.value.byteLength;
+
+                                if(size>4096) {
+
+                                    await reader.cancel();
+
+                                    throw Error("DIAGNOSTIC_LIMIT");
+                                }
+
+                                text+=decoder.decode(
+                                    chunk.value,{stream:true}
+                                );
+                            }
+
+                            text+=decoder.decode();
+
+                            const data=JSON.parse(text);
+
+                            if(allowedCodes.has(data?.error)) {
+
+                                code=data.error;
+                            }
+
+                        } finally {
+
+                            reader.releaseLock();
+                        }
+                    }
+
+                } catch {}
+
+                console.warn(
+                    "PAISARULE_INTERNAL_STORAGE_DENIED",
+                    proof.operation,
+                    response.status,
+                    code
+                );
+
                 throw Error("STORAGE_RECONCILIATION_REQUIRED");
             }
 

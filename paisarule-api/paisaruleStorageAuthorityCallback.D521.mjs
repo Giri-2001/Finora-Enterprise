@@ -480,7 +480,7 @@ export function createRemoteStorageAuthority({
 
     cryptoProvider=globalThis.crypto,
 
-    fetchImpl=fetch
+    fetchImpl=(input,init)=>globalThis.fetch(input,init)
 
 }={}) {
 
@@ -543,7 +543,7 @@ export function createRemoteStorageAuthority({
 
                         method:"POST",
 
-                        redirect:"error",
+                        redirect:"manual",
 
                         credentials:"omit",
 
@@ -570,6 +570,12 @@ export function createRemoteStorageAuthority({
 
                 if(result.status!==200) {
 
+                    console.warn(
+                        "PAISARULE_STORAGE_CALLBACK_DENIED",
+                        operation,
+                        result.status
+                    );
+
                     return false;
                 }
 
@@ -582,7 +588,17 @@ export function createRemoteStorageAuthority({
                     )
                 );
 
-                return data.allowed===true;
+                if(data.allowed!==true) {
+
+                    console.warn(
+                        "PAISARULE_STORAGE_CALLBACK_NOT_ALLOWED",
+                        operation
+                    );
+
+                    return false;
+                }
+
+                return true;
 
             } finally {
 
@@ -590,6 +606,11 @@ export function createRemoteStorageAuthority({
             }
 
         } catch {
+
+            console.warn(
+                "PAISARULE_STORAGE_CALLBACK_TRANSPORT_FAILURE",
+                operation
+            );
 
             return false;
         }
