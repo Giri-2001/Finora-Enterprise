@@ -348,7 +348,7 @@ export default function IdentityForm({
 
     columnGap: `${basicFormTokens.columnGap}px`,
 
-    rowGap: `${basicFormTokens.fieldGap + basicFormTokens.labelGap + 3}px`,
+    rowGap: `${basicFormTokens.fieldGap + basicFormTokens.labelGap + 3 + (basicFormTokens.viewport === "mobile" ? 1 : 0)}px`,
   };
 
   /* =========================================================
@@ -756,7 +756,7 @@ export default function IdentityForm({
             <input className="paisarule-identity-primary-input"
               style={resolvedIconInputStyle}
               value={value.customerName}
-              placeholder="Enter customer full name"
+              placeholder=""
               onChange={(event) => onChange("customerName", event.target.value)}
               aria-label="Customer Name"
             />
@@ -782,7 +782,7 @@ export default function IdentityForm({
             <input className="paisarule-identity-primary-input"
               style={resolvedIconInputStyle}
               value={value.mobileNumber}
-              placeholder="Enter mobile number"
+              placeholder=""
               inputMode="numeric"
               type="tel"
               maxLength={10}
@@ -835,7 +835,7 @@ export default function IdentityForm({
               style={resolvedIconInputStyle}
               type="email"
               value={value.email}
-              placeholder="Enter email address"
+              placeholder=""
               onChange={(event) => onChange("email", event.target.value)}
               aria-label="Email Address"
             />
@@ -872,7 +872,7 @@ export default function IdentityForm({
               value={
                 value.whatsappSame ? value.mobileNumber : value.whatsappNumber
               }
-              placeholder="Enter whatsapp number"
+              placeholder=""
               inputMode="tel"
               disabled={value.whatsappSame}
               onChange={(event) =>

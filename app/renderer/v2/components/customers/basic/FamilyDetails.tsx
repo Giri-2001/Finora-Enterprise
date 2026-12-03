@@ -246,7 +246,7 @@ export default function FamilyDetails({
               }
 
               className="paisarule-customer-wizard-primary-placeholder"
-              placeholder="Enter family members"
+              placeholder=""
 
               inputMode="numeric"
 
@@ -312,7 +312,7 @@ export default function FamilyDetails({
               }
 
               className="paisarule-customer-wizard-primary-placeholder"
-              placeholder="Enter emergency contact"
+              placeholder=""
 
               onChange={
                 (event) =>
@@ -376,7 +376,7 @@ export default function FamilyDetails({
   }
 
   className="paisarule-customer-wizard-primary-placeholder"
-  placeholder="Enter mobile number"
+  placeholder=""
 
   inputMode="numeric"
 

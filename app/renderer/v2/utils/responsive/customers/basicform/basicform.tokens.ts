@@ -269,7 +269,7 @@ export const MOBILE_BASICFORM_TOKENS:
   --------------------------------------------------------- */
 
   labelFontSize:
-    13,
+    12,
 
   labelFontWeight:
     650,

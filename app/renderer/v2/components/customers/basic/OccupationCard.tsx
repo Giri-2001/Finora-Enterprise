@@ -211,7 +211,7 @@ export default function OccupationCard({
                 value.occupation
               }
               className="paisarule-customer-wizard-primary-placeholder"
-              placeholder="Enter occupation"
+              placeholder=""
               onChange={
                 (event) =>
                   onChange(
@@ -265,7 +265,7 @@ export default function OccupationCard({
                 value.workPlace
               }
               className="paisarule-customer-wizard-primary-placeholder"
-              placeholder="Enter workplace or business"
+              placeholder=""
               onChange={
                 (event) =>
                   onChange(
@@ -319,7 +319,7 @@ export default function OccupationCard({
                 value.monthlyIncome
               }
               className="paisarule-customer-wizard-primary-placeholder"
-              placeholder="Enter monthly income"
+              placeholder=""
               inputMode="numeric"
               onChange={
                 (event) =>
@@ -374,7 +374,7 @@ export default function OccupationCard({
                 value.experience
               }
               className="paisarule-customer-wizard-primary-placeholder"
-              placeholder="Years of experience"
+              placeholder=""
               inputMode="decimal"
               onChange={
                 (event) =>

@@ -441,7 +441,7 @@ function StateField({
             value
           }
 
-          placeholder="Enter state"
+          placeholder=""
 
           onChange={(
             event,
@@ -594,7 +594,7 @@ export default function AddressForm({
               value.currentAddress
             }
 
-            placeholder="Enter current residential address"
+            placeholder=""
 
             icon={
               House
@@ -636,7 +636,7 @@ export default function AddressForm({
               value.permanentAddress
             }
 
-            placeholder="Enter permanent residential address"
+            placeholder=""
 
             icon={
               House
@@ -670,7 +670,7 @@ export default function AddressForm({
             value.city
           }
 
-          placeholder="Enter city or village"
+          placeholder=""
 
           icon={
             MapPin
@@ -700,7 +700,7 @@ export default function AddressForm({
             value.district
           }
 
-          placeholder="Enter district"
+          placeholder=""
 
           icon={
             Building2
@@ -752,7 +752,7 @@ export default function AddressForm({
             value.pinCode
           }
 
-          placeholder="Enter 6-digit PIN code"
+          placeholder=""
 
           icon={
             Hash

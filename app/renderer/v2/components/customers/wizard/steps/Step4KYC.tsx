@@ -267,9 +267,9 @@ export default function Step4KYC({
       ? {
           ...styles.previewValueStyle,
           fontSize:
-            `${kycTokens.previewValueSize + 1}px`,
+            `${kycTokens.viewport === "mobile" ? 10 : kycTokens.previewValueSize + 1}px`,
         }
-      : { ...styles.previewValueStyle, fontSize: `${kycTokens.previewValueSize + 1}px` };
+      : { ...styles.previewValueStyle, fontSize: `${kycTokens.viewport === "mobile" ? 10 : kycTokens.previewValueSize + 1}px` };
 
   const themeVariables = useMemo(
     () =>
@@ -428,7 +428,7 @@ export default function Step4KYC({
               label="Aadhaar Number"
               field="aadhaarNumber"
               value={kycData.aadhaarNumber}
-              placeholder="Enter 12-digit Aadhaar number"
+              placeholder=""
               required
               icon={IdCard}
               styles={styles}
@@ -439,7 +439,7 @@ export default function Step4KYC({
               label="PAN Number"
               field="panNumber"
               value={kycData.panNumber}
-              placeholder="Enter 10-digit PAN number"
+              placeholder=""
               icon={CreditCard}
               styles={styles}
               onChange={handleFieldChange}
@@ -449,7 +449,7 @@ export default function Step4KYC({
               label="Voter ID"
               field="voterId"
               value={kycData.voterId}
-              placeholder="Enter Voter ID number"
+              placeholder=""
               icon={BadgeCheck}
               styles={styles}
               onChange={handleFieldChange}
@@ -459,7 +459,7 @@ export default function Step4KYC({
               label="Driving Licence"
               field="drivingLicense"
               value={kycData.drivingLicense}
-              placeholder="Enter Driving Licence number"
+              placeholder=""
               icon={CarFront}
               styles={styles}
               onChange={handleFieldChange}

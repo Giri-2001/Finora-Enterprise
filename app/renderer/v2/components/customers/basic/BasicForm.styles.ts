@@ -206,7 +206,7 @@ export function createBasicFormFieldGridStyle(
       `${tokens.columnGap}px`,
 
     rowGap:
-      `${tokens.basicFieldGap}px`,
+      `${tokens.basicFieldGap + (tokens.viewport === "mobile" ? 1 : 0)}px`,
 
     boxSizing:
       "border-box",

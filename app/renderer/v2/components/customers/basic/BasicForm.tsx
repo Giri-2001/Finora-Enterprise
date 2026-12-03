@@ -245,7 +245,7 @@ export default function BasicForm({
                 }
 
                 className="paisarule-customer-wizard-primary-placeholder"
-                placeholder="Enter father or spouse name"
+                placeholder=""
 
                 onChange={(
                   event,
@@ -548,7 +548,7 @@ export default function BasicForm({
                 }
 
                 className="paisarule-customer-wizard-primary-placeholder"
-                placeholder="Enter spouse name"
+                placeholder=""
 
                 onChange={(
                   event,

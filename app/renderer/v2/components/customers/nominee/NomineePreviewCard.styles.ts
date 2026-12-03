@@ -364,7 +364,7 @@ export function createNomineePreviewCardStyles(
     color:
       theme.colors.text.primary,
 
-    fontSize: mobile ? "10px" : "11px",
+    fontSize: mobile ? "9px" : "11px",
 
     lineHeight: 1.2,
 
@@ -390,7 +390,7 @@ export function createNomineePreviewCardStyles(
     color:
       theme.colors.text.primary,
 
-    fontSize: mobile ? "13px" : "15px",
+    fontSize: mobile ? "10px" : "15px",
 
     lineHeight: 1.2,
 
@@ -416,7 +416,7 @@ export function createNomineePreviewCardStyles(
     color:
       theme.colors.text.disabled,
 
-    fontSize: mobile ? "9px" : "10px",
+    fontSize: mobile ? "10px" : "10px",
 
     fontWeight: 650,
   };

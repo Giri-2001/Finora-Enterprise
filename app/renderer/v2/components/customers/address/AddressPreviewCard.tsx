@@ -284,7 +284,7 @@ export default function AddressPreviewCard({
       ),
 
       fontSize:
-        `${addressTokens.previewValueSize + 1}px`,
+        `${addressTokens.viewport === "mobile" ? 10 : addressTokens.previewValueSize + 1}px`,
 
       fontWeight:
         650,
@@ -398,7 +398,7 @@ export default function AddressPreviewCard({
                 ...previewValueStyle,
 
                 fontSize:
-                  `${addressTokens.previewValueSize + 1}px`,
+                  `${addressTokens.viewport === "mobile" ? 10 : addressTokens.previewValueSize + 1}px`,
 
                 fontWeight:
                   650,
@@ -438,7 +438,7 @@ export default function AddressPreviewCard({
                 "var(--finora-theme-text-muted, #7A8494)",
 
               fontSize:
-                `${addressTokens.previewLabelSize}px`,
+                `${addressTokens.viewport === "mobile" ? 9 : addressTokens.previewLabelSize}px`,
 
               fontWeight:
                 800,
@@ -474,7 +474,7 @@ export default function AddressPreviewCard({
               ...previewValueStyle,
 
               fontSize:
-                `${addressTokens.previewValueSize + 1}px`,
+                `${addressTokens.viewport === "mobile" ? 10 : addressTokens.previewValueSize + 1}px`,
 
               fontWeight:
                 650,
@@ -548,7 +548,7 @@ export default function AddressPreviewCard({
                 ...previewValueStyle,
 
                 fontSize:
-                  `${addressTokens.previewValueSize + 1}px`,
+                  `${addressTokens.viewport === "mobile" ? 10 : addressTokens.previewValueSize + 1}px`,
 
               }}
             >
@@ -607,7 +607,7 @@ export default function AddressPreviewCard({
                 ...previewValueStyle,
 
                 fontSize:
-                  `${addressTokens.previewValueSize + 1}px`,
+                  `${addressTokens.viewport === "mobile" ? 10 : addressTokens.previewValueSize + 1}px`,
 
               }}
             >
@@ -666,7 +666,7 @@ export default function AddressPreviewCard({
                 ...previewValueStyle,
 
                 fontSize:
-                  `${addressTokens.previewValueSize + 1}px`,
+                  `${addressTokens.viewport === "mobile" ? 10 : addressTokens.previewValueSize + 1}px`,
 
               }}
             >

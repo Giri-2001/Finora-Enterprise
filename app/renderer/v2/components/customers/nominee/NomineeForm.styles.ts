@@ -286,7 +286,7 @@ columnGap:
   `${nomineeTokens.form.columnGap}px`,
 
 rowGap:
-  `${nomineeTokens.form.rowGap}px`,
+  `${nomineeTokens.form.rowGap + (tokens.meta.viewport === "mobile" ? 1 : 0)}px`,
 
       alignContent: "start",
     },
@@ -322,7 +322,7 @@ labelStyle: {
     theme.typography.label,
 
   fontSize:
-    "10px",
+    tokens.meta.viewport === "mobile" ? "12px" : "10px",
 
   lineHeight:
     1.1,

@@ -275,7 +275,7 @@ const nomineeTokens =
           icon={
             <User size={15} />
           }
-          placeholder="Enter your previous member ID"
+          placeholder=""
           inputMode="numeric"
           maxLength={6}
           readOnly={
@@ -312,7 +312,7 @@ const nomineeTokens =
               value.nomineeCustomerId.trim(),
             )
           }
-          placeholder="Nominee full name"
+          placeholder=""
           helper={
             isCustomerLinked
               ? "Automatically linked from customer profile."
@@ -342,7 +342,7 @@ const nomineeTokens =
               value.nomineeCustomerId.trim(),
             )
           }
-          placeholder="Nominee mobile number"
+          placeholder=""
           helper={
             isCustomerLinked
               ? "Automatically linked from customer profile."

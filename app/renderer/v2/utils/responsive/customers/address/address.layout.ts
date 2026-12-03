@@ -404,7 +404,7 @@ export function createAddressGridStyle(
       `${tokens.addressColumnGap}px`,
 
     rowGap:
-      `${tokens.addressRowGap}px`,
+      `${tokens.addressRowGap + (tokens.viewport === "mobile" ? 1 : 0)}px`,
 
     boxSizing:
       "border-box",
@@ -512,7 +512,7 @@ export function createAddressLabelStyle(
       "var(--finora-theme-font-family, Inter, system-ui, sans-serif)",
 
     fontSize:
-      `${tokens.labelFontSize}px`,
+      `${tokens.viewport === "mobile" ? 12 : tokens.labelFontSize}px`,
 
     fontWeight:
       tokens.labelFontWeight,
@@ -1029,7 +1029,7 @@ export function createAddressPreviewLabelStyle(
       "var(--finora-theme-text-muted, #7A8494)",
 
     fontSize:
-      `${tokens.previewLabelSize}px`,
+      `${tokens.viewport === "mobile" ? 9 : tokens.previewLabelSize}px`,
 
     fontWeight:
       800,

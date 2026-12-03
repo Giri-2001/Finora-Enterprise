@@ -332,7 +332,7 @@ export function createGlobalHeaderStyles(
     justifyContent:
       "flex-start",
 
-    gap: (isMobile || viewport === "tablet") ? "3px" : `${tokens.spacing.small}px`,
+    gap: (isMobile || viewport === "tablet") ? "6px" : `${tokens.spacing.small}px`,
 
     boxSizing:
       "border-box",
