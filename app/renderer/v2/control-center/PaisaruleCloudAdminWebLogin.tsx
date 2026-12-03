@@ -1,3 +1,5 @@
+import { Eye, EyeOff } from "lucide-react";
+import { finoraSuccess, finoraError, finoraWarning } from "../components/common/dialog/finoraDialog.service";
 import { useState } from "react";
 
 /*
@@ -107,6 +109,7 @@ export default function PaisaruleCloudAdminWebLogin({
   onSessionReady
 }: LoginProps) {
   const [pin, setPin] = useState("");
+  const [showPin, setShowPin] = useState(false);
   const [otp, setOtp] = useState("");
   const [challengeId, setChallengeId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -114,7 +117,9 @@ export default function PaisaruleCloudAdminWebLogin({
 
   async function sendOtp() {
     if (busy || !/^[0-9]{10}$/.test(pin)) {
-      setMessage("Enter your 10-digit Admin PIN.");
+      void finoraWarning("Enter your 10-digit Admin PIN.", {
+        heading: "Admin PIN Required"
+      });
       return;
     }
 
@@ -139,11 +144,15 @@ export default function PaisaruleCloudAdminWebLogin({
       }
 
       setChallengeId(data.challengeId);
-      setMessage("OTP request accepted. Check Admin Gmail.");
+      setMessage("");
+      void finoraSuccess("Check d.gixxx71@gmail.com for your verification code. The code expires in 5 minutes.", {
+        heading: "OTP Request Accepted",
+        confirmLabel: "OK"
+      });
     } catch {
-      setMessage(
-        "Admin OTP service unavailable or request denied."
-      );
+      void finoraError("Admin OTP request denied or service unavailable.", {
+        heading: "OTP Request Failed"
+      });
     } finally {
       setBusy(false);
     }
@@ -156,7 +165,9 @@ export default function PaisaruleCloudAdminWebLogin({
       !/^[0-9]{6}$/.test(otp) ||
       !UUID.test(challengeId)
     ) {
-      setMessage("Enter a valid Admin PIN and 6-digit OTP.");
+      void finoraWarning("Enter a valid Admin PIN and 6-digit OTP.", {
+        heading: "Verification Required"
+      });
       return;
     }
 
@@ -178,6 +189,7 @@ export default function PaisaruleCloudAdminWebLogin({
       }
 
       setPin("");
+      setShowPin(false);
       setOtp("");
       setChallengeId("");
 
@@ -185,12 +197,12 @@ export default function PaisaruleCloudAdminWebLogin({
       // This callback does not unlock the dashboard.
       onSessionReady();
 
-      setMessage("OTP verified. Checking secure session.");
+      setMessage("");
     } catch {
       setOtp("");
-      setMessage(
-        "OTP verification failed or Admin service unavailable."
-      );
+      void finoraError("Check your OTP and try again if it is still valid.", {
+        heading: "Verification Failed"
+      });
     } finally {
       setBusy(false);
     }
@@ -198,6 +210,8 @@ export default function PaisaruleCloudAdminWebLogin({
 
   const inputStyle = {
     display: "block",
+    boxSizing: "border-box" as const,
+    minHeight: 46,
     width: "100%",
     marginTop: 8,
     marginBottom: 14,
@@ -210,6 +224,8 @@ export default function PaisaruleCloudAdminWebLogin({
   };
 
   const buttonStyle = {
+    boxSizing: "border-box" as const,
+    minHeight: 46,
     width: "100%",
     padding: "12px 18px",
     borderRadius: 10,
@@ -233,9 +249,14 @@ export default function PaisaruleCloudAdminWebLogin({
         Admin PIN
       </label>
 
+      <div style={{
+        position:"relative",
+        marginTop:8,
+        marginBottom:10
+      }}>
       <input
         id="pr-cloud-admin-pin"
-        type="password"
+        type={showPin ? "text" : "password"}
         inputMode="numeric"
         autoComplete="off"
         maxLength={10}
@@ -247,8 +268,50 @@ export default function PaisaruleCloudAdminWebLogin({
           setOtp("");
           setMessage("");
         }}
-        style={inputStyle}
+        style={{
+          ...inputStyle,
+          marginTop:0,
+          marginBottom:0,
+          paddingRight:54
+        }}
       />
+      <button
+        type="button"
+        aria-label={showPin ? "Hide PIN" : "Show PIN"}
+        aria-pressed={showPin}
+        title={showPin ? "Hide PIN" : "Show PIN"}
+        onClick={() => setShowPin(value => !value)}
+        style={{
+          position:"absolute",
+          right:4,
+          top:"50%",
+          transform:"translateY(-50%)",
+          width:44,
+          height:44,
+          padding:0,
+          display:"grid",
+          placeItems:"center",
+          background:"transparent",
+          color:"#c6a971",
+          border:0,
+          borderRadius:8,
+          cursor:"pointer"
+        }}
+      >
+        {showPin
+          ? <EyeOff size={20} aria-hidden="true" />
+          : <Eye size={20} aria-hidden="true" />}
+      </button>
+      </div>
+
+      <p style={{
+        fontSize:12,
+        color:"#d6bd87",
+        margin:"0 0 14px",
+        overflowWrap:"anywhere"
+      }}>
+        Registered Admin Gmail: d.gixxx71@gmail.com
+      </p>
 
       <button
         type="button"
@@ -264,6 +327,7 @@ export default function PaisaruleCloudAdminWebLogin({
           <label htmlFor="pr-cloud-admin-otp">
             Gmail OTP
           </label>
+
 
           <input
             id="pr-cloud-admin-otp"

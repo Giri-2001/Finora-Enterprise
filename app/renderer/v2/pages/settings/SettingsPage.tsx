@@ -1,3 +1,4 @@
+import PaisaruleSettingsPreview from "./PaisaruleSettingsPreview.D521";
 // ============================================================
 // FINORA ENTERPRISE OSÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢
 //
@@ -95,7 +96,7 @@ function readPersistedSettingsSection():
   return DEFAULT_SETTINGS_SECTION;
 }
 
-export default function SettingsPage() {
+export default function SettingsPage({ cloudBinding }: { cloudBinding?: string } = {}) {
 
   const [
     activeSection,
@@ -122,6 +123,22 @@ export default function SettingsPage() {
   // ==========================================================
 
   function renderActiveSection() {
+    if (
+      typeof window !== "undefined" &&
+      window.location.origin === "https://paisarule.com"
+    ) {
+      return (
+        <PaisaruleSettingsPreview cloudBinding={cloudBinding}
+          section={activeSection as
+            | "business"
+            | "branch"
+            | "business-owner"
+            | "numbering-series"
+            | "gold-storage"
+            | "subscription"}
+        />
+      );
+    }
 
     if (
       activeSection ===

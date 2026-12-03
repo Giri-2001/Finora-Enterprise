@@ -4,7 +4,7 @@ const { createRegistrationAdminPendingHttpRoute } =
   require("./registrationAdminPendingHttpRoute");
 
 const ROUTE = "/registration/admin/applications/pending";
-const ADMIN_HOST = "durgiri.admin.paisarule.com";
+const ADMIN_HOST = "durgiri-admin.paisarule.com";
 const ADMIN_ORIGIN = "https://" + ADMIN_HOST;
 
 function trustedAdminOrigin(req) {

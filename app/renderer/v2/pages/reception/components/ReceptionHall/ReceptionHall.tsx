@@ -68,10 +68,13 @@ function resolveReceptionGreeting(
 =========================================================== */
 
 export default function ReceptionHall({
+  cloudOwnerName,
 
   onDoorClick,
 
-}: Partial<ReceptionHallProps>) {
+}: Partial<ReceptionHallProps> & {
+  cloudOwnerName?: string;
+}) {
 
 
   /* =========================================================
@@ -96,10 +99,14 @@ export default function ReceptionHall({
   ========================================================= */
 
   const session =
-    getSession();
+    cloudOwnerName === undefined
+      ? getSession()
+      : null;
 
   const ownerFullName =
-    session?.fullName?.trim() ?? "";
+    cloudOwnerName === undefined
+      ? (session?.fullName?.trim() ?? "")
+      : cloudOwnerName.trim();
 
   const greeting =
     resolveReceptionGreeting(

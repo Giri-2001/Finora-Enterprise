@@ -1,4 +1,7 @@
-﻿// ============================================================
+import { useState } from "react";
+import SettingsPhotoRemoveConfirm from "./SettingsPhotoRemoveConfirm.D521";
+
+// ============================================================
 // FINORA ENTERPRISE OS™
 //
 // ENTERPRISE SETTINGS
@@ -67,6 +70,13 @@ export default function SettingsPhotoField({
   onChange,
   onError,
 }: SettingsPhotoFieldProps) {
+
+  const [pendingRemoval, setPendingRemoval] =
+    useState<{
+      index: number;
+      photo: SettingsPhotoValue;
+    } | null>(null);
+
 
   const remainingSlots =
     Math.max(
@@ -204,18 +214,44 @@ export default function SettingsPhotoField({
   // REMOVE
   // ==========================================================
 
-  function handleRemove(
-    index: number,
-  ): void {
+  function handleRemove(index: number): void {
 
-    if (disabled) {
+    if (disabled || pendingRemoval !== null) {
       return;
     }
+
+    const photo = photos[index];
+
+    if (photo === undefined) {
+      return;
+    }
+
+    setPendingRemoval({ index, photo });
+  }
+
+  function cancelRemove(): void {
+    setPendingRemoval(null);
+  }
+
+  function confirmRemove(): void {
+
+    const target = pendingRemoval;
+
+    if (
+      disabled ||
+      target === null ||
+      photos[target.index] !== target.photo
+    ) {
+      setPendingRemoval(null);
+      return;
+    }
+
+    setPendingRemoval(null);
 
     onChange(
       photos.filter(
         (_photo, photoIndex) =>
-          photoIndex !== index,
+          photoIndex !== target.index,
       ),
     );
   }
@@ -309,6 +345,12 @@ export default function SettingsPhotoField({
           JPG, PNG or WEBP • Up to {maxPhotos} photos
         </span>
       </div>
+      {pendingRemoval !== null && !disabled && (
+        <SettingsPhotoRemoveConfirm
+          onCancel={cancelRemove}
+          onConfirm={confirmRemove}
+        />
+      )}
     </section>
   );
 }

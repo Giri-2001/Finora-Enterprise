@@ -206,6 +206,10 @@ import {
 ========================================================== */
 
 interface Step6ReviewProps {
+  cloudSaveApproved?: boolean;
+  onCloudSave?: () => Promise<string | null>;
+  onEditDetails?: () => void;
+  authenticatedCloud?: boolean;
 
   wizardData:
     CustomerWizardData;
@@ -464,6 +468,10 @@ function toNomineeRelation(
 ========================================================== */
 
 export default function Step6Review({
+  onEditDetails,
+  authenticatedCloud = false,
+  cloudSaveApproved = false,
+  onCloudSave,
 
   wizardData,
 
@@ -947,6 +955,324 @@ export default function Step6Review({
   };
   const handleSave =
     async (): Promise<void> => {
+      if (authenticatedCloud) {
+
+        if (
+
+          !cloudSaveApproved ||
+
+          !onCloudSave ||
+
+          isSaving ||
+
+          customerNumberingAttemptLockRef.current
+
+        ) {
+
+          return;
+        }
+
+        if (savedCustomerRetryLockRef.current !== null) {
+
+          return;
+        }
+
+        if (!identityComplete) {
+
+        const missingIdentityFields =
+          [
+            !customerName
+              ? "Full Name"
+              : "",
+
+            !mobileNumber
+              ? "Mobile Number"
+              : "",
+          ]
+            .filter(Boolean)
+            .join(", ");
+
+        reportCustomerValidation(
+          `Complete required Customer fields before saving: ${missingIdentityFields}.`,
+        );
+
+        return;
+
+      }
+
+
+      if (!/^[0-9]{10}$/.test(mobileNumber)) {
+        reportCustomerValidation(
+          "Step 1: Mobile Number must contain exactly 10 digits.",
+        );
+        return;
+      }
+
+      if (!addressComplete) {
+
+        reportCustomerValidation(
+          "Step 2: Current Address is required before saving the Customer.",
+        );
+
+        return;
+
+      }
+
+
+      // FINORA C5-G: Aadhaar is visibly starred in Step 2.
+      // Optional address/KYC fields must not block Save.
+      if (!aadhaarProvided) {
+        reportCustomerValidation(
+          "Step 2: Aadhaar Number is required before saving the Customer.",
+        );
+        return;
+      }
+
+      if (!nomineeAdded) {
+
+        reportCustomerValidation(
+          "Step 3: Enter Nominee Name or link an existing Customer Number, then select Relationship.",
+        );
+
+        return;
+
+      }
+
+
+      if (!nomineeRelationship) {
+
+        reportCustomerValidation(
+          "Select the Nominee Relationship before saving the Customer.",
+        );
+
+        return;
+
+      }
+
+
+      if (
+        nomineePhoneNumber &&
+        !/^[0-9]{10}$/.test(nomineePhoneNumber)
+      ) {
+        reportCustomerValidation(
+          "Step 3: Nominee Phone Number must contain exactly 10 digits.",
+        );
+        return;
+      }
+
+        // PAISARULE R98-R13-S
+        // Match authoritative Server validation.
+        // Optional fields remain optional.
+
+        const optionalMobiles = [
+          {
+            label: "WhatsApp Number",
+            value: valueOrEmpty(wizardData.whatsapp),
+          },
+          {
+            label: "Emergency Contact Mobile",
+            value: valueOrEmpty(
+              wizardData.emergencyContactMobile
+            ),
+          },
+        ];
+
+        for (const field of optionalMobiles) {
+          if (
+            field.value &&
+            !/^[0-9]{10}$/.test(field.value)
+          ) {
+            reportCustomerValidation(
+              "Step 1: " + field.label +
+              " must contain exactly 10 digits."
+            );
+            return;
+          }
+        }
+
+        const incomeText =
+          String(wizardData.monthlyIncome ?? "").trim();
+
+        if (incomeText) {
+          const income = Number(incomeText);
+
+          if (!Number.isFinite(income) || income < 0) {
+            reportCustomerValidation(
+              "Step 1: Enter a valid Monthly Income."
+            );
+            return;
+          }
+        }
+
+        const familyText =
+          String(
+            wizardData.numberOfFamilyMembers ?? ""
+          ).trim();
+
+        if (familyText) {
+          const count = Number(familyText);
+
+          if (!Number.isSafeInteger(count) || count < 0) {
+            reportCustomerValidation(
+              "Step 1: Family Members must be a valid whole number."
+            );
+            return;
+          }
+        }
+
+        const dob =
+          valueOrEmpty(wizardData.dateOfBirth);
+
+        if (dob) {
+          const parsed =
+            new Date(dob + "T00:00:00.000Z");
+
+          if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(dob) ||
+            !Number.isFinite(parsed.getTime()) ||
+            parsed.toISOString().slice(0, 10) !== dob
+          ) {
+            reportCustomerValidation(
+              "Step 1: Enter a valid Date of Birth."
+            );
+            return;
+          }
+        }
+
+        const selectedLanguage =
+          valueOrEmpty(wizardData.preferredLanguage);
+
+        const supportedLanguages = new Set([
+          "Telugu",
+          "English",
+          "Hindi",
+          "Tamil",
+          "Kannada",
+          "Marathi",
+          "Other",
+        ]);
+
+        if (
+          selectedLanguage &&
+          !supportedLanguages.has(selectedLanguage)
+        ) {
+          reportCustomerValidation(
+            "Step 1: Select a valid Preferred Language."
+          );
+          return;
+        }
+
+        const addressAlias =
+          valueOrEmpty(wizardData.address);
+
+        const currentAddressValue =
+          valueOrEmpty(wizardData.currentAddress);
+
+        if (
+          addressAlias &&
+          currentAddressValue &&
+          addressAlias !== currentAddressValue
+        ) {
+          reportCustomerValidation(
+            "Step 2: Review the Current Address before saving."
+          );
+          return;
+        }
+
+customerNumberingAttemptLockRef.current = true;
+
+        setIsSaving(true);
+
+        setCustomerValidationMessage(null);
+
+        try {
+
+          const customerId =
+            await onCloudSave();
+
+          if (!customerId) {
+
+            setCustomerValidationMessage(
+              "Customer Save is not confirmed. Verify the existing cloud draft before retrying."
+            );
+
+            return;
+          }
+
+          savedCustomerRetryLockRef.current =
+            customerId;
+
+          setCustomerValidationMessage(
+            (
+              isEditMode
+                ? "Customer updated successfully: "
+                : "Customer saved successfully: "
+            ) + customerId
+          );
+
+          // PAISARULE D521 R98-R12-B
+          // Server COMMIT is already confirmed.
+          // Navigation or popup failure must never
+          // turn a committed Customer into a failed Save.
+          try {
+
+            await finoraSuccess(
+              isEditMode
+                ? `Customer Updated Successfully
+
+Customer ID: ${customerId}`
+                : `Customer Created Successfully
+
+Customer ID: ${customerId}`,
+            );
+
+          } catch {
+
+            // Customer remains durably committed.
+          }
+
+          try {
+
+            window.dispatchEvent(
+              new CustomEvent(
+                "FINORA_V2_CUSTOMER_DEPARTMENT_REFRESH",
+                {
+                  detail: { customerId }
+                }
+              )
+            );
+
+            onBackToCustomersHub?.();
+
+          } catch {
+
+            setCustomerValidationMessage(
+              "Customer saved successfully: " +
+              customerId +
+              ". Open Customers Department to view the record."
+            );
+          }
+
+        } catch {
+
+          setCustomerValidationMessage(
+            isEditMode
+              ? "Customer Update requires confirmation. Your existing Edit Draft will be checked before retrying."
+              : "Customer Save requires confirmation. Your existing registration will be checked before retrying."
+          );
+
+        } finally {
+
+          customerNumberingAttemptLockRef.current = false;
+
+          setIsSaving(false);
+        }
+
+        // Cloud Create never enters legacy reservation,
+        // wallet, USB or local Customer write operations.
+
+        return;
+      }
 
       if (isSaving) {
 
@@ -2024,7 +2350,7 @@ export default function Step6Review({
 
             preferredLanguage:
               wizardData.preferredLanguage ??
-              "English",
+              "Telugu",
 
             emergencyContactName:
               valueOrEmpty(
@@ -2587,6 +2913,10 @@ Customer ID: ${finalCustomerId}`,
   ======================================================== */
 
   const handleEdit = (): void => {
+    if (authenticatedCloud && onEditDetails) {
+      onEditDetails();
+      return;
+    }
 
     console.info(
       "PAISARULE REVIEW: Edit requested. Parent wizard navigation is required.",
@@ -2600,8 +2930,11 @@ Customer ID: ${finalCustomerId}`,
   ======================================================== */
 
   const handleCancel = (): void => {
-
     resetWizard();
+
+    if (authenticatedCloud) {
+      onBackToCustomersHub?.();
+    }
 
   };
 
@@ -2726,9 +3059,14 @@ Customer ID: ${finalCustomerId}`,
               {customerValidationMessage}
             </div>
           )}
-          <ReviewActions
-
-              onSave={
+          <ReviewActions saveDisabled={
+            authenticatedCloud &&
+            (
+              !cloudSaveApproved ||
+              !onCloudSave ||
+              savedCustomerRetryLockRef.current !== null
+            )
+          } onSave={
                 handleSave
               }
               isSaving={isSaving}

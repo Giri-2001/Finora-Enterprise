@@ -1,3 +1,4 @@
+import { cloudStorageAdapter } from "../../storage/adapters/cloudStorage.adapter";
 /**
  * FINORA_P1_725S_SETTINGS_IDENTITY
  *
@@ -23,7 +24,7 @@ export interface FinoraServerSettingsIdentity {
   branchId: string;
   businessName: string;
   branchName: string;
-  storageMode: "USB";
+  storageMode: "USB" | "CLOUD";
 }
 
 type IdentityResult =
@@ -95,6 +96,31 @@ export async function loadFinoraServerSettingsIdentity(
     branchId: string;
   },
 ): Promise<IdentityResult> {
+  // PAISARULE D521 TASK-G-R18
+  // Authenticated Cloud identity is authoritative.
+  // Never fall back to native USB identity on Website.
+
+  if (
+    typeof window !== "undefined" &&
+    window.location.origin === "https://paisarule.com"
+  ) {
+    try {
+      const data =
+        await cloudStorageAdapter
+          .readAuthenticatedSettingsIdentity(scope);
+
+      return {
+        success: true,
+        data,
+      };
+    } catch {
+      return {
+        success: false,
+        errorCode: "CLOUD_SETTINGS_IDENTITY_UNAVAILABLE",
+      };
+    }
+  }
+
   if (
     !scope ||
     ![scope.ownerId, scope.businessId, scope.branchId].every(

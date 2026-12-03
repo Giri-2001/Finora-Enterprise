@@ -1,3 +1,4 @@
+import { readVerifiedCloudOwnerSession } from "./paisaruleCloudCustomerTransport.D521";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -60,12 +61,17 @@ import {
 // ============================================================
 
 const CLOUD_NOT_CONFIGURED_MESSAGE =
-  "FINORA Cloud Storage is not configured yet.";
+  "PAISARULE Cloud Storage is not configured yet.";
 
 
 // ============================================================
 // CLOUD STORAGE ADAPTER
 // ============================================================
+
+import {
+  readCloudCustomers,
+  verifyCloudCustomerSession,
+} from "./paisaruleCloudCustomerTransport.D521";
 
 export class CloudStorageAdapter
   implements StorageAdapter {
@@ -91,13 +97,199 @@ export class CloudStorageAdapter
   // INITIALIZE
   // ==========================================================
 
+  // PAISARULE D521 TASK6 R13 C
+  // Authenticated browser scope, memory only.
+
+  private cloudScope: Readonly<{
+    ownerId: string;
+    businessId: string;
+    branchId: string;
+    binding: string;
+  }> | null = null;
+
+  private cloudGeneration = 0;
+
+  async readAuthenticatedSettingsIdentity(
+    expected: Readonly<{
+      ownerId: string;
+      businessId: string;
+      branchId: string;
+    }>
+  ): Promise<{
+    ownerId: string;
+    businessId: string;
+    branchId: string;
+    businessName: string;
+    branchName: string;
+    storageMode: "CLOUD";
+  }> {
+
+    if (
+      typeof window === "undefined" ||
+      window.location.origin !== "https://paisarule.com"
+    ) {
+      throw new Error("CLOUD_IDENTITY_ORIGIN_INVALID");
+    }
+
+    const scope = this.cloudScope;
+    const generation = this.cloudGeneration;
+
+    if (
+      !scope ||
+      scope.ownerId !== expected.ownerId ||
+      scope.businessId !== expected.businessId ||
+      scope.branchId !== expected.branchId
+    ) {
+      throw new Error("CLOUD_IDENTITY_SCOPE_INVALID");
+    }
+
+    const verified =
+      await readVerifiedCloudOwnerSession(scope);
+
+    if (
+      generation !== this.cloudGeneration ||
+      this.cloudScope !== scope
+    ) {
+      throw new Error("CLOUD_CONTEXT_CHANGED");
+    }
+
+    const businessName =
+      typeof verified.businessName === "string"
+        ? verified.businessName.trim()
+        : "";
+
+    const branchName =
+      typeof verified.branchName === "string"
+        ? verified.branchName.trim()
+        : "";
+
+    if (
+      !businessName ||
+      !branchName ||
+      businessName.length > 256 ||
+      branchName.length > 256 ||
+      /[\u0000-\u001f\u007f]/.test(businessName) ||
+      /[\u0000-\u001f\u007f]/.test(branchName)
+    ) {
+      throw new Error("CLOUD_SETTINGS_IDENTITY_UNAVAILABLE");
+    }
+
+    return {
+      ownerId: scope.ownerId,
+      businessId: scope.businessId,
+      branchId: scope.branchId,
+      businessName,
+      branchName,
+      storageMode: "CLOUD",
+    };
+  }
+
+  clearAuthenticatedCloudScope(): void {
+
+    this.cloudGeneration++;
+
+    this.cloudScope = null;
+  }
+
+  async bindAuthenticatedCloudScope(
+    scope: Readonly<{
+      ownerId: string;
+      businessId: string;
+      branchId: string;
+      binding: string;
+    }>
+  ): Promise<void> {
+
+    this.clearAuthenticatedCloudScope();
+
+    const generation = this.cloudGeneration;
+
+    const uuid =
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
+    if (
+      !uuid.test(scope.ownerId) ||
+      !uuid.test(scope.businessId) ||
+      !uuid.test(scope.branchId) ||
+      !/^[a-f0-9]{64}$/.test(scope.binding)
+    ) {
+
+      throw new Error(
+        "INVALID_AUTHENTICATED_CLOUD_SCOPE"
+      );
+    }
+
+    const next = Object.freeze({
+      ...scope
+    });
+
+    await verifyCloudCustomerSession(next);
+
+    if (generation !== this.cloudGeneration) {
+
+      throw new Error(
+        "CLOUD_SCOPE_CHANGED"
+      );
+    }
+
+    this.cloudScope = next;
+  }
+
+  private requireCustomerScope(
+    query: StorageQuery
+  ) {
+
+    const scope = this.cloudScope;
+
+    const configuration = this.configuration;
+
+    if (
+      !scope ||
+      !configuration ||
+      configuration.storageMode !== StorageMode.CLOUD ||
+      configuration.dataContext !== DataContext.REAL ||
+      configuration.demoId !== undefined ||
+      configuration.ownerId !== scope.ownerId ||
+      configuration.businessId !== scope.businessId ||
+      configuration.branchId !== scope.branchId
+    ) {
+
+      throw new Error(
+        "CLOUD_STORAGE_SCOPE_NOT_READY"
+      );
+    }
+
+    if (
+      query.entity !== "CUSTOMER" ||
+      query.demoId !== undefined ||
+      (
+        query.ownerId !== undefined &&
+        query.ownerId !== scope.ownerId
+      ) ||
+      (
+        query.businessId !== undefined &&
+        query.businessId !== scope.businessId
+      ) ||
+      (
+        query.branchId !== undefined &&
+        query.branchId !== scope.branchId
+      )
+    ) {
+
+      throw new Error(
+        "CLOUD_CUSTOMER_QUERY_NOT_AUTHORIZED"
+      );
+    }
+
+    return scope;
+  }
+
   async initialize(
     configuration:
       StorageConfiguration,
   ): Promise<StorageResult> {
 
-    this.configuration =
-      configuration;
+    this.clearAuthenticatedCloudScope(); this.configuration = { ...configuration };
 
 
     return {
@@ -114,10 +306,27 @@ export class CloudStorageAdapter
   // backend has been configured.
   // ==========================================================
 
-  async isAvailable():
-    Promise<boolean> {
+  async isAvailable(): Promise<boolean> {
 
-    return false;
+    const generation = this.cloudGeneration;
+
+    try {
+
+      const scope = this.requireCustomerScope({
+        entity: "CUSTOMER"
+      });
+
+      await verifyCloudCustomerSession(scope);
+
+      return (
+        generation === this.cloudGeneration &&
+        scope === this.cloudScope
+      );
+
+    } catch {
+
+      return false;
+    }
   }
 
 
@@ -163,21 +372,53 @@ export class CloudStorageAdapter
   // ==========================================================
 
   async get<T = unknown>(
-    _query:
-      StorageQuery,
-  ):
-    Promise<
-      StorageResult<T | undefined>
-    > {
+    query: StorageQuery
+  ): Promise<StorageResult<T | undefined>> {
 
-    return {
+    const generation = this.cloudGeneration;
 
-      success:
-        false,
+    try {
 
-      error:
-        CLOUD_NOT_CONFIGURED_MESSAGE,
-    };
+      const scope = this.requireCustomerScope(query);
+
+      if (
+        typeof query.id !== "string" ||
+        query.id.length === 0
+      ) {
+
+        throw new Error(
+          "CUSTOMER_ID_REQUIRED"
+        );
+      }
+
+      const records = await readCloudCustomers<T>(
+        scope,
+        { id: query.id }
+      );
+
+      if (
+        generation !== this.cloudGeneration ||
+        scope !== this.cloudScope ||
+        records.length > 1
+      ) {
+
+        throw new Error(
+          "CLOUD_READ_CONTEXT_CHANGED"
+        );
+      }
+
+      return {
+        success: true,
+        data: records[0]
+      };
+
+    } catch {
+
+      return {
+        success: false,
+        error: "Cloud Customer read unavailable."
+      };
+    }
   }
 
 
@@ -186,21 +427,69 @@ export class CloudStorageAdapter
   // ==========================================================
 
   async getAll<T = unknown>(
-    _query:
-      StorageQuery,
-  ):
-    Promise<
-      StorageResult<T[]>
-    > {
+    query: StorageQuery
+  ): Promise<StorageResult<T[]>> {
 
-    return {
+    const generation = this.cloudGeneration;
 
-      success:
-        false,
+    try {
 
-      error:
-        CLOUD_NOT_CONFIGURED_MESSAGE,
-    };
+      const scope = this.requireCustomerScope(query);
+
+      const offset = query.offset ?? 0;
+
+      const limit = query.limit;
+
+      if (
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        (
+          limit !== undefined &&
+          (
+            !Number.isSafeInteger(limit) ||
+            limit < 0
+          )
+        )
+      ) {
+
+        throw new Error(
+          "INVALID_CUSTOMER_PAGINATION"
+        );
+      }
+
+      const records = await readCloudCustomers<T>(
+        scope,
+        query.id === undefined
+          ? {}
+          : { id: query.id }
+      );
+
+      if (
+        generation !== this.cloudGeneration ||
+        scope !== this.cloudScope
+      ) {
+
+        throw new Error(
+          "CLOUD_READ_CONTEXT_CHANGED"
+        );
+      }
+
+      return {
+
+        success: true,
+
+        data: limit === undefined
+          ? records.slice(offset)
+          : records.slice(offset, offset + limit)
+      };
+
+    } catch {
+
+      return {
+        success: false,
+        error: "Cloud Customer read unavailable."
+      };
+    }
   }
 
 

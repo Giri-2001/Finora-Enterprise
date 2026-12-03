@@ -1,4 +1,5 @@
-﻿﻿// ============================================================
+import { formatPaisaruleSettingsDisplayId } from "../utils/formatPaisaruleSettingsDisplayId.D521";
+// ============================================================
 // FINORA ENTERPRISE OS™
 //
 // ENTERPRISE SETTINGS
@@ -94,10 +95,22 @@ export default function BusinessSettingsForm({
   // ==========================================================
 
   return (
-    <form
+    <form data-paisarule-business-display="compact" autoComplete="off"
       className="finora-settings-form finora-settings-business-form"
       onSubmit={handleSubmit}
     >
+<style>{`
+[data-paisarule-business-display="compact"],
+[data-paisarule-business-display="compact"] input,
+[data-paisarule-business-display="compact"] textarea,
+[data-paisarule-business-display="compact"] label,
+[data-paisarule-business-display="compact"] button,
+[data-paisarule-business-display="compact"] h2,
+[data-paisarule-business-display="compact"] h3 {
+  text-transform: uppercase;
+}
+`}</style>
+
       <section className="finora-settings-form__section">
         <div className="finora-settings-form__section-header">
           <div className="finora-settings-form__section-heading">
@@ -120,7 +133,7 @@ export default function BusinessSettingsForm({
             <input
               className="finora-settings-form__input finora-settings-form__input--readonly"
               type="text"
-              value={identity.ownerId}
+              value={formatPaisaruleSettingsDisplayId(identity.ownerId)}
               readOnly
               aria-readonly="true"
             />
@@ -134,7 +147,7 @@ export default function BusinessSettingsForm({
             <input
               className="finora-settings-form__input finora-settings-form__input--readonly"
               type="text"
-              value={identity.businessId}
+              value={formatPaisaruleSettingsDisplayId(identity.businessId)}
               readOnly
               aria-readonly="true"
             />
@@ -162,7 +175,7 @@ export default function BusinessSettingsForm({
             <input
               className="finora-settings-form__input finora-settings-form__input--readonly"
               type="text"
-              value={identity.branchId}
+              value={formatPaisaruleSettingsDisplayId(identity.branchId)}
               readOnly
               aria-readonly="true"
             />
@@ -208,7 +221,7 @@ export default function BusinessSettingsForm({
               value={settings.address}
               disabled={controlsDisabled}
               required
-              autoComplete="street-address"
+              autoComplete="off"
               onChange={(event) =>
                 onFieldChange(
                   "address",
@@ -229,7 +242,7 @@ export default function BusinessSettingsForm({
               value={settings.phone}
               disabled={controlsDisabled}
               required
-              autoComplete="tel"
+              autoComplete="off"
                 inputMode="numeric"
                 maxLength={10}
                 pattern="[0-9]{10}"
@@ -251,13 +264,13 @@ export default function BusinessSettingsForm({
               Business Email
             </span>
 
-            <input
+            <input style={{ textTransform: "none" }}
               className="finora-settings-form__input"
               type="email"
               value={settings.email}
               disabled={controlsDisabled}
               required
-              autoComplete="email"
+              autoComplete="off"
               onChange={(event) =>
                 onFieldChange(
                   "email",
@@ -272,7 +285,7 @@ export default function BusinessSettingsForm({
               GST / Tax ID (Optional)
             </span>
 
-            <input
+            <input style={{ textTransform: "none" }}
               className="finora-settings-form__input"
               type="text"
               value={settings.gst ?? ""}
@@ -293,29 +306,7 @@ export default function BusinessSettingsForm({
               Currency
             </span>
 
-            <select
-              className="finora-settings-form__select"
-              value={settings.currency}
-              disabled={controlsDisabled}
-              required
-              onChange={(event) =>
-                onFieldChange(
-                  "currency",
-                  event.currentTarget.value,
-                )
-              }
-            >
-              {SUPPORTED_BUSINESS_CURRENCIES.map(
-                (currency) => (
-                  <option
-                    key={currency}
-                    value={currency}
-                  >
-                    {currency}
-                  </option>
-                ),
-              )}
-            </select>
+            <input type="text" className="finora-settings-form__input finora-settings-form__input--readonly" value="INR" readOnly aria-readonly="true" autoComplete="off" />
           </label>
 
           <label className="finora-settings-form__field">
@@ -323,49 +314,7 @@ export default function BusinessSettingsForm({
               Business Time Zone
             </span>
 
-            <select
-              className="finora-settings-form__select"
-              value={settings.timeZone ?? ""}
-              disabled={controlsDisabled}
-              required
-              onChange={(event) =>
-                onFieldChange(
-                  "timeZone",
-                  event.currentTarget.value,
-                )
-              }
-            >
-              <option
-                value=""
-                disabled
-              >
-                Select business time zone
-              </option>
-
-              {settings.timeZone &&
-                !BUSINESS_TIME_ZONES.some(
-                  (option) =>
-                    option.value ===
-                    settings.timeZone,
-                ) && (
-                  <option
-                    value={settings.timeZone}
-                  >
-                    Current - {settings.timeZone}
-                  </option>
-                )}
-
-              {BUSINESS_TIME_ZONES.map(
-                (option) => (
-                  <option
-                    key={option.value}
-                    value={option.value}
-                  >
-                    {option.label} - {option.value}
-                  </option>
-                ),
-              )}
-            </select>
+            <input type="text" className="finora-settings-form__input finora-settings-form__input--readonly" value="India - Asia/Kolkata" readOnly aria-readonly="true" autoComplete="off" />
 
             <span className="finora-settings-form__helper">
               Used for scheduled notifications and business-local calendar time.
@@ -399,3 +348,6 @@ export default function BusinessSettingsForm({
 // ============================================================
 // END
 // ============================================================
+
+
+

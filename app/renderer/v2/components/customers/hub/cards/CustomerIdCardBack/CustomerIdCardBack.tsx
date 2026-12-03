@@ -94,6 +94,7 @@ import {
 
 type CustomerIdCardBackResolvedProps = CustomerIdCardBackProps & {
   responsiveTokens?: ResponsiveTokens;
+  financialDataAvailable?: boolean;
 };
 
 /* ===========================================================
@@ -184,6 +185,8 @@ export default function CustomerIdCardBack({
   lastPaymentDate,
 
   outstandingAmount,
+
+  financialDataAvailable = true,
 
   responsiveTokens,
 }: CustomerIdCardBackResolvedProps) {
@@ -406,7 +409,7 @@ export default function CustomerIdCardBack({
             <span style={loanMetricLabelStyle}>ALL</span>
 
             <strong style={loanMetricValueStyle}>
-              {safeNumber(totalLoans)}
+              {financialDataAvailable ? safeNumber(totalLoans) : "--"}
             </strong>
           </div>
 
@@ -418,7 +421,7 @@ export default function CustomerIdCardBack({
             <span style={loanMetricLabelStyle}>ACTIVE</span>
 
             <strong style={loanMetricValueStyle}>
-              {safeNumber(activeLoans)}
+              {financialDataAvailable ? safeNumber(activeLoans) : "--"}
             </strong>
           </div>
 
@@ -430,7 +433,7 @@ export default function CustomerIdCardBack({
             <span style={loanMetricLabelStyle}>CLOSED</span>
 
             <strong style={loanMetricValueStyle}>
-              {safeNumber(closedLoans)}
+              {financialDataAvailable ? safeNumber(closedLoans) : "--"}
             </strong>
           </div>
         </div>
@@ -454,7 +457,7 @@ export default function CustomerIdCardBack({
             <span style={lastPaymentLabelStyle}>LAST PAYMENT</span>
 
             <span style={lastPaymentValueStyle}>
-              {lastPaymentDate ? formatCustomerSince(lastPaymentDate) : "--"}
+              {financialDataAvailable && lastPaymentDate ? formatCustomerSince(lastPaymentDate) : "--"}
             </span>
           </div>
 
@@ -468,9 +471,9 @@ export default function CustomerIdCardBack({
               paddingLeft: "6px",
             }}
           >
-            <span>₹</span>
+            {financialDataAvailable && <span>₹</span>}
 
-            <span>{formatAmount(lastPaymentAmount)}</span>
+            <span>{financialDataAvailable ? formatAmount(lastPaymentAmount) : "--"}</span>
           </strong>
         </div>
 
@@ -504,9 +507,9 @@ export default function CustomerIdCardBack({
               gap: "6px",
             }}
           >
-            <span>₹</span>
+            {financialDataAvailable && <span>₹</span>}
 
-            <span>{formatAmount(outstandingAmount)}</span>
+            <span>{financialDataAvailable ? formatAmount(outstandingAmount) : "--"}</span>
           </strong>
         </div>
       </div>

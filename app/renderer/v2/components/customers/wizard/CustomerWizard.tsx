@@ -1,3 +1,40 @@
+import {
+  createCloudCustomerMediaTransport
+} from "../../../storage/adapters/paisaruleCloudCustomerMediaTransport.D521";
+
+import {
+  buildOriginalMediaPartPlan,
+  readOriginalMediaPart
+} from "../../../storage/adapters/paisaruleOriginalMedia.D521";
+
+import {
+  openAuthenticatedCustomerWizard,
+} from "../../../storage/adapters/paisaruleAuthenticatedCustomerWizard.D521";
+
+import {
+  openAuthenticatedCustomerEdit,
+} from "../../../storage/adapters/paisaruleAuthenticatedCustomerEdit.D521";
+
+import type {
+  createCustomerRecoveryController,
+} from "../../../storage/adapters/paisaruleCustomerRecoveryController.D521";
+
+type CloudWizardBridge = Awaited<
+  ReturnType<typeof openAuthenticatedCustomerWizard>
+>;
+
+type CloudDraftController = ReturnType<
+  typeof createCustomerRecoveryController
+>;
+
+import {
+  readCloudCustomerNumberPreview,
+} from "../../../storage/adapters/paisaruleCustomerNumberPreview.D521";
+
+import {
+  getPaisaruleVerifiedNumberingScope,
+} from "../../../services/business/businessContextService";
+
 /* ===========================================================
    FINORA ENTERPRISE OS™
 
@@ -40,6 +77,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -234,6 +272,7 @@ export interface WizardStep {
 =========================================================== */
 
 interface CustomerWizardProps {
+  authenticatedCloud?: boolean;
 
   editCustomer?: OfficeCustomer;
 
@@ -543,6 +582,7 @@ function buildEditWizardData(
 =========================================================== */
 
 export default function CustomerWizard({
+  authenticatedCloud = false,
 
   editCustomer,
 
@@ -569,6 +609,123 @@ export default function CustomerWizard({
     currentStep,
     setCurrentStep,
   ] = useState(1);
+
+  // PAISARULE D521 R98-R10-K
+  // Authenticated cloud draft lifecycle.
+  const cloudBridgeRef =
+    useRef<CloudWizardBridge | null>(null);
+
+  const cloudControllerRef =
+    useRef<CloudDraftController | null>(null);
+
+  const cloudLifecycleRef = useRef(0);
+
+  const cloudSelectionBusyRef = useRef(false);
+
+  // Release remains disabled until media and
+  // authenticated production integration are verified.
+  const cloudSaveReleaseApproved: boolean = false;
+
+  const cloudSaveBusyRef = useRef(false);
+
+  // Original media remains in memory until server confirmation.
+  const originalPhotoRef = useRef<{
+    file: File;
+    mediaId: string;
+    previewUrl: string;
+  } | null>(null);
+
+  const originalPhotoBusyRef = useRef(false);
+
+  const pendingPhotoReplacementRef = useRef<{
+    draftId: string;
+    mediaId: string;
+    revision: number;
+    originalBytes: number;
+    originalSha256: string;
+  } | null>(null);
+
+  const originalPhotoReadyRef = useRef(false);
+
+  const originalPhotoIdRef = useRef("");
+
+  const originalPhotoAbortRef =
+    useRef<AbortController | null>(null);
+
+  const [originalPhotoBusy, setOriginalPhotoBusy] =
+    useState(false);
+
+  const [originalPhotoMessage, setOriginalPhotoMessage] =
+    useState("");
+
+  useEffect(() => {
+
+    return () => {
+
+      originalPhotoAbortRef.current?.abort();
+
+      if (originalPhotoRef.current) {
+
+        URL.revokeObjectURL(
+          originalPhotoRef.current.previewUrl
+        );
+      }
+
+      originalPhotoRef.current = null;
+
+      originalPhotoReadyRef.current = false;
+
+      originalPhotoIdRef.current = "";
+    };
+
+  }, [
+    authenticatedCloud,
+    isEditMode
+  ]);
+
+  const cloudStepRef = useRef(1);
+
+  const cloudEditInitializerRef = useRef<
+    Awaited<
+      ReturnType<typeof openAuthenticatedCustomerEdit>
+    > | null
+  >(null);
+
+  const cloudEditOpenRef = useRef<
+    Promise<
+      Awaited<
+        ReturnType<typeof openAuthenticatedCustomerEdit>
+      >
+    > | null
+  >(null);
+
+  const cloudHydrationRef =
+    useRef<Record<string, string>>({});
+
+  const [cloudDraftStatus, setCloudDraftStatus] =
+    useState<
+      "INITIALIZING" |
+      "SELECT" |
+      "READY" |
+      "ERROR"
+    >("INITIALIZING");
+
+  const [cloudDraftChoices, setCloudDraftChoices] =
+    useState<
+      ReadonlyArray<{
+        draftId: string;
+        status: "UNFINISHED" | "COMMITTED";
+      }>
+    >([]);
+
+  const [cloudDraftBusy, setCloudDraftBusy] =
+    useState(false);
+
+  const [cloudInitAttempt, setCloudInitAttempt] =
+    useState(0);
+
+  const [cloudDraftMessage, setCloudDraftMessage] =
+    useState("");
 
 
   const [
@@ -664,7 +821,7 @@ export default function CustomerWizard({
     function handleCustomerDepartmentRefresh():
       void {
 
-      if (!isEditMode) {
+      if (!isEditMode || authenticatedCloud) {
         return;
       }
 
@@ -693,6 +850,7 @@ export default function CustomerWizard({
     };
 
   }, [
+    authenticatedCloud,
     isEditMode,
   ]);
 
@@ -720,6 +878,12 @@ export default function CustomerWizard({
 
     async function loadExistingCustomer():
       Promise<void> {
+
+      // Authenticated Website Edit never enters
+      // legacy CustomerService or device storage.
+      if (authenticatedCloud) {
+        return;
+      }
 
       setLoadingDraft(
         true,
@@ -853,6 +1017,7 @@ export default function CustomerWizard({
     };
 
   }, [
+    authenticatedCloud,
     editCustomer,
     editRefreshNonce,
   ]);
@@ -864,6 +1029,7 @@ export default function CustomerWizard({
 
   const saveDraft =
     useCallback(() => {
+      if (authenticatedCloud) return;
 
       if (isEditMode) {
 
@@ -903,11 +1069,9 @@ export default function CustomerWizard({
 
       }
 
-    }, [
-      currentStep,
+    }, [authenticatedCloud, currentStep,
       wizardData,
-      isEditMode,
-    ]);
+      isEditMode,]);
 
 
   /* =========================================================
@@ -916,6 +1080,10 @@ export default function CustomerWizard({
 
   const loadDraft =
     useCallback(() => {
+      if (authenticatedCloud) {
+        setLoadingDraft(false);
+        return;
+      }
 
       try {
 
@@ -993,7 +1161,7 @@ export default function CustomerWizard({
 
       }
 
-    }, []);
+    }, [authenticatedCloud]);
 
 
   /* =========================================================
@@ -1002,6 +1170,7 @@ export default function CustomerWizard({
 
   const clearDraft =
     useCallback(() => {
+      if (authenticatedCloud) return;
 
       try {
 
@@ -1015,7 +1184,7 @@ export default function CustomerWizard({
 
       }
 
-    }, []);
+    }, [authenticatedCloud]);
 
 
   /* =========================================================
@@ -1031,12 +1200,708 @@ export default function CustomerWizard({
     }
 
 
+    if (authenticatedCloud) {
+      return;
+    }
+
     loadDraft();
 
   }, [
+    authenticatedCloud,
     isEditMode,
     loadDraft,
   ]);
+
+  const cloudEditCustomerId = editCustomer?.id ?? "";
+
+  function resetCloudOriginalPhotoRuntime(): void {
+
+    // Cancel only this Wizard's local upload execution.
+    // The server-side verified draft remains recoverable.
+
+    originalPhotoAbortRef.current?.abort();
+
+    originalPhotoAbortRef.current = null;
+
+    const previous = originalPhotoRef.current;
+
+    if (
+      previous?.previewUrl &&
+      previous.previewUrl.startsWith("blob:")
+    ) {
+      URL.revokeObjectURL(previous.previewUrl);
+    }
+
+    originalPhotoRef.current = null;
+
+    originalPhotoIdRef.current = "";
+
+    pendingPhotoReplacementRef.current = null;
+
+    originalPhotoReadyRef.current = false;
+
+    originalPhotoBusyRef.current = false;
+
+    setOriginalPhotoBusy(false);
+  }
+
+  function attachCloudEditDraft(
+    profile: Readonly<Record<string, unknown>>,
+    controller: CloudDraftController,
+    step: number,
+    recoveredFields: Record<string, unknown> = {}
+  ): void {
+
+    const customer =
+      profile as unknown as CustomerProfile;
+
+    if (
+      customer.identity?.customerId !==
+        cloudEditCustomerId
+    ) {
+      throw Error("EDIT_PROFILE_IDENTITY_MISMATCH");
+    }
+
+    const baseFields = buildEditWizardData(customer);
+
+    // The original Wizard mapper remains the form authority.
+    // Manual nominee IDs must not become linked Customer IDs.
+
+    if (
+      baseFields.nomineeCustomerId &&
+      !/^[A-Z0-9]+-[A-Z0-9]+-\d{6}$/.test(
+        baseFields.nomineeCustomerId
+      )
+    ) {
+      baseFields.nomineeCustomerId = "";
+    }
+
+    const allowed = new Set(
+      Object.keys(baseFields).filter(
+        key => key !== "customerId" && key !== "photo"
+      )
+    );
+
+    const restored: Record<string, string> = {};
+
+    for (
+      const [key, value]
+      of Object.entries(recoveredFields)
+    ) {
+
+      if (key === "photoMediaId") {
+
+        if (
+          typeof value !== "string" ||
+          (
+            value !== "" &&
+            !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)
+          )
+        ) {
+          throw Error("INVALID_RECOVERED_EDIT_MEDIA");
+        }
+
+        originalPhotoIdRef.current = value;
+        originalPhotoReadyRef.current = false;
+
+        continue;
+      }
+
+      if (
+        !allowed.has(key) ||
+        typeof value !== "string" ||
+        /^(data:|blob:)/i.test(value)
+      ) {
+        throw Error("INVALID_RECOVERED_EDIT_FIELD");
+      }
+
+      restored[key] = value;
+    }
+
+    const hydrated: CustomerWizardData = {
+      ...baseFields,
+      ...restored,
+      customerId: cloudEditCustomerId
+    };
+
+    // A new Edit draft requires the complete editable
+    // profile, not just the changed field.
+
+    cloudHydrationRef.current = {
+      ...restored
+    };
+
+    cloudStepRef.current = step;
+
+    setOriginalCustomerProfile(customer);
+
+    cloudControllerRef.current = controller;
+
+    setWizardData(hydrated);
+
+    setCurrentStep(step);
+
+    setEditHydrationRevision(
+      previous => previous + 1
+    );
+
+    setCloudDraftStatus("READY");
+
+    setLoadingDraft(false);
+  }
+
+  useEffect(() => {
+
+    if (!authenticatedCloud || !isEditMode) {
+      return;
+    }
+
+    const generation =
+      ++cloudLifecycleRef.current;
+
+    let cancelled = false;
+
+    type EditInitializer = Awaited<
+      ReturnType<typeof openAuthenticatedCustomerEdit>
+    >;
+
+    let opened: EditInitializer | null = null;
+
+    function isCurrent(): boolean {
+      return (
+        !cancelled &&
+        generation === cloudLifecycleRef.current
+      );
+    }
+
+    resetCloudOriginalPhotoRuntime();
+
+    setOriginalPhotoMessage("");
+
+    cloudControllerRef.current = null;
+
+    cloudHydrationRef.current = {};
+
+    cloudSelectionBusyRef.current = false;
+
+    setCloudDraftBusy(false);
+    setCloudDraftChoices([]);
+    setWizardData({});
+    setOriginalCustomerProfile(undefined);
+
+    setLoadingDraft(true);
+    setCloudDraftStatus("INITIALIZING");
+    setCloudDraftMessage("");
+
+    async function initializeEdit() {
+
+      try {
+
+        if (!cloudEditCustomerId) {
+          throw Error("EDIT_CUSTOMER_REQUIRED");
+        }
+
+        const pending =
+          openAuthenticatedCustomerEdit(
+            cloudEditCustomerId
+          );
+
+        cloudEditOpenRef.current = pending;
+
+        opened = await pending;
+
+        if (!isCurrent()) {
+          opened.dispose();
+          return;
+        }
+
+        cloudEditInitializerRef.current = opened;
+
+        const drafts =
+          await opened.discoverDrafts();
+
+        if (!isCurrent()) {
+          return;
+        }
+
+        if (drafts.length > 0) {
+
+          const seen = new Set<string>();
+
+          const choices = drafts.map(item => {
+
+            const draftId = item.draftId;
+
+            if (
+              typeof draftId !== "string" ||
+              seen.has(draftId)
+            ) {
+              throw Error("INVALID_EDIT_DRAFT_CHOICE");
+            }
+
+            seen.add(draftId);
+
+            return {
+              draftId,
+              status: "UNFINISHED" as const
+            };
+          });
+
+          setCloudDraftChoices(choices);
+
+          setCloudDraftStatus("SELECT");
+
+          setLoadingDraft(false);
+
+          return;
+        }
+
+        const started = await opened.startNew();
+
+        if (!isCurrent()) {
+          started.controller.dispose();
+          return;
+        }
+
+        attachCloudEditDraft(
+          started.profile,
+          started.controller,
+          started.currentStep
+        );
+
+      } catch {
+
+        opened?.dispose();
+
+        if (isCurrent()) {
+
+          cloudControllerRef.current = null;
+
+          cloudEditInitializerRef.current = null;
+
+          setCloudDraftStatus("ERROR");
+
+          setCloudDraftMessage(
+            "Customer Edit unavailable. Please retry."
+          );
+
+          setLoadingDraft(false);
+        }
+      }
+    }
+
+    void initializeEdit();
+
+    return () => {
+
+      cancelled = true;
+
+      ++cloudLifecycleRef.current;
+
+      resetCloudOriginalPhotoRuntime();
+
+      opened?.dispose();
+
+      cloudControllerRef.current = null;
+
+      cloudEditInitializerRef.current = null;
+
+      cloudEditOpenRef.current = null;
+
+      cloudHydrationRef.current = {};
+    };
+
+  }, [
+    authenticatedCloud,
+    isEditMode,
+    cloudEditCustomerId,
+    cloudInitAttempt
+  ]);
+
+  useEffect(() => {
+
+    if (!authenticatedCloud || isEditMode) {
+      return;
+    }
+
+    const generation =
+      ++cloudLifecycleRef.current;
+
+    let cancelled = false;
+
+    cloudSelectionBusyRef.current = false;
+
+    setCloudDraftBusy(false);
+
+    setLoadingDraft(true);
+
+    setCloudDraftStatus("INITIALIZING");
+
+    setCloudDraftMessage("");
+
+    async function initializeCloudDraft() {
+
+      let bridge: CloudWizardBridge | null = null;
+
+      try {
+
+        bridge =
+          await openAuthenticatedCustomerWizard();
+
+        if (
+          cancelled ||
+          generation !== cloudLifecycleRef.current
+        ) {
+          bridge.dispose();
+          return;
+        }
+
+        cloudBridgeRef.current = bridge;
+
+        const drafts = await bridge.discover();
+
+        if (
+          cancelled ||
+          generation !== cloudLifecycleRef.current
+        ) {
+          return;
+        }
+
+        const unfinished = drafts.filter(
+          item => item.status === "UNFINISHED"
+        );
+
+        if (unfinished.length > 0) {
+
+          setCloudDraftChoices(drafts);
+
+          setCloudDraftStatus("SELECT");
+
+          setLoadingDraft(false);
+
+          return;
+        }
+
+        const started = await bridge.startNew();
+
+        if (
+          cancelled ||
+          generation !== cloudLifecycleRef.current
+        ) {
+          started.controller.dispose();
+          return;
+        }
+
+        cloudControllerRef.current =
+          started.controller;
+
+        cloudHydrationRef.current = {};
+
+        cloudStepRef.current = 1;
+
+        setCurrentStep(1);
+
+        setCloudDraftStatus("READY");
+
+        setLoadingDraft(false);
+
+      } catch {
+
+        bridge?.dispose();
+
+        if (
+          !cancelled &&
+          generation === cloudLifecycleRef.current
+        ) {
+
+          cloudBridgeRef.current = null;
+
+          cloudControllerRef.current = null;
+
+          setCloudDraftStatus("ERROR");
+
+          setCloudDraftMessage(
+            "Cloud draft unavailable. Please retry."
+          );
+
+          setLoadingDraft(false);
+        }
+      }
+    }
+
+    void initializeCloudDraft();
+
+    return () => {
+
+      cancelled = true;
+
+      ++cloudLifecycleRef.current;
+
+      cloudBridgeRef.current?.dispose();
+
+      cloudBridgeRef.current = null;
+
+      cloudControllerRef.current = null;
+
+      cloudHydrationRef.current = {};
+
+    };
+
+  }, [
+    authenticatedCloud,
+    isEditMode,
+    cloudInitAttempt,
+  ]);
+
+  async function selectCloudDraft(
+    draftId?: string
+  ) {
+
+    if (authenticatedCloud && isEditMode) {
+
+      const initializer =
+        cloudEditInitializerRef.current;
+
+      if (
+        !initializer ||
+        !draftId ||
+        cloudSelectionBusyRef.current
+      ) {
+        return;
+      }
+
+      const generation =
+        cloudLifecycleRef.current;
+
+      cloudSelectionBusyRef.current = true;
+
+      setCloudDraftBusy(true);
+      setCloudDraftMessage("");
+
+      try {
+
+        const recovered =
+          await initializer.resumeExisting(draftId);
+
+        if (
+          generation !== cloudLifecycleRef.current
+        ) {
+          if (recovered.status === "READY") {
+            recovered.controller.dispose();
+          }
+
+          return;
+        }
+
+        if (recovered.status === "COMMITTED") {
+
+          setCloudDraftStatus("ERROR");
+
+          setCloudDraftMessage(
+            "Customer changes are already saved. Reopen the Customer to continue editing."
+          );
+
+          return;
+        }
+
+        attachCloudEditDraft(
+          recovered.profile,
+          recovered.controller,
+          recovered.currentStep,
+          recovered.recoveredFields
+        );
+
+      } catch {
+
+        if (
+          generation === cloudLifecycleRef.current
+        ) {
+
+          initializer.closeActiveDraft();
+
+          cloudControllerRef.current = null;
+
+          setCloudDraftStatus("ERROR");
+
+          setCloudDraftMessage(
+            "Edit Draft recovery failed. Please retry."
+          );
+        }
+
+      } finally {
+
+        if (
+          generation === cloudLifecycleRef.current
+        ) {
+
+          cloudSelectionBusyRef.current = false;
+
+          setCloudDraftBusy(false);
+        }
+      }
+
+      return;
+    }
+
+    const bridge = cloudBridgeRef.current;
+
+    if (
+      !bridge ||
+      cloudSelectionBusyRef.current
+    ) {
+      return;
+    }
+
+    const generation =
+      cloudLifecycleRef.current;
+
+    cloudSelectionBusyRef.current = true;
+
+    setCloudDraftBusy(true);
+
+    setCloudDraftMessage("");
+
+    try {
+
+      if (draftId) {
+
+        const recovered =
+          await bridge.resumeExisting(draftId);
+
+        if (
+          generation !== cloudLifecycleRef.current
+        ) {
+
+          if (
+            recovered.status === "DRAFT_RECOVERED"
+          ) {
+            recovered.controller.dispose();
+          }
+
+          return;
+        }
+
+        if (
+          recovered.status === "COMMITTED"
+        ) {
+
+          setCloudDraftMessage(
+            "Customer already saved: " +
+            recovered.customerId
+          );
+
+          // A recovered COMMITTED registration
+          // must never consume another Customer ID.
+          try {
+
+            window.dispatchEvent(
+              new CustomEvent(
+                CUSTOMER_DEPARTMENT_REFRESH_EVENT,
+                {
+                  detail: {
+                    customerId: recovered.customerId
+                  }
+                }
+              )
+            );
+
+            onBackToCustomersHub?.();
+
+          } catch {
+
+            // Preserve the confirmed Customer message.
+          }
+
+          return;
+        }
+
+        const fields = {
+          ...recovered.data
+        };
+
+        // Media reference remains controller data.
+        // Original image display is a separate binding.
+
+        const {
+          photoMediaId: _mediaReference,
+          ...formFields
+        } = fields;
+
+        originalPhotoIdRef.current =
+          typeof _mediaReference === "string"
+            ? _mediaReference
+            : "";
+
+        originalPhotoReadyRef.current = false;
+
+        cloudControllerRef.current =
+          recovered.controller;
+
+        cloudHydrationRef.current =
+          formFields;
+
+        cloudStepRef.current =
+          recovered.currentStep;
+
+        setWizardData(
+          formFields as CustomerWizardData
+        );
+
+        setCurrentStep(
+          recovered.currentStep
+        );
+
+      } else {
+
+        const started =
+          await bridge.startNew();
+
+        if (
+          generation !== cloudLifecycleRef.current
+        ) {
+
+          started.controller.dispose();
+
+          return;
+        }
+
+        cloudControllerRef.current =
+          started.controller;
+
+        cloudHydrationRef.current = {};
+
+        cloudStepRef.current = 1;
+
+        setWizardData({});
+
+        setCurrentStep(1);
+      }
+
+      setCloudDraftStatus("READY");
+
+    } catch {
+
+      if (
+        generation === cloudLifecycleRef.current
+      ) {
+
+        setCloudDraftMessage(
+          "Cloud draft recovery failed. Please retry."
+        );
+      }
+
+    } finally {
+
+      if (
+        generation === cloudLifecycleRef.current
+      ) {
+
+        cloudSelectionBusyRef.current = false;
+
+        setCloudDraftBusy(false);
+      }
+    }
+  }
 
 
   /* =========================================================
@@ -1069,6 +1934,65 @@ export default function CustomerWizard({
 
     async function loadCustomerNumberPreview():
       Promise<void> {
+        if (authenticatedCloud) {
+
+          const scope =
+            getPaisaruleVerifiedNumberingScope();
+
+          if (!scope) return;
+
+          try {
+
+            const preview =
+              await readCloudCustomerNumberPreview();
+
+            if (
+              cancelled ||
+              (() => {
+    const current = getPaisaruleVerifiedNumberingScope();
+    return !current ||
+        current.ownerId !== scope.ownerId ||
+        current.businessId !== scope.businessId ||
+        current.branchId !== scope.branchId ||
+        current.binding !== scope.binding;
+})()
+            ) {
+
+              return;
+
+            }
+
+            setWizardData(previous => ({
+
+              ...previous,
+
+              customerId:
+                previous.customerId?.trim()
+                  ? previous.customerId
+                  : preview.customerId,
+
+            }));
+
+          } catch (error) {
+
+            if (!cancelled) {
+
+              console.error(
+                "PAISARULE CLOUD CUSTOMER PREVIEW UNAVAILABLE:",
+                error instanceof Error
+                  ? error.message
+                  : "CUSTOMER_PREVIEW_FAILED"
+              );
+
+            }
+
+          }
+
+          // Never fall back to USB or local counters.
+
+          return;
+
+        }
 
       const result =
         await previewNextCustomerNumber();
@@ -1126,6 +2050,7 @@ export default function CustomerWizard({
     };
 
   }, [
+    authenticatedCloud,
     isEditMode,
     loadingDraft,
     wizardData.customerId,
@@ -1145,6 +2070,146 @@ export default function CustomerWizard({
     }
 
 
+    if (authenticatedCloud) {
+
+      const controller =
+        cloudControllerRef.current;
+
+      if (
+        !controller ||
+        cloudDraftStatus !== "READY"
+      ) {
+        return;
+      }
+
+      const fields = new Set([
+        "fullName",
+        "mobileNumber",
+        "whatsapp",
+        "email",
+        "dateOfBirth",
+        "preferredLanguage",
+        "fatherOrSpouseName",
+        "occupation",
+        "occupationOther",
+        "monthlyIncome",
+        "education",
+        "maritalStatus",
+        "workPlace",
+        "experience",
+        "spouseName",
+        "numberOfFamilyMembers",
+        "emergencyContactName",
+        "emergencyContactMobile",
+        "address",
+        "currentAddress",
+        "permanentAddress",
+        "city",
+        "district",
+        "state",
+        "pinCode",
+        "aadhaar",
+        "pan",
+        "voterId",
+        "drivingLicence",
+        "nomineeCustomerId",
+        "nomineeName",
+        "nomineeRelationship",
+        "nomineePhoneNumber",
+      ]);
+
+      const next: Record<string, string> = {};
+
+      for (
+        const [key, value]
+        of Object.entries(wizardData)
+      ) {
+
+        if (!fields.has(key)) {
+          continue;
+        }
+
+        if (typeof value === "string") {
+
+          next[key] = value;
+
+        } else if (
+          typeof value === "number" &&
+          Number.isFinite(value)
+        ) {
+
+          next[key] = String(value);
+        }
+      }
+
+      const previous =
+        cloudHydrationRef.current;
+
+      const patch: Record<string, string> = {};
+
+      for (
+        const [key, value]
+        of Object.entries(next)
+      ) {
+
+        if (previous[key] !== value) {
+
+          patch[key] = value;
+        }
+      }
+
+      for (const key of Object.keys(previous)) {
+
+        if (
+          fields.has(key) &&
+          !(key in next)
+        ) {
+
+          patch[key] = "";
+        }
+      }
+
+      // Checkpoint navigation without adding
+      // Customer IDs or binary photos to drafts.
+
+      if (
+        currentStep !== cloudStepRef.current &&
+        Object.keys(patch).length === 0
+      ) {
+
+        const first =
+          Object.entries(next)[0];
+
+        if (first) {
+
+          patch[first[0]] = first[1];
+        }
+      }
+
+      if (Object.keys(patch).length > 0) {
+
+        try {
+
+          controller.update(
+            patch,
+            currentStep
+          );
+
+          cloudHydrationRef.current = next;
+
+          cloudStepRef.current = currentStep;
+
+        } catch {
+
+          setCloudDraftMessage(
+            "Draft changes are not yet synchronized."
+          );
+        }
+      }
+
+      return;
+    }
+
     saveDraft();
 
   }, [
@@ -1152,6 +2217,9 @@ export default function CustomerWizard({
     wizardData,
     loadingDraft,
     saveDraft,
+    authenticatedCloud,
+    isEditMode,
+    cloudDraftStatus,
   ]);
 
 
@@ -1167,10 +2235,7 @@ export default function CustomerWizard({
           Partial<CustomerWizardData>,
       ) => {
 
-        console.log(
-          "UPDATE WIZARD DATA:",
-          data,
-        );
+        /* Customer personal data must not be logged. */
 
 
         setWizardData(
@@ -1293,6 +2358,1074 @@ export default function CustomerWizard({
     ]);
 
 
+  const handleOriginalPhoto = useCallback(
+    async (file: File | null): Promise<void> => {
+
+      if (
+        !authenticatedCloud ||
+        cloudDraftStatus !== "READY" ||
+        originalPhotoBusyRef.current ||
+        cloudSaveBusyRef.current
+      ) {
+        return;
+      }
+
+      const controller = cloudControllerRef.current;
+
+      const scope = getPaisaruleVerifiedNumberingScope();
+
+      if (!controller || !scope) {
+        return;
+      }
+
+      if (isEditMode) {
+
+        const initializer =
+          cloudEditInitializerRef.current;
+
+        if (
+          !initializer ||
+          !originalCustomerProfile ||
+          initializer.selected.customerId !==
+            originalCustomerProfile.identity.customerId ||
+          initializer.scope.ownerId !== scope.ownerId ||
+          initializer.scope.businessId !== scope.businessId ||
+          initializer.scope.branchId !== scope.branchId ||
+          initializer.scope.binding !== scope.binding
+        ) {
+          setOriginalPhotoMessage(
+            "Customer Edit session is not available."
+          );
+          return;
+        }
+
+        // Explicit permanent photo removal is not yet
+        // authorized by the UPDATE media contract.
+        if (!file) {
+          setOriginalPhotoMessage(
+            "Select a replacement photo. The existing Customer photo is preserved."
+          );
+          return;
+        }
+      }
+
+      const generation = cloudLifecycleRef.current;
+
+      const abort = new AbortController();
+
+      originalPhotoAbortRef.current = abort;
+
+      originalPhotoBusyRef.current = true;
+
+      originalPhotoReadyRef.current = false;
+
+      setOriginalPhotoBusy(true);
+
+      function assertCurrent(): void {
+
+        const current =
+          getPaisaruleVerifiedNumberingScope();
+
+        if (
+          abort.signal.aborted ||
+          generation !== cloudLifecycleRef.current ||
+          controller !== cloudControllerRef.current ||
+          !current ||
+          current.ownerId !== scope!.ownerId ||
+          current.businessId !== scope!.businessId ||
+          current.branchId !== scope!.branchId ||
+          current.binding !== scope!.binding
+        ) {
+          throw Error("PHOTO_UPLOAD_CONTEXT_CHANGED");
+        }
+      }
+
+      async function checkpoint(mediaId: string) {
+
+        assertCurrent();
+
+        controller!.update(
+          { photoMediaId: mediaId },
+          currentStep
+        );
+
+        if (!(await controller!.flush())) {
+          throw Error("PHOTO_DRAFT_CHECKPOINT_REQUIRED");
+        }
+
+        assertCurrent();
+
+        const snapshot = controller!.snapshot();
+
+        if (
+          snapshot.state !== "SYNCED" ||
+          snapshot.revision < 1
+        ) {
+          throw Error("PHOTO_DRAFT_NOT_SYNCHRONIZED");
+        }
+
+        return snapshot;
+      }
+
+      try {
+
+        const existing = originalPhotoRef.current;
+
+        const pendingMediaId =
+          originalPhotoIdRef.current;
+
+        const recovering =
+          Boolean(pendingMediaId);
+
+        if (recovering && !file) {
+
+          throw Error(
+            "RESELECT_ORIGINAL_PHOTO_FOR_RECOVERY"
+          );
+        }
+
+        if (!file) {
+
+          await checkpoint("");
+
+          originalPhotoIdRef.current = "";
+
+          if (existing) {
+            URL.revokeObjectURL(existing.previewUrl);
+          }
+
+          originalPhotoRef.current = null;
+
+          setWizardData(previous => ({
+            ...previous,
+            photo: ""
+          }));
+
+          setOriginalPhotoMessage("");
+
+          return;
+        }
+
+        if (
+          !file.type.startsWith("image/") ||
+          file.size < 1
+        ) {
+          throw Error("INVALID_ORIGINAL_PHOTO");
+        }
+
+        const plan = buildOriginalMediaPartPlan(
+          file.size
+        );
+
+        const digest = await crypto.subtle.digest(
+          "SHA-256",
+          await file.arrayBuffer()
+        );
+
+        assertCurrent();
+
+        const sha256 = Array.from(
+          new Uint8Array(digest),
+          value => value.toString(16).padStart(2, "0")
+        ).join("");
+
+        let mediaId =
+          pendingMediaId || crypto.randomUUID();
+
+        const transport =
+          createCloudCustomerMediaTransport({
+            expectedScope: scope
+          });
+
+        const initialSnapshot =
+          controller.snapshot();
+
+        const identity = {
+          mediaId,
+          draftId: initialSnapshot.draftId
+        };
+
+        let replacementApplied = false;
+
+        async function replaceSelectedOriginal() {
+
+          assertCurrent();
+
+          let request =
+            pendingPhotoReplacementRef.current;
+
+          if (request) {
+
+            if (
+              request.draftId !== identity.draftId ||
+              request.mediaId !== pendingMediaId ||
+              request.originalBytes !== file!.size ||
+              request.originalSha256 !== sha256
+            ) {
+
+              throw Error(
+                "RESELECT_PENDING_REPLACEMENT_ORIGINAL"
+              );
+            }
+
+          } else {
+
+            if (!(await controller!.flush())) {
+
+              throw Error(
+                "REPLACEMENT_DRAFT_FLUSH_REQUIRED"
+              );
+            }
+
+            assertCurrent();
+
+            const before =
+              controller!.snapshot();
+
+            if (
+              before.state !== "SYNCED" ||
+              before.pendingFields !== 0 ||
+              before.uncertainPatch ||
+              before.requestId !== null ||
+              before.draftId !== identity.draftId ||
+              !Number.isSafeInteger(before.revision) ||
+              before.revision < 1
+            ) {
+
+              throw Error(
+                "REPLACEMENT_DRAFT_NOT_IDLE"
+              );
+            }
+
+            request = {
+              draftId: before.draftId,
+              mediaId: pendingMediaId,
+              revision: before.revision,
+              originalBytes: file!.size,
+              originalSha256: sha256
+            };
+
+            controller!.beginExternalDraftRevision(
+              request.draftId,
+              request.revision
+            );
+
+            pendingPhotoReplacementRef.current =
+              request;
+          }
+
+          setOriginalPhotoMessage(
+            "Preparing replacement original photo..."
+          );
+
+          const response =
+            await transport.replace(
+              request,
+              abort.signal
+            );
+
+          assertCurrent();
+
+          const data = response.data;
+
+          if (
+            response.httpStatus !== 200 ||
+            data.committed !== true ||
+            data.previousMediaId !== request.mediaId ||
+            data.draftId !== request.draftId ||
+            typeof data.mediaId !== "string" ||
+            !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
+              data.mediaId
+            ) ||
+            data.mediaId === request.mediaId ||
+            data.revision !== request.revision + 1
+          ) {
+
+            throw Error(
+              "ATOMIC_REPLACEMENT_RECONCILIATION_REQUIRED"
+            );
+          }
+
+          controller!.adoptVerifiedExternalDraftRevision(
+            request.draftId,
+            request.revision,
+            data.revision
+          );
+
+          mediaId = data.mediaId;
+
+          identity.mediaId = mediaId;
+
+          originalPhotoIdRef.current = mediaId;
+
+          originalPhotoReadyRef.current = false;
+
+          pendingPhotoReplacementRef.current = null;
+
+          replacementApplied = true;
+
+          // Read the newly registered media identity.
+          // Its original metadata must match this file
+          // before any original bytes are dispatched.
+
+          const status =
+            await transport.status(
+              identity,
+              abort.signal
+            );
+
+          assertCurrent();
+
+          if (
+            status.httpStatus !== 200 ||
+            status.data.mediaId !== mediaId ||
+            status.data.draftId !== identity.draftId ||
+            status.data.currentMedia !== true ||
+            status.data.draftActive !== true ||
+            status.data.saveRequested !== false ||
+            status.data.originalBytes !== file!.size ||
+            status.data.originalSha256 !== sha256 ||
+            status.data.partBytes !== 5 * 1024 * 1024 ||
+            status.data.partCount !== plan.length ||
+            status.data.action !== "START_NATIVE"
+          ) {
+
+            throw Error(
+              "REPLACEMENT_MEDIA_STATUS_NOT_CONFIRMED"
+            );
+          }
+        }
+
+        let action = "START_NATIVE";
+
+        let confirmedParts = new Set<number>();
+
+        if (
+          recovering &&
+          pendingPhotoReplacementRef.current
+        ) {
+
+          await replaceSelectedOriginal();
+        }
+
+        if (recovering && !replacementApplied) {
+
+          setOriginalPhotoMessage(
+            "Checking saved original photo..."
+          );
+
+          const recovered = await transport.status(
+            identity,
+            abort.signal
+          );
+
+          assertCurrent();
+
+          const data = recovered.data;
+
+          if (
+            recovered.httpStatus !== 200 ||
+            data.mediaId !== mediaId ||
+            data.draftId !== identity.draftId ||
+            data.currentMedia !== true ||
+            data.draftActive !== true ||
+            data.saveRequested !== false
+          ) {
+
+            throw Error(
+              "PHOTO_RECOVERY_SERVER_CONFIRMATION_REQUIRED"
+            );
+          }
+
+          if (
+            data.originalBytes !== file.size ||
+            data.originalSha256 !== sha256 ||
+            data.action === "REPLACEMENT_REQUIRED"
+          ) {
+
+            if (
+              data.canReplace !== true &&
+              !(
+                data.status === "VERIFIED" &&
+                data.currentMedia === true &&
+                data.draftActive === true &&
+                data.saveRequested === false
+              )
+            ) {
+
+              throw Error(
+                "PHOTO_REPLACEMENT_NOT_AVAILABLE"
+              );
+            }
+
+            await replaceSelectedOriginal();
+
+            // The server has registered a new media
+            // identity. Its upload starts from zero.
+
+            action = "START_NATIVE";
+
+          } else {
+
+            if (
+              data.partBytes !== 5 * 1024 * 1024 ||
+              data.partCount !== plan.length
+            ) {
+
+              throw Error(
+                "ORIGINAL_PHOTO_PART_PLAN_MISMATCH"
+              );
+            }
+
+          if (
+            typeof data.action !== "string" ||
+            ![
+              "START_NATIVE",
+              "RESUME_MISSING_PARTS",
+              "COMPLETE_ORIGINAL",
+              "RECOVER_COMPLETION",
+              "READY"
+            ].includes(data.action)
+          ) {
+
+            throw Error(
+              "PHOTO_ATOMIC_REPLACEMENT_REQUIRED"
+            );
+          }
+
+          action = data.action;
+
+          if (
+            action !== "READY" &&
+            data.canContinueUpload !== true
+          ) {
+
+            throw Error(
+              "PHOTO_RECOVERY_NOT_MUTABLE"
+            );
+          }
+
+          if (
+            !Array.isArray(data.confirmedParts) ||
+            !Array.isArray(data.missingParts) ||
+            !Array.isArray(data.uncertainParts) ||
+            data.uncertainParts.length !== 0
+          ) {
+
+            throw Error(
+              "PHOTO_RECOVERY_PART_JOURNAL_UNCERTAIN"
+            );
+          }
+
+          const validNumbers = new Set(
+            plan.map(part => part.number)
+          );
+
+          for (
+            const item of data.confirmedParts
+          ) {
+
+            const number =
+              typeof item === "number"
+                ? item
+                : item?.partNumber;
+
+            if (
+              !Number.isInteger(number) ||
+              !validNumbers.has(number) ||
+              confirmedParts.has(number)
+            ) {
+
+              throw Error(
+                "INVALID_CONFIRMED_PHOTO_PART"
+              );
+            }
+
+            confirmedParts.add(number);
+          }
+
+          const missing = new Set<number>();
+
+          for (
+            const number of data.missingParts
+          ) {
+
+            if (
+              !Number.isInteger(number) ||
+              !validNumbers.has(number) ||
+              confirmedParts.has(number) ||
+              missing.has(number)
+            ) {
+
+              throw Error(
+                "INVALID_MISSING_PHOTO_PART"
+              );
+            }
+
+            missing.add(number);
+          }
+
+          if (
+            confirmedParts.size + missing.size !==
+              plan.length
+          ) {
+
+            throw Error(
+              "INCOMPLETE_PHOTO_RECOVERY_PLAN"
+            );
+          }
+
+          if (
+            action === "START_NATIVE" &&
+            confirmedParts.size !== 0
+          ) {
+
+            throw Error(
+              "INVALID_NATIVE_START_RECOVERY"
+            );
+          }
+
+          if (
+            [
+              "READY",
+              "COMPLETE_ORIGINAL",
+              "RECOVER_COMPLETION"
+            ].includes(action) &&
+            missing.size !== 0
+          ) {
+
+            throw Error(
+              "PHOTO_COMPLETION_PARTS_MISSING"
+            );
+          }
+
+          if (
+            action === "READY" &&
+            data.readyForCustomerCommit !== true
+          ) {
+
+            throw Error(
+              "PHOTO_READY_STATE_NOT_CONFIRMED"
+            );
+          }
+
+          }
+        }
+
+        const previewUrl = URL.createObjectURL(file);
+
+        if (existing) {
+          URL.revokeObjectURL(existing.previewUrl);
+        }
+
+        originalPhotoRef.current = {
+          file,
+          mediaId,
+          previewUrl
+        };
+
+        originalPhotoIdRef.current = mediaId;
+
+        setWizardData(previous => ({
+          ...previous,
+          photo: previewUrl
+        }));
+
+        setOriginalPhotoMessage(
+          "Preparing original photo..."
+        );
+
+        if (!recovering) {
+
+          const snapshot =
+            await checkpoint(mediaId);
+
+          if (
+            snapshot.draftId !== identity.draftId
+          ) {
+
+            throw Error(
+              "PHOTO_DRAFT_IDENTITY_CHANGED"
+            );
+          }
+        }
+
+        if (action === "START_NATIVE") {
+
+          const started = await transport.start({
+            ...identity,
+            originalBytes: file.size,
+            originalSha256: sha256,
+            partBytes: 5 * 1024 * 1024
+          }, abort.signal);
+
+          assertCurrent();
+
+          if (
+            started.httpStatus !== 200 ||
+            started.data.mediaId !== mediaId ||
+            started.data.draftId !== identity.draftId
+          ) {
+
+            throw Error(
+              "PHOTO_START_RECONCILIATION_REQUIRED"
+            );
+          }
+        }
+
+        let completedBytes = plan
+          .filter(part =>
+            confirmedParts.has(part.number)
+          )
+          .reduce(
+            (total, part) =>
+              total + part.end - part.start,
+            0
+          );
+
+        for (const part of plan) {
+
+          assertCurrent();
+
+          if (
+            confirmedParts.has(part.number)
+          ) {
+
+            continue;
+          }
+
+          if (
+            action !== "START_NATIVE" &&
+            action !== "RESUME_MISSING_PARTS"
+          ) {
+
+            throw Error(
+              "PHOTO_UPLOAD_ACTION_INVALID"
+            );
+          }
+
+          const result = await transport.uploadPart(
+            identity,
+            part.number,
+            readOriginalMediaPart(file, part),
+            abort.signal
+          );
+
+          assertCurrent();
+
+          if (
+            result.httpStatus !== 200 ||
+            result.data.confirmed !== true ||
+            result.data.partNumber !== part.number
+          ) {
+            throw Error("PHOTO_PART_RECONCILIATION_REQUIRED");
+          }
+
+          confirmedParts.add(part.number);
+
+          completedBytes +=
+            part.end - part.start;
+
+          setOriginalPhotoMessage(
+            "Original photo upload: " +
+            Math.min(
+              100,
+              Math.round(
+                completedBytes / file.size * 100
+              )
+            ) +
+            "%"
+          );
+        }
+
+        if (
+          confirmedParts.size !== plan.length
+        ) {
+
+          throw Error(
+            "ORIGINAL_PHOTO_PARTS_INCOMPLETE"
+          );
+        }
+
+        if (action !== "READY") {
+
+          const finished = await transport.finish(
+            identity,
+            abort.signal
+          );
+
+          assertCurrent();
+
+          if (
+            finished.httpStatus !== 200 ||
+            finished.data.readyForCustomerCommit !== true
+          ) {
+
+            throw Error(
+              "PHOTO_FINAL_VERIFICATION_REQUIRED"
+            );
+          }
+        }
+
+        const status = await transport.status(
+          identity,
+          abort.signal
+        );
+
+        assertCurrent();
+
+        if (
+          status.httpStatus !== 200 ||
+          status.data.mediaId !== mediaId ||
+          status.data.draftId !== identity.draftId ||
+          status.data.originalBytes !== file.size ||
+          status.data.originalSha256 !== sha256 ||
+          status.data.currentMedia !== true ||
+          status.data.readyForCustomerCommit !== true
+        ) {
+          throw Error("PHOTO_SERVER_VERIFICATION_REQUIRED");
+        }
+
+        originalPhotoReadyRef.current = true;
+
+        setOriginalPhotoMessage(
+          "Original photo verified"
+        );
+
+      } catch {
+
+        if (
+          generation === cloudLifecycleRef.current &&
+          !abort.signal.aborted
+        ) {
+
+          originalPhotoReadyRef.current = false;
+
+          setOriginalPhotoMessage(
+            "Photo not yet verified. Customer Save is protected."
+          );
+
+          setCloudDraftMessage(
+            "Reconnect to the internet and select the same original photo to check recovery."
+          );
+        }
+
+      } finally {
+
+        if (originalPhotoAbortRef.current === abort) {
+
+          originalPhotoAbortRef.current = null;
+
+          originalPhotoBusyRef.current = false;
+
+          setOriginalPhotoBusy(false);
+        }
+      }
+
+    },
+    [
+      authenticatedCloud,
+      isEditMode,
+      cloudDraftStatus,
+      originalCustomerProfile,
+      currentStep
+    ]
+  );
+
+  const saveAuthenticatedCustomer =
+    useCallback(async (): Promise<string | null> => {
+
+      if (
+
+        !authenticatedCloud ||
+
+        !cloudSaveReleaseApproved ||
+
+        cloudDraftStatus !== "READY" ||
+
+        cloudSaveBusyRef.current
+
+      ) {
+
+        return null;
+      }
+
+      const controller =
+        cloudControllerRef.current;
+
+      if (!controller) {
+
+        throw Error("CLOUD_DRAFT_NOT_READY");
+      }
+
+      // Never silently discard a selected photograph.
+      // Original media integration must replace this guard.
+
+      if (pendingPhotoReplacementRef.current) {
+
+        throw Error(
+          "PHOTO_REPLACEMENT_RECONCILIATION_REQUIRED"
+        );
+      }
+
+      if (isEditMode) {
+
+        const initializer =
+          cloudEditInitializerRef.current;
+
+        if (
+          !initializer ||
+          !originalCustomerProfile ||
+          initializer.selected.customerId !==
+            wizardData.customerId ||
+          originalCustomerProfile.identity.customerId !==
+            wizardData.customerId
+        ) {
+          throw Error("EDIT_CUSTOMER_TARGET_REQUIRED");
+        }
+
+        if (originalPhotoBusyRef.current) {
+          throw Error("EDIT_PHOTO_UPLOAD_IN_PROGRESS");
+        }
+
+        const replacementId =
+          originalPhotoIdRef.current;
+
+        if (replacementId) {
+
+          const selectedPhoto =
+            originalPhotoRef.current;
+
+          if (
+            !originalPhotoReadyRef.current ||
+            !selectedPhoto ||
+            selectedPhoto.mediaId !== replacementId ||
+            wizardData.photo !== selectedPhoto.previewUrl
+          ) {
+            throw Error(
+              "EDIT_REPLACEMENT_MEDIA_NOT_VERIFIED"
+            );
+          }
+
+        } else if (
+          (wizardData.photo ?? "") !==
+            (originalCustomerProfile.photo ?? "")
+        ) {
+          throw Error(
+            "EDIT_ORIGINAL_PHOTO_MISMATCH"
+          );
+        }
+
+      } else if (
+        originalPhotoBusyRef.current ||
+        (
+          (
+            wizardData.photo ||
+            originalPhotoIdRef.current
+          ) &&
+          !originalPhotoReadyRef.current
+        )
+      ) {
+
+        throw Error("ORIGINAL_MEDIA_NOT_READY");
+      }
+
+      const generation =
+        cloudLifecycleRef.current;
+
+      const scope =
+        getPaisaruleVerifiedNumberingScope();
+
+      if (!scope) {
+
+        throw Error("AUTHENTICATED_CUSTOMER_SCOPE_REQUIRED");
+      }
+
+      cloudSaveBusyRef.current = true;
+
+      try {
+
+        const before = controller.snapshot();
+
+        if (before.customerId) {
+
+          if (
+            isEditMode &&
+            before.customerId !== wizardData.customerId
+          ) {
+            throw Error("EDIT_COMMIT_TARGET_MISMATCH");
+          }
+
+          return before.customerId;
+        }
+
+        if (!before.requestId) {
+
+          const allowed = new Set([
+
+            "fullName",
+            "mobileNumber",
+            "whatsapp",
+            "email",
+            "dateOfBirth",
+            "preferredLanguage",
+            "fatherOrSpouseName",
+            "occupation",
+            "occupationOther",
+            "monthlyIncome",
+            "education",
+            "maritalStatus",
+            "workPlace",
+            "experience",
+            "spouseName",
+            "numberOfFamilyMembers",
+            "emergencyContactName",
+            "emergencyContactMobile",
+            "address",
+            "currentAddress",
+            "permanentAddress",
+            "city",
+            "district",
+            "state",
+            "pinCode",
+            "aadhaar",
+            "pan",
+            "voterId",
+            "drivingLicence",
+            "nomineeCustomerId",
+            "nomineeName",
+            "nomineeRelationship",
+            "nomineePhoneNumber",
+
+          ]);
+
+          const next: Record<string, string> = {};
+
+          for (const [key, value] of Object.entries(wizardData)) {
+
+            if (!allowed.has(key)) {
+
+              continue;
+            }
+
+            if (typeof value === "string") {
+
+              next[key] = value;
+
+            } else if (
+
+              typeof value === "number" &&
+              Number.isFinite(value)
+
+            ) {
+
+              next[key] = String(value);
+            }
+          }
+
+          const patch: Record<string, string> = {};
+
+          const previous = cloudHydrationRef.current;
+
+          for (const [key, value] of Object.entries(next)) {
+
+            if (previous[key] !== value) {
+
+              patch[key] = value;
+            }
+          }
+
+          for (const key of Object.keys(previous)) {
+
+            if (allowed.has(key) && !(key in next)) {
+
+              patch[key] = "";
+            }
+          }
+
+          if (Object.keys(patch).length > 0) {
+
+            controller.update(patch, currentStep);
+
+            cloudHydrationRef.current = next;
+
+            cloudStepRef.current = currentStep;
+          }
+        }
+
+        const customerId =
+          await controller.save();
+
+        if (
+
+          generation !== cloudLifecycleRef.current ||
+
+          cloudControllerRef.current !== controller ||
+
+          (() => {
+    const current = getPaisaruleVerifiedNumberingScope();
+    return !current ||
+        current.ownerId !== scope.ownerId ||
+        current.businessId !== scope.businessId ||
+        current.branchId !== scope.branchId ||
+        current.binding !== scope.binding;
+})()
+
+        ) {
+
+          throw Error("CUSTOMER_SAVE_CONTEXT_CHANGED");
+        }
+
+        if (!customerId) {
+
+          throw Error("CUSTOMER_SAVE_RECONCILIATION_REQUIRED");
+        }
+
+        if (
+          isEditMode &&
+          customerId !== wizardData.customerId
+        ) {
+          throw Error("EDIT_COMMIT_TARGET_MISMATCH");
+        }
+
+        const confirmed = controller.snapshot();
+
+        if (
+
+          confirmed.state !== "COMMITTED" ||
+
+          confirmed.customerId !== customerId
+
+        ) {
+
+          throw Error("CUSTOMER_COMMIT_NOT_CONFIRMED");
+        }
+
+        return customerId;
+
+      } finally {
+
+        cloudSaveBusyRef.current = false;
+      }
+
+    }, [
+
+      authenticatedCloud,
+
+      isEditMode,
+
+      cloudSaveReleaseApproved,
+
+      cloudDraftStatus,
+
+      originalCustomerProfile,
+
+      wizardData,
+
+      currentStep,
+
+    ]);
+
   /* =========================================================
      CURRENT STEP COMPONENT
   ========================================================= */
@@ -1312,7 +3445,19 @@ export default function CustomerWizard({
 
           return (
 
-            <Step1IdentityAndBasic
+            <>
+              <Step1IdentityAndBasic
+              originalFileRequired={
+                authenticatedCloud
+              }
+              photoBusy={
+                originalPhotoBusy
+              }
+              onOriginalFileChange={
+                authenticatedCloud
+                  ? handleOriginalPhoto
+                  : undefined
+              }
 
               wizardData={
                 wizardData
@@ -1323,6 +3468,12 @@ export default function CustomerWizard({
               }
 
             />
+              {authenticatedCloud && originalPhotoMessage && (
+                <p role="status" aria-live="polite">
+                  {originalPhotoMessage}
+                </p>
+              )}
+            </>
 
           );
 
@@ -1613,8 +3764,13 @@ case 3:
       >
 
         <Step6Review
-
-          wizardData={
+          cloudSaveApproved={
+            authenticatedCloud &&
+            cloudSaveReleaseApproved &&
+            cloudDraftStatus === "READY"
+          }
+          onCloudSave={saveAuthenticatedCustomer}
+          authenticatedCloud={authenticatedCloud} onEditDetails={()=>goToStep(1)} wizardData={
             wizardData
           }
 
@@ -1653,6 +3809,14 @@ case 3:
       }
 
     }, [
+      authenticatedCloud,
+      cloudSaveReleaseApproved,
+      cloudDraftStatus,
+      saveAuthenticatedCustomer,
+      handleOriginalPhoto,
+      originalPhotoBusy,
+      originalPhotoMessage,
+      goToStep,
       currentStep,
       updateWizardData,
       wizardData,
@@ -1666,6 +3830,107 @@ case 3:
   /* =========================================================
      LOADING
   ========================================================= */
+
+  if (
+    authenticatedCloud &&
+    (
+      cloudDraftStatus === "SELECT" ||
+      cloudDraftStatus === "ERROR"
+    )
+  ) {
+
+    return (
+
+      <div
+        style={{
+          padding: 24,
+          color: "inherit",
+          maxWidth: 640,
+          margin: "0 auto",
+        }}
+      >
+
+        <h3>{isEditMode ? "Edit Customer" : "Customer Registration"}</h3>
+
+        {cloudDraftStatus === "SELECT" && (
+
+          <>
+
+            <p>
+              {isEditMode
+                ? "Continue the existing Customer Edit Draft."
+                : "Continue an existing cloud draft or start a new Customer registration."}
+            </p>
+
+            {cloudDraftChoices.map((draft, index) => (
+
+              <button
+                key={draft.draftId}
+                type="button"
+                disabled={cloudDraftBusy}
+                onClick={() => {
+                  void selectCloudDraft(draft.draftId);
+                }}
+                style={{
+                  display: "block",
+                  marginBottom: 12,
+                  padding: "10px 16px",
+                  cursor: "pointer",
+                  color: "inherit",
+                  background: "transparent",
+                  border: "1px solid currentColor",
+                  borderRadius: 6,
+                }}
+              >
+                {draft.status === "COMMITTED"
+                  ? "Completed registration"
+                  : "Continue draft"}
+                {" "}
+                {index + 1}
+              </button>
+
+            ))}
+
+            {!isEditMode && (
+              <button
+                type="button"
+                disabled={cloudDraftBusy}
+                onClick={() => {
+                  void selectCloudDraft();
+                }}
+              >
+                New Customer Registration
+              </button>
+            )}
+
+          </>
+
+        )}
+
+        {cloudDraftMessage && (
+          <p role="status">
+            {cloudDraftMessage}
+          </p>
+        )}
+
+        {cloudDraftStatus === "ERROR" && (
+
+          <button
+            type="button"
+            onClick={() => {
+              setCloudInitAttempt(
+                previous => previous + 1
+              );
+            }}
+          >
+            Retry
+          </button>
+
+        )}
+
+      </div>
+    );
+  }
 
   if (loadingDraft) {
 

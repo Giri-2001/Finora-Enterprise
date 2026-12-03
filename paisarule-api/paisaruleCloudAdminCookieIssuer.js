@@ -10,7 +10,7 @@
  * obtained from the successful trusted OTP login flow.
  */
 
-const HOST = "durgiri.admin.paisarule.com";
+const HOST = "durgiri-admin.paisarule.com";
 const ORIGIN = "https://" + HOST;
 const COOKIE = "__Host-pr_admin_session";
 

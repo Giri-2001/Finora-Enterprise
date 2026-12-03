@@ -69,6 +69,7 @@ import {
 =========================================================== */
 
 interface ReviewActionsProps {
+  saveDisabled?: boolean;
 
   onSave?:
     () => void;
@@ -92,6 +93,7 @@ interface ReviewActionsProps {
 =========================================================== */
 
 export default function ReviewActions({
+  saveDisabled = false,
 
   onSave,
 
@@ -261,7 +263,7 @@ export default function ReviewActions({
             onSave
           }
           disabled={
-            actionsDisabled
+            actionsDisabled || saveDisabled
           }
         >
 

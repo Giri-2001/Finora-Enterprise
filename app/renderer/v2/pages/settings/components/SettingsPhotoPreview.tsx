@@ -1,3 +1,6 @@
+import { useState } from "react";
+import SettingsFullScreenPhoto from "./SettingsFullScreenPhoto.D521";
+
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -44,14 +47,50 @@ export default function SettingsPhotoPreview({
   onRemove,
 }: SettingsPhotoPreviewProps) {
 
+  const [fullScreenOpen, setFullScreenOpen] =
+    useState(false);
+
+
   return (
     <article className="finora-settings-photo-preview">
       <div className="finora-settings-photo-preview__image-frame">
-        <img
+        <>
+              <style>{`
+                img[aria-haspopup="dialog"] {
+                  cursor: zoom-in;
+                }
+              `}</style>
+
+              <img
+              role="button"
+              tabIndex={0}
+              aria-label={`Open ${alt} full screen`}
+              aria-haspopup="dialog"
+              onClick={() => setFullScreenOpen(true)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" ||
+                  event.key === " "
+                ) {
+                  event.preventDefault();
+                  setFullScreenOpen(true);
+                }
+              }}
           className="finora-settings-photo-preview__image"
           src={photo}
           alt={alt}
         />
+
+              {fullScreenOpen && (
+                <SettingsFullScreenPhoto
+                  photo={photo}
+                  alt={alt}
+                  onClose={() =>
+                    setFullScreenOpen(false)
+                  }
+                />
+              )}
+            </>
 
         <span className="finora-settings-photo-preview__number">
           {index + 1}

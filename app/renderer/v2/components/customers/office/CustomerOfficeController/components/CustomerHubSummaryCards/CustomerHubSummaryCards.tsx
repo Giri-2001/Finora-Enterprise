@@ -55,6 +55,8 @@ export default function CustomerHubSummaryCards({
 
   activeCustomers,
 
+  financialDataAvailable = true,
+
   currentPage,
 
   totalPages,
@@ -66,7 +68,9 @@ export default function CustomerHubSummaryCards({
   onPageChange,
 
   onOpenCustomerData,
-}: CustomerHubSummaryCardsProps) {
+}: CustomerHubSummaryCardsProps & {
+  financialDataAvailable?: boolean;
+}) {
   /* =========================================================
      CUSTOMER RESPONSIVE ENGINE
   ========================================================= */
@@ -230,9 +234,9 @@ export default function CustomerHubSummaryCards({
       >
         <div style={{ ...titleStyle(summaryStyles), color: valueStyle(summaryStyles).color }}>Active Customers</div>
 
-        <div style={valueStyle(summaryStyles)}>{activeCustomers}</div>
+        <div style={valueStyle(summaryStyles)}>{financialDataAvailable && Number.isFinite(activeCustomers) ? activeCustomers : "--"}</div>
 
-        <div style={descriptionStyle(summaryStyles)}>Currently Active</div>
+        <div style={descriptionStyle(summaryStyles)}>{financialDataAvailable ? "Currently Active" : "Finance data unavailable"}</div>
       </div>
 
       {/* =====================================================
@@ -319,9 +323,9 @@ export default function CustomerHubSummaryCards({
       >
         <div style={{ ...titleStyle(summaryStyles), color: valueStyle(summaryStyles).color }}>Work Desk</div>
 
-        <div style={valueStyle(summaryStyles)}>Open</div>
+        <div style={valueStyle(summaryStyles)}>{financialDataAvailable ? "Open" : "--"}</div>
 
-        <div style={descriptionStyle(summaryStyles)}>Customer Workspace</div>
+        <div style={descriptionStyle(summaryStyles)}>{financialDataAvailable ? "Customer Workspace" : "Not available yet"}</div>
       </div>
 
       {/* =====================================================

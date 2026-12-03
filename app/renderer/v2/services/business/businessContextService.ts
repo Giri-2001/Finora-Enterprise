@@ -376,6 +376,163 @@ export async function setFinoraServerReceptionBusinessContext(
 // GET BUSINESS CONTEXT
 // ============================================================
 
+// PAISARULE D521 TASK6 R14 A
+// Cloud runtime context only.
+// Existing Customer and business models unchanged.
+
+let authenticatedCloudContextRevision = 0;
+
+type PaisaruleVerifiedNumberingScope = Readonly<{
+  ownerId: string;
+  businessId: string;
+  branchId: string;
+  binding: string;
+  revision: number;
+}>;
+
+let paisaruleVerifiedNumberingScope:
+  PaisaruleVerifiedNumberingScope | null = null;
+
+export function getPaisaruleVerifiedNumberingScope():
+  PaisaruleVerifiedNumberingScope | null {
+
+  const scope = paisaruleVerifiedNumberingScope;
+
+  const current = activeBusinessContext;
+
+  if (
+    window.location.origin !==
+      "https://paisarule.com" ||
+    !scope ||
+    !current ||
+    scope.revision !==
+      authenticatedCloudContextRevision ||
+    current.dataContext !== "REAL" ||
+    current.ownerId !== scope.ownerId ||
+    current.businessId !== scope.businessId ||
+    current.branchId !== scope.branchId
+  ) {
+
+    return null;
+
+  }
+
+  return scope;
+
+}
+
+export async function setPaisaruleAuthenticatedCloudContext(
+  scope: Readonly<{
+    ownerId: string;
+    businessId: string;
+    branchId: string;
+    binding: string;
+  }>
+): Promise<StorageResult<void>> {
+
+  if (
+    typeof window === "undefined" ||
+    window.location.origin !== "https://paisarule.com"
+  ) {
+    return {
+      success: false,
+      error: "Cloud origin not authorized."
+    };
+  }
+
+  paisaruleVerifiedNumberingScope = null;
+
+  const revision =
+    ++authenticatedCloudContextRevision;
+
+  activeBusinessContext = null;
+
+  storageManager.clearAuthenticatedCloud();
+
+  const verifiedScope = Object.freeze({
+    ownerId: scope.ownerId,
+    businessId: scope.businessId,
+    branchId: scope.branchId,
+    binding: scope.binding
+  });
+
+  try {
+
+    const result =
+      await storageManager.activateAuthenticatedCloud(
+        verifiedScope
+      );
+
+    if (
+      revision !== authenticatedCloudContextRevision
+    ) {
+
+      return {
+        success: false,
+        error: "Cloud context superseded."
+      };
+    }
+
+    if (!result.success) {
+
+      storageManager.clearAuthenticatedCloud();
+
+      return {
+        success: false,
+        error: result.error ??
+          "Cloud storage unavailable."
+      };
+    }
+
+    activeBusinessContext = {
+      ownerId: verifiedScope.ownerId,
+      businessId: verifiedScope.businessId,
+      branchId: verifiedScope.branchId,
+      dataContext: "REAL"
+    };
+
+    paisaruleVerifiedNumberingScope =
+      Object.freeze({
+        ownerId: verifiedScope.ownerId,
+        businessId: verifiedScope.businessId,
+        branchId: verifiedScope.branchId,
+        binding: verifiedScope.binding,
+        revision
+      });
+
+    return {
+      success: true
+    };
+
+  } catch {
+
+    if (
+      revision === authenticatedCloudContextRevision
+    ) {
+
+      storageManager.clearAuthenticatedCloud();
+
+      activeBusinessContext = null;
+    }
+
+    return {
+      success: false,
+      error: "Cloud business context unavailable."
+    };
+  }
+}
+
+export function clearPaisaruleAuthenticatedCloudContext(): void {
+
+  paisaruleVerifiedNumberingScope = null;
+
+  authenticatedCloudContextRevision++;
+
+  storageManager.clearAuthenticatedCloud();
+
+  activeBusinessContext = null;
+}
+
 export function getBusinessContext():
   BusinessAccessContext | null {
 
@@ -462,6 +619,8 @@ export function requireBusinessContext():
 
 export async function clearBusinessContext():
   Promise<StorageResult<void>> {
+
+  authenticatedCloudContextRevision++;
 
   const storageResult =
     await storageManager.resetDataContext();

@@ -22,7 +22,10 @@ const HISTORY_SQL = `
     a.reviewed_by,
     a.decline_reason,
     p.business_name,
-    p.branch_area
+    p.branch_area,
+    p.owner_name,
+    p.whatsapp,
+    a.owner_email
   FROM paisarule_registration_applications AS a
   INNER JOIN paisarule_registration_application_profiles AS p
     ON p.registration_intent_id = a.registration_intent_id
@@ -114,6 +117,9 @@ async function listRegistrationReviewHistory({
         registrationIntentId: row.registration_intent_id,
         businessName: row.business_name,
         branchName: row.branch_area,
+        ownerName: row.owner_name,
+        ownerMobile: row.whatsapp,
+        ownerEmail: row.owner_email,
         approvalStatus: row.approval_status,
         submittedAt: requiredTimestamp(row.submitted_at),
         reviewDueAt: requiredTimestamp(row.review_due_at),

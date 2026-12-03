@@ -1508,3 +1508,183 @@
   }
 }
 /* END PAISARULE_D422_RESPONSIVE_BUTTON_HEIGHT */
+
+
+/* PAISARULE_R481_B2_USERNAME_STATUS */
+
+.pr-registration {
+  --pr-username-success: #15803d;
+  --pr-username-danger: #b91c1c;
+  --pr-username-warning: #92400e;
+}
+
+.pr-cloud--imperial-gold .pr-registration {
+  --pr-username-success: #15803d;
+  --pr-username-danger: #b91c1c;
+  --pr-username-warning: #92400e;
+}
+
+.pr-cloud--royal-navy .pr-registration,
+.pr-cloud--amethyst .pr-registration,
+.pr-cloud--emerald .pr-registration,
+.pr-cloud--obsidian .pr-registration {
+  --pr-username-success: #86efac;
+  --pr-username-danger: #fca5a5;
+  --pr-username-warning: #fcd34d;
+}
+
+.pr-registration .pr-registration-field
+.pr-username-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.5;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pr-registration .pr-username-status-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin-top: 1px;
+}
+
+.pr-registration .pr-registration-field
+.pr-username-status[data-status="available"] {
+  color: var(--pr-username-success);
+}
+
+.pr-registration .pr-registration-field
+.pr-username-status[data-status="taken"],
+.pr-registration .pr-registration-field
+.pr-username-status[data-status="invalid"] {
+  color: var(--pr-username-danger);
+}
+
+.pr-registration .pr-registration-field
+.pr-username-status[data-status="unavailable"] {
+  color: var(--pr-username-warning);
+}
+
+
+/* PAISARULE_R481_F2_STATUS_PRIORITY */
+
+/* Scope the override strictly to username feedback.
+   Existing theme-wide small/span rules remain intact. */
+
+.pr-cloud .pr-registration .pr-registration-field
+small.pr-username-status[data-status="available"],
+.pr-cloud .pr-registration .pr-registration-field
+small.pr-username-status[data-status="available"] > span {
+  color: var(--pr-username-success) !important;
+}
+
+.pr-cloud .pr-registration .pr-registration-field
+small.pr-username-status[data-status="taken"],
+.pr-cloud .pr-registration .pr-registration-field
+small.pr-username-status[data-status="taken"] > span,
+.pr-cloud .pr-registration .pr-registration-field
+small.pr-username-status[data-status="invalid"],
+.pr-cloud .pr-registration .pr-registration-field
+small.pr-username-status[data-status="invalid"] > span {
+  color: var(--pr-username-danger) !important;
+}
+
+.pr-cloud .pr-registration .pr-registration-field
+small.pr-username-status[data-status="unavailable"],
+.pr-cloud .pr-registration .pr-registration-field
+small.pr-username-status[data-status="unavailable"] > span {
+  color: var(--pr-username-warning) !important;
+}
+
+/* The status icon follows the verified status color. */
+
+.pr-cloud .pr-registration .pr-registration-field
+small.pr-username-status > svg.pr-username-status-icon {
+  color: inherit !important;
+  stroke: currentColor !important;
+}
+
+/* END PAISARULE_R481_F2_STATUS_PRIORITY */
+
+
+
+
+/* PAISARULE_H4M2_OTP_PREMIUM_POLISH */
+
+.pr-cloud > .pr-registration
+.pr-registration-security
+input[aria-label="Six-digit Gmail OTP"] {
+    height: 48px !important;
+    min-height: 48px !important;
+    box-sizing: border-box !important;
+    background: var(--cloud-surface-soft) !important;
+    color: var(--cloud-foreground) !important;
+    border: 1px solid var(--cloud-outline) !important;
+    border-radius: 12px !important;
+    font-family: inherit !important;
+    font-size: 18px !important;
+    font-weight: 600 !important;
+    letter-spacing: 4px !important;
+    text-align: center !important;
+    outline: none;
+}
+
+.pr-cloud > .pr-registration
+.pr-registration-security
+input[aria-label="Six-digit Gmail OTP"]::placeholder {
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    letter-spacing: .25px !important;
+    color: var(--cloud-foreground-soft) !important;
+    opacity: 1 !important;
+}
+
+.pr-cloud > .pr-registration
+.pr-registration-security
+input[aria-label="Six-digit Gmail OTP"]:focus {
+    border-color: var(--cloud-accent) !important;
+    box-shadow: 0 0 0 3px
+        color-mix(in srgb,
+            var(--cloud-accent) 15%, transparent);
+}
+
+.pr-cloud > .pr-registration
+.pr-registration-security > button {
+    box-sizing: border-box !important;
+    height: 48px !important;
+    min-height: 48px !important;
+    max-height: 48px !important;
+    border-radius: 12px !important;
+    border: 1px solid var(--cloud-outline) !important;
+    background: var(--cloud-accent) !important;
+    color: #fff !important;
+    font-family: inherit !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    cursor: pointer;
+}
+
+.pr-cloud--obsidian > .pr-registration
+.pr-registration-security > button:not(:disabled) {
+    color: #171717 !important;
+}
+
+.pr-cloud > .pr-registration
+.pr-registration-security > button:disabled {
+    background: var(--cloud-surface-soft) !important;
+    color: var(--cloud-foreground-soft) !important;
+    border-color: var(--cloud-outline) !important;
+    opacity: .75 !important;
+    box-shadow: none !important;
+    cursor: not-allowed !important;
+}
+
+.pr-cloud > .pr-registration
+.pr-registration-security > button:focus-visible {
+    outline: 2px solid var(--cloud-accent);
+    outline-offset: 3px;
+}
+
+/* END_PAISARULE_H4M2_OTP_PREMIUM_POLISH */

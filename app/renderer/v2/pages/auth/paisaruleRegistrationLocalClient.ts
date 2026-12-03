@@ -1,6 +1,6 @@
 /*
  * PAISARULE registration client.
- * Local integration only; no public API enablement.
+ * Same-origin cloud and loopback client; server release gate remains authoritative.
  * Never persist bearer tokens or OTP codes.
  */
 
@@ -30,23 +30,18 @@ const TOKEN = /^[a-f0-9]{64}$/;
 function validateBase(base: string): string {
   const url = new URL(base);
 
-  const cloudWebsite =
-    typeof window !== "undefined" &&
-    window.location.protocol === "https:" &&
-    /^(paisarule\.com|www\.paisarule\.com)$/i.test(
-      window.location.hostname
-    );
-
   const cloudAllowed =
-    cloudWebsite &&
-    url.protocol === "https:" &&
-    url.origin === "https://api.paisarule.com";
+    typeof window !== "undefined" &&
+    window.location.origin === "https://paisarule.com" &&
+    url.origin === window.location.origin;
 
   const localAllowed =
-    !cloudWebsite &&
-    url.protocol === "http:" &&
-    url.hostname === "127.0.0.1" &&
-    Boolean(url.port);
+    typeof window !== "undefined" &&
+    window.location.protocol === "http:" &&
+    /^(localhost|127\.0\.0\.1)$/i.test(
+      window.location.hostname
+    ) &&
+    url.origin === "http://127.0.0.1:55439";
 
   if (
     !(cloudAllowed || localAllowed) ||
@@ -69,6 +64,21 @@ async function post(
   bearer?: string
 ): Promise<{ code: number; data: ApiResult }> {
   const origin = validateBase(base);
+
+  const publicRoutes = [
+    "/registration/intents",
+    "/registration/otp/send",
+    "/registration/otp/verify",
+    "/registration/applications/submit"
+  ];
+
+  const localAutomaticAllowed =
+    origin === "http://127.0.0.1:55439" &&
+    path === "/registration/automatic/submit";
+
+  if (!publicRoutes.includes(path) && !localAutomaticAllowed) {
+    throw new Error("REGISTRATION_ROUTE_DENIED");
+  }
 
   if (bearer !== undefined && !TOKEN.test(bearer)) {
     throw new Error("INVALID_REGISTRATION_CREDENTIAL");
@@ -306,7 +316,13 @@ export async function submitRegistration(
   if (
     code !== 201 ||
     data.success !== true ||
-    data.status !== "PENDING"
+    data.status !== "PENDING" ||
+    data.registrationIntentId !== session.registrationIntentId ||
+    typeof data.businessId !== "string" ||
+    !UUID.test(data.businessId) ||
+    typeof data.branchId !== "string" ||
+    !UUID.test(data.branchId) ||
+    data.businessId.toLowerCase() === data.branchId.toLowerCase()
   ) {
     throw apiError(data, "REGISTRATION_SUBMIT_FAILED");
   }

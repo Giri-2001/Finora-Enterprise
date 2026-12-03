@@ -84,7 +84,13 @@ async function parseBody(req) {
  * Never trust X-Forwarded-For without an independently
  * verified, explicitly configured proxy policy.
  */
-function createRegistrationIntentHttpRoute({ adapter } = {}) {
+function createRegistrationIntentHttpRoute({
+  adapter,
+  trustedIpResolver = socketIp
+} = {}) {
+  if (typeof trustedIpResolver !== "function") {
+    throw new TypeError("TRUSTED_IP_RESOLVER_REQUIRED");
+  }
   if (!adapter || typeof adapter.submit !== "function") {
     throw new TypeError("INTENT_ADAPTER_REQUIRED");
   }
@@ -126,9 +132,9 @@ function createRegistrationIntentHttpRoute({ adapter } = {}) {
         }
       }
 
-      const ip = socketIp(req);
+      const ip = trustedIpResolver(req);
 
-      if (!ip) {
+      if (typeof ip !== "string" || !isIP(ip)) {
         deny(res, 400, "INVALID_TRUSTED_IP");
         return;
       }

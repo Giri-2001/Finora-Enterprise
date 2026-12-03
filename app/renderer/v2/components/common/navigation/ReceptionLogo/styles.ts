@@ -124,10 +124,10 @@ export function createReceptionLogoStyles(
     CSSProperties = {
 
     width:
-      `${header.logoHeight}px`,
+      `${tokens.meta.viewport === "mobile" ? Math.min(header.logoHeight, 32) : header.logoHeight}px`,
 
     height:
-      `${header.logoHeight}px`,
+      `${tokens.meta.viewport === "mobile" ? Math.min(header.logoHeight, 32) : header.logoHeight}px`,
 
     objectFit:
       "contain",

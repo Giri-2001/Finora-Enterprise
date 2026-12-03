@@ -53,7 +53,12 @@ export default function CustomerOfficeController({
   addCustomerTitle,onOpenCustomerWizard,
 
   onEditCustomer,
-}: CustomerOfficeControllerProps) {
+
+  financialDataAvailable = true,
+
+}: CustomerOfficeControllerProps & {
+  financialDataAvailable?: boolean;
+}) {
   /* =========================================================
      CUSTOMER OFFICE CONTROLLER
   ========================================================= */
@@ -65,6 +70,18 @@ export default function CustomerOfficeController({
 
   useEffect(() => {
     let cancelled = false;
+
+    if (!financialDataAvailable) {
+
+      // TASK H owns authoritative financial reads.
+      // No Loan repository access in identity-only mode.
+
+      setActiveCustomers(Number.NaN);
+
+      return () => {
+        cancelled = true;
+      };
+    }
 
     async function loadActiveCustomers() {
       const result =
@@ -121,7 +138,7 @@ export default function CustomerOfficeController({
     return () => {
       cancelled = true;
     };
-  }, [customers]);
+  }, [customers, financialDataAvailable]);
 
   /* =========================================================
      VIEW STATE
@@ -167,6 +184,11 @@ export default function CustomerOfficeController({
   ========================================================= */
 
   function handleOpenWorkspace() {
+
+    if (!financialDataAvailable) {
+      return;
+    }
+
     setView("workspace");
   }
 
@@ -202,6 +224,38 @@ export default function CustomerOfficeController({
   function handleReturnToWall() {
     setView("wall");
   }
+
+  useEffect(() => {
+
+    if (view !== "workspace") return;
+
+    const handleWorkspaceBack = () => {
+      handleReturnToWall();
+    };
+
+    window.addEventListener(
+      "PAISARULE_CUSTOMER_WORKDESK_BACK",
+      handleWorkspaceBack
+    );
+
+    window.dispatchEvent(
+      new CustomEvent("PAISARULE_CUSTOMER_WORKDESK_OPEN")
+    );
+
+    return () => {
+
+      window.removeEventListener(
+        "PAISARULE_CUSTOMER_WORKDESK_BACK",
+        handleWorkspaceBack
+      );
+
+      window.dispatchEvent(
+        new CustomEvent("PAISARULE_CUSTOMER_WORKDESK_CLOSE")
+      );
+
+    };
+
+  }, [view]);
 
   /* =========================================================
      RENDER
@@ -260,7 +314,7 @@ export default function CustomerOfficeController({
         controller.clearSelection();
       }}
     >
-      {view === "wall" ? (
+      {view === "wall" || !financialDataAvailable ? (
         /* ===================================================
              CUSTOMER RECEPTION WALL
           =================================================== */
@@ -345,6 +399,7 @@ export default function CustomerOfficeController({
             currentPage={controller.currentPage}
             totalCustomers={controller.filteredCustomers.length}
             activeCustomers={activeCustomers}
+            financialDataAvailable={financialDataAvailable}
             customersPerPage={controller.customersPerPage}
             onPrevious={controller.previousPage}
             onNext={controller.nextPage}

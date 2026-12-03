@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import PaisaruleOwnerEmailDetails from "./PaisaruleOwnerEmailDetails";
+import PaisaruleAdminOwnerContact from "./PaisaruleAdminOwnerContact";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { readCloudHistory } from "./paisaruleCloudRegistrationAdminClient";
 
 // PAISARULE_C5_T2_R13_I6
 // Registration Review History: READ ONLY.
@@ -11,6 +15,9 @@ type HistoryRecord = {
   registrationIntentId: string;
   businessName: string;
   branchName: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  ownerMobile?: string;
   approvalStatus: "PENDING" | "APPROVED" | "REJECTED";
   submittedAt: string;
   reviewDueAt: string;
@@ -103,7 +110,12 @@ function statusColor(status: HistoryRecord["approvalStatus"]) {
   return "#fbbf24";
 }
 
-export default function PaisaruleRegistrationHistory() {
+export default function PaisaruleRegistrationHistory({
+  cloudOnUnauthorized
+}: {
+  cloudOnUnauthorized?: () => void;
+} = {}) {
+  const cloudRequest = useRef<AbortController | null>(null);
   const [status, setStatus] =
     useState<HistoryStatus>("ALL");
 
@@ -118,20 +130,36 @@ export default function PaisaruleRegistrationHistory() {
     setLoading(true);
     setError("");
 
+    cloudRequest.current?.abort();
+    const controller = new AbortController();
+    cloudRequest.current = controller;
+
     try {
-      const bridge = window.finoraControlCenter;
+      const result = await (async () => {
+        if (cloudOnUnauthorized) {
+          return readCloudHistory(
+            status,
+            cloudOnUnauthorized,
+            controller.signal
+          );
+        }
 
-      if (
-        !bridge ||
-        typeof bridge.getRegistrationReviewHistory !== "function"
-      ) {
-        throw new Error("HISTORY_BRIDGE_MISSING");
-      }
+        const bridge = window.finoraControlCenter;
 
-      const result = await bridge.getRegistrationReviewHistory({
-        status,
-        limit: 100
-      });
+        if (
+          !bridge ||
+          typeof bridge.getRegistrationReviewHistory !== "function"
+        ) {
+          throw new Error("HISTORY_BRIDGE_MISSING");
+        }
+
+        return bridge.getRegistrationReviewHistory({
+          status,
+          limit: 100
+        });
+      })();
+
+      if (controller.signal.aborted) return;
 
       if (!result.success || !result.data) {
         const code =
@@ -163,6 +191,7 @@ export default function PaisaruleRegistrationHistory() {
         })
       );
     } catch (failure) {
+      if (controller.signal.aborted) return;
       setRecords([]);
 
       const code =
@@ -173,12 +202,13 @@ export default function PaisaruleRegistrationHistory() {
 
       setError(code);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [status]);
+  }, [status, cloudOnUnauthorized]);
 
   useEffect(() => {
     void refresh();
+    return () => cloudRequest.current?.abort();
   }, [refresh]);
 
   return (
@@ -226,7 +256,7 @@ export default function PaisaruleRegistrationHistory() {
               fontSize: 13
             }}
           >
-            Server-authoritative application history · Read only
+            Server-authoritative application history
           </p>
         </div>
 
@@ -234,11 +264,13 @@ export default function PaisaruleRegistrationHistory() {
           type="button"
           onClick={() => { void refresh(); }}
           disabled={loading}
+          className="pr-admin-action"
           style={{
             ...actionButton,
             opacity: loading ? 0.55 : 1
           }}
         >
+          <RefreshCw size={17} aria-hidden="true" />
           {loading ? "Loading..." : "Refresh History"}
         </button>
       </div>
@@ -400,12 +432,15 @@ export default function PaisaruleRegistrationHistory() {
           >
             Branch: {item.branchName}
           </p>
+          {cloudOnUnauthorized && (
+            <PaisaruleAdminOwnerContact owner={item} />
+          )}
 
           <div
             style={{
               display: "grid",
               gridTemplateColumns:
-                "repeat(auto-fit, minmax(185px, 1fr))",
+                "repeat(auto-fit, minmax(min(100%, 185px), 1fr))",
               gap: 13,
               marginTop: 17
             }}
@@ -481,6 +516,14 @@ export default function PaisaruleRegistrationHistory() {
                 </p>
               </div>
             )}
+          {cloudOnUnauthorized &&
+            item.approvalStatus !== "PENDING" && (
+              <PaisaruleOwnerEmailDetails
+                key={item.registrationIntentId}
+                registrationIntentId={item.registrationIntentId}
+                onUnauthorized={cloudOnUnauthorized}
+              />
+            )}
         </article>
       ))}
 
@@ -491,8 +534,7 @@ export default function PaisaruleRegistrationHistory() {
           marginTop: 15
         }}
       >
-        History records are read-only. Approval and rejection
-        database writes remain disabled.
+        Review records remain read-only. Email actions require separate server authorization.
       </p>
     </section>
   );

@@ -136,6 +136,9 @@ import {
 =========================================================== */
 
 export default function GlobalHeader({
+  cloudPreview = false,
+  cloudBusinessName,
+  cloudBusinessDate,
 
   department,
 
@@ -228,18 +231,19 @@ export default function GlobalHeader({
   }, []);
 
   const authenticatedSession =
-    getSession();
+    cloudPreview ? null : getSession();
 
   void businessDateRevision;
 
   const loginDateDisplay =
     formatBusinessDateForDisplay(
-      authenticatedSession
-        ?.businessDate,
+      cloudPreview
+        ? cloudBusinessDate
+        : authenticatedSession?.businessDate,
     ) || "--";
 
   const businessContext =
-    getBusinessContext();
+    cloudPreview ? null : getBusinessContext();
 
     // FINORA_R197_G_SERVER_HEADER_IDENTITY
   // Display-only identity. Never grants authentication.
@@ -317,7 +321,9 @@ export default function GlobalHeader({
     finoraHeaderBranchId,
   ]);
 
-  const businessName = finoraVerifiedHeaderName;
+  const businessName = cloudPreview
+    ? (cloudBusinessName ?? "")
+    : finoraVerifiedHeaderName;
   // =========================================================
   // LIVE FINORA WALLET BALANCE
   // =========================================================
@@ -541,7 +547,7 @@ export default function GlobalHeader({
     !isTablet &&
     !useTwoRowHeader &&
     typeof window !== "undefined" &&
-    typeof window.finora?.loginSession?.validate === "function" &&
+    (cloudPreview || typeof window.finora?.loginSession?.validate === "function") &&
     window.innerWidth >= 1024; // FINORA_R197_C_EXE_BRIDGE
   return (
 
@@ -1087,7 +1093,16 @@ export default function GlobalHeader({
         </button>
 
         {(
-          !isMobile && !window.matchMedia("(max-width: 900px)").matches && Capacitor.getPlatform() !== "android" && Boolean(window.finora?.windowControls?.toggleFullscreen)
+          !isMobile && !window.matchMedia("(max-width: 900px)").matches && Capacitor.getPlatform() !== "android" && (
+            Boolean(window.finora?.windowControls?.toggleFullscreen) ||
+            (
+              cloudPreview &&
+              Capacitor.getPlatform() === "web" &&
+              document.fullscreenEnabled &&
+              typeof document.documentElement.requestFullscreen === "function" &&
+              typeof document.exitFullscreen === "function"
+            )
+          )
         ) ? (
           <button
             type="button"
@@ -1109,6 +1124,28 @@ export default function GlobalHeader({
                 void window.finora
                   .windowControls
                   .toggleFullscreen();
+
+                return;
+              }
+
+              // Browser-only compatibility.
+              // Reuse the original fullscreen control.
+              if (
+                cloudPreview &&
+                Capacitor.getPlatform() === "web" &&
+                document.fullscreenEnabled
+              ) {
+                void (async () => {
+                  try {
+                    if (document.fullscreenElement) {
+                      await document.exitFullscreen();
+                    } else {
+                      await document.documentElement.requestFullscreen();
+                    }
+                  } catch {
+                    // Browser policy may deny fullscreen.
+                  }
+                })();
               }
             }}
             aria-label="Toggle Full Screen"

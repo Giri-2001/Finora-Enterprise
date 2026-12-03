@@ -102,6 +102,8 @@ export default function PaisaruleBusinessRegistration({
 
   const resetForNewRegistration = () => {
     if (operationLock.current) return;
+    if (finalSubmitAttempted.current && registrationStage !== "complete") return;
+    finalSubmitAttempted.current = false;
 
     invalidateRegistration();
     setForm({ ...INITIAL });
@@ -122,7 +124,14 @@ export default function PaisaruleBusinessRegistration({
 
     try {
       await navigator.clipboard.writeText(reference);
-      setMessage("Application reference copied.");
+      setMessage("");
+      void finoraSuccess(
+        "Your application reference has been copied successfully.",
+        {
+          heading: "Reference Copied Successfully",
+          confirmLabel: "OK"
+        }
+      );
     } catch {
       setMessage("Copy unavailable. Select and copy the reference.");
     }
@@ -136,11 +145,9 @@ export default function PaisaruleBusinessRegistration({
     const host = window.location.hostname.toLowerCase();
 
     if (
-      window.location.protocol === "https:" &&
-      (host === "paisarule.com" ||
-       host === "www.paisarule.com")
+      window.location.origin === "https://paisarule.com"
     ) {
-      return "https://api.paisarule.com";
+      return window.location.origin;
     }
 
     if (
@@ -163,6 +170,7 @@ export default function PaisaruleBusinessRegistration({
   const registrationFingerprint = useRef("");
   const registrationRevision = useRef(0);
   const operationLock = useRef(false);
+  const finalSubmitAttempted = useRef(false);
 
   const fingerprint = () =>
     JSON.stringify({
@@ -179,6 +187,7 @@ export default function PaisaruleBusinessRegistration({
   };
 
   const update = (key: keyof BusinessForm, value: string) => {
+    if (operationLock.current || finalSubmitAttempted.current) return;
     invalidateRegistration();
     setForm((previous) => ({ ...previous, [key]: value }));
     setMessage("");
@@ -283,6 +292,10 @@ export default function PaisaruleBusinessRegistration({
           throw new Error("REGISTRATION_SESSION_CHANGED");
         }
 
+        if (!automaticRegistrationUiEnabled) {
+          finalSubmitAttempted.current = true;
+        }
+
         const result = automaticRegistrationUiEnabled
           ? await submitAutomaticRegistration(
               apiBase.trim(),
@@ -327,7 +340,7 @@ export default function PaisaruleBusinessRegistration({
         const referenceFields = [
           result.applicationNumber,
           result.applicationId,
-          result.registrationApplicationId
+          (result.registrationApplicationId ?? result.registrationIntentId)
         ];
 
         const reference =
@@ -407,9 +420,11 @@ export default function PaisaruleBusinessRegistration({
       setMessage(reason);
 
       void finoraError(
-        "This registration step could not be completed. Please check your details and try again.",
+        registrationStage === "verified"
+          ? "Your registration may already have been saved. Retry using the same verified details. If your session has expired, contact support before starting a new application."
+          : "This verification step could not be completed. Please check your details and try again.",
         {
-          heading: "Registration Not Completed",
+          heading: registrationStage === "verified" ? "Registration Confirmation Unavailable" : "Verification Not Completed",
           confirmLabel: "OK"
         }
       );
@@ -495,7 +510,7 @@ export default function PaisaruleBusinessRegistration({
   return (
     <section className="pr-registration" aria-label="Business registration">
       <header className="pr-registration-header">
-        <button
+        <button disabled={registrationBusy || (finalSubmitAttempted.current && registrationStage !== "complete")}
           type="button"
           className="pr-registration-back"
           onClick={onBack}
@@ -551,7 +566,7 @@ export default function PaisaruleBusinessRegistration({
 <div className="pr-registration-grid pr-registration-grid--business">
           <label className="pr-registration-field">
             <span>Business Name *</span>
-            <input
+            <input disabled={registrationBusy || finalSubmitAttempted.current}
               value={form.businessName}
               onChange={(event) =>
                 update("businessName", event.target.value)
@@ -565,7 +580,7 @@ export default function PaisaruleBusinessRegistration({
 
           <label className="pr-registration-field">
             <span>Branch Name / Office Area *</span>
-            <input
+            <input disabled={registrationBusy || finalSubmitAttempted.current}
               value={form.branchArea}
               onChange={(event) =>
                 update("branchArea", event.target.value)
@@ -579,7 +594,7 @@ export default function PaisaruleBusinessRegistration({
         
 <label className="pr-registration-field">
             <span>Create Unique Username *</span>
-            <input
+            <input disabled={registrationBusy || finalSubmitAttempted.current}
               value={form.username}
               onChange={(event) =>
                 update("username", event.target.value.toLowerCase())
@@ -591,33 +606,52 @@ export default function PaisaruleBusinessRegistration({
               required
             />
             <small
-              style={{
-                color:
-                  usernameAvailability.username === form.username.trim().toLowerCase() &&
-                  usernameAvailability.status === "available"
-                    ? "#15803d"
-                    : usernameAvailability.username === form.username.trim().toLowerCase() &&
-                        usernameAvailability.status === "taken"
-                      ? "#dc2626"
-                      : undefined
-              }}
+              className="pr-username-status"
+              data-status={
+                !form.username.trim()
+                  ? "idle"
+                  : usernameAvailability.username !== form.username.trim().toLowerCase()
+                    ? "checking"
+                    : usernameAvailability.status
+              }
               aria-live="polite"
+              aria-atomic="true"
             >
-              {!form.username.trim()
-                ? "Enter 4-24 characters"
-                : usernameAvailability.username !== form.username.trim().toLowerCase()
-                  ? "Checking username..."
-                  : usernameAvailability.status === "available"
-                    ? "Username available"
-                    : usernameAvailability.status === "taken"
-                      ? "Username already registered"
-                      : usernameAvailability.status === "checking"
-                        ? "Checking username..."
+              {form.username.trim() &&
+                usernameAvailability.username === form.username.trim().toLowerCase() &&
+                (usernameAvailability.status === "available" ||
+                  usernameAvailability.status === "taken") && (
+                  <svg
+                    className="pr-username-status-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="9" />
+                    {usernameAvailability.status === "available"
+                      ? <path d="m8 12 3 3 5-6" />
+                      : <path d="m9 9 6 6m0-6-6 6" />}
+                  </svg>
+                )}
+              <span>
+                {!form.username.trim()
+                  ? "Enter 4-24 characters"
+                  : usernameAvailability.username !== form.username.trim().toLowerCase()
+                    ? "Checking availability..."
+                    : usernameAvailability.status === "available"
+                      ? "Username is available"
+                      : usernameAvailability.status === "taken"
+                        ? "Username is not available. Choose another."
                         : usernameAvailability.status === "invalid"
                           ? "Use 4-24 characters: a-z, 0-9, dot or underscore; start with a letter"
                           : usernameAvailability.status === "unavailable"
-                            ? "Unable to verify username - please try again"
-                            : "Checking username..."}
+                            ? "Unable to verify. Please try again."
+                            : "Checking availability..."}
+              </span>
             </small>
           </label>
 </div>
@@ -633,7 +667,7 @@ export default function PaisaruleBusinessRegistration({
         <div className="pr-registration-grid">
           <label className="pr-registration-field">
             <span>Owner Full Name *</span>
-            <input
+            <input disabled={registrationBusy || finalSubmitAttempted.current}
               value={form.ownerName}
               onChange={(event) =>
                 update("ownerName", event.target.value)
@@ -647,7 +681,7 @@ export default function PaisaruleBusinessRegistration({
 
           <label className="pr-registration-field">
             <span>Main Gmail Address *</span>
-            <input
+            <input disabled={registrationBusy || finalSubmitAttempted.current}
               type="email"
               value={form.gmail}
               onChange={(event) =>
@@ -664,7 +698,7 @@ export default function PaisaruleBusinessRegistration({
             <span>Main WhatsApp Number *</span>
             <div className="pr-registration-phone">
               <span>+91</span>
-              <input
+              <input disabled={registrationBusy || finalSubmitAttempted.current}
                 type="tel"
                 inputMode="numeric"
                 value={form.whatsapp}
@@ -728,7 +762,7 @@ export default function PaisaruleBusinessRegistration({
           <fieldset className="pr-registration-verify">
             <legend>Choose Mandatory OTP Verification *</legend>
             <label>
-              <input
+              <input disabled={registrationBusy || finalSubmitAttempted.current}
                 type="radio"
                 name="verification"
                 value="gmail"
@@ -757,7 +791,7 @@ export default function PaisaruleBusinessRegistration({
         </div>
 
         <label className="pr-registration-consent">
-          <input
+          <input disabled={registrationBusy || finalSubmitAttempted.current}
             type="checkbox"
             checked={accepted}
             onChange={(event) => setAccepted(event.target.checked)}

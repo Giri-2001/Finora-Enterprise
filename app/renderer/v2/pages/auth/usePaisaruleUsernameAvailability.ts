@@ -19,7 +19,7 @@ type Result = {
 const USERNAME_API_READY = true;
 
 const ENDPOINT =
-  "https://api.paisarule.com/registration/username-availability";
+  "https://paisarule.com/registration/username-availability";
 
 export function usePaisaruleUsernameAvailability(
   input: string
@@ -84,6 +84,44 @@ export function usePaisaruleUsernameAvailability(
 
           return;
         }
+
+        /* PAISARULE_R481_D7_RESERVED_USERNAME */
+        if (response.status === 400) {
+          let denied: unknown;
+
+          try {
+            denied = await response.json();
+          } catch {
+            denied = null;
+          }
+
+          if (
+            denied !== null &&
+            typeof denied === "object" &&
+            "success" in denied &&
+            denied.success === false &&
+            "error" in denied &&
+            denied.error === "RESERVED_USERNAME"
+          ) {
+            if (active) {
+              setResult({
+                status: "taken",
+                username
+              });
+            }
+            return;
+          }
+
+          if (active) {
+            setResult({
+              status: "unavailable",
+              username
+            });
+          }
+
+          return;
+        }
+        /* END PAISARULE_R481_D7_RESERVED_USERNAME */
 
         if (!response.ok) {
           throw new Error("USERNAME_API_UNAVAILABLE");

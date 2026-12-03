@@ -63,7 +63,7 @@ export function resolveAdminApiContext(
 
   const isCloud =
     url.protocol === "https:" &&
-    url.hostname === "durgiri.admin.paisarule.com" &&
+    url.hostname === "durgiri-admin.paisarule.com" &&
     !url.port;
 
   if (isCloud) {
@@ -90,7 +90,7 @@ export function requireCloudAdminReady(
     context.mode !== "CLOUD" ||
     context.cloudReady !== true ||
     context.origin !==
-      "https://durgiri.admin.paisarule.com" ||
+      "https://durgiri-admin.paisarule.com" ||
     context.apiPrefix !== "/admin/cloud/v1"
   ) {
     throw new Error("CLOUD_ADMIN_BACKEND_NOT_READY");

@@ -42,11 +42,7 @@ export default function useCustomerSearch(
         searchText,
       );
 
-    console.log(
-      "PAISARULE CUSTOMER SEARCH:",
-      searchText,
-      result.length,
-    );
+
 
     return result;
 

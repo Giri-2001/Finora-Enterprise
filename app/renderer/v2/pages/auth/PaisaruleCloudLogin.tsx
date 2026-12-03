@@ -1,5 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  loginCloudOwner,
+  type OwnerCloudSession,
+} from "./paisaruleOwnerAuthClient.D521";
 import PaisaruleBusinessRegistration from "./PaisaruleBusinessRegistration";
+import PaisaruleCloudPasswordRecovery from "./PaisaruleCloudPasswordRecovery.D521";
 import type { CSSProperties, FormEvent } from "react";
 import "./PaisaruleCloudLogin.css";
 import { useTheme } from "../../themes/hooks/useTheme";
@@ -25,7 +30,20 @@ const THEMES: {
   { id: "obsidian", label: "Obsidian", color: "#626876" },
 ];
 
-export default function PaisaruleCloudLogin() {
+type CloudLoginProps = {
+  enabled?: boolean;
+  onAuthenticated?: (
+    session: OwnerCloudSession
+  ) => void;
+};
+
+export default function PaisaruleCloudLogin({
+  enabled = false,
+  onAuthenticated,
+}: CloudLoginProps = {}) {
+
+  const loginInFlight = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
   const { setTheme: setGlobalTheme } = useTheme();
   const [theme, setTheme] = useState<CloudTheme>("imperial-gold");
   const [identity, setIdentity] = useState("");
@@ -33,7 +51,34 @@ export default function PaisaruleCloudLogin() {
   const [visible, setVisible] = useState(false);
   const [remember, setRemember] = useState(false);
   const [message, setMessage] = useState("");
-  const [registrationOpen, setRegistrationOpen] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [registrationOpen, setRegistrationOpen] = useState(
+    () => /^\/business-registration\/?$/.test(window.location.pathname)
+  );
+
+  const openBusinessRegistration = () => {
+    window.history.pushState(null, "", "/business-registration/");
+    setRegistrationOpen(true);
+  };
+
+  const closeBusinessRegistration = () => {
+    window.history.pushState(null, "", "/");
+    setRegistrationOpen(false);
+  };
+
+  useEffect(() => {
+    const syncRegistrationRoute = () => {
+      setRegistrationOpen(
+        /^\/business-registration\/?$/.test(window.location.pathname)
+      );
+    };
+
+    window.addEventListener("popstate", syncRegistrationRoute);
+
+    return () => {
+      window.removeEventListener("popstate", syncRegistrationRoute);
+    };
+  }, []);
   const [connectionStatus, setConnectionStatus] = useState<
     "CHECKING" | "LIVE" | "OFFLINE"
   >("CHECKING");
@@ -160,11 +205,147 @@ export default function PaisaruleCloudLogin() {
     "--cloud-swatch": active.color,
   } as CSSProperties;
 
-  function previewAction(event: FormEvent<HTMLFormElement>) {
+  async function previewAction(
+    event: FormEvent<HTMLFormElement>
+  ) {
+
     event.preventDefault();
-    setMessage(
-      "Cloud sign-in preview only. Server authentication is not connected."
-    );
+
+    if (
+      loginInFlight.current ||
+      submitting
+    ) return;
+
+    if (
+      enabled !== true ||
+      typeof onAuthenticated !== "function"
+    ) {
+
+      setMessage(
+        "Secure owner sign-in is not available yet."
+      );
+
+      return;
+    }
+
+    loginInFlight.current = true;
+    setSubmitting(true);
+    setMessage("");
+
+    try {
+
+      const result = await loginCloudOwner(
+        identity,
+        password
+      );
+
+      if (result.success === true) {
+
+        // PAISARULE D521-B81
+        // Native browser password manager.
+        // Never persist credentials inside PAISARULE.
+
+        if (remember && window.isSecureContext) {
+
+          try {
+
+            const PasswordCredentialClass = (
+              window as unknown as {
+                PasswordCredential?: new (
+                  data: {
+                    id: string;
+                    password: string;
+                  }
+                ) => Credential;
+              }
+            ).PasswordCredential;
+
+            if (
+              typeof PasswordCredentialClass === "function" &&
+              navigator.credentials &&
+              typeof navigator.credentials.store === "function"
+            ) {
+
+              const credential =
+                new PasswordCredentialClass({
+                  id: identity.trim().toLowerCase(),
+                  password
+                });
+
+              // Browser-controlled save or update offer.
+              // Do not block successful authentication.
+
+              void navigator.credentials
+                .store(credential)
+                .catch(() => undefined);
+
+            }
+
+          } catch {
+
+            // Unsupported or declined browser storage
+            // must never interrupt successful login.
+
+          }
+
+        }
+
+
+        setPassword("");
+
+        setMessage(
+          "Owner login successful."
+        );
+
+        onAuthenticated(result);
+
+        return;
+      }
+
+      switch (result.status) {
+
+        case "ALREADY_LOGGED_IN":
+
+          setMessage(
+            "Already logged in on another device. Please log out there before signing in."
+          );
+
+          break;
+
+        case "INVALID_CREDENTIALS":
+
+          setMessage(
+            "Invalid username or password."
+          );
+
+          break;
+
+        case "RATE_LIMITED":
+
+          setMessage(
+            "Too many attempts. Please try again later."
+          );
+
+          break;
+
+        default:
+
+          setMessage(
+            "Secure sign-in is temporarily unavailable."
+          );
+      }
+
+    } catch {
+
+      setMessage(
+        "Secure sign-in could not be completed."
+      );
+
+    } finally {
+
+      loginInFlight.current = false;
+      setSubmitting(false);
+    }
   }
 
   if (registrationOpen) {
@@ -179,7 +360,7 @@ export default function PaisaruleCloudLogin() {
             setTheme(nextTheme);
             setGlobalTheme(nextTheme);
           }}
-          onBack={() => setRegistrationOpen(false)}
+          onBack={closeBusinessRegistration}
         />
       </main>
     );
@@ -189,6 +370,20 @@ export default function PaisaruleCloudLogin() {
       className={`pr-cloud pr-cloud--${theme}`}
       style={themeStyle}
     >
+      {recoveryOpen && (
+        <PaisaruleCloudPasswordRecovery
+          username={identity}
+          enabled={enabled}
+          onClose={() => setRecoveryOpen(false)}
+          onComplete={() => {
+            setRecoveryOpen(false);
+            setPassword("");
+            setVisible(false);
+            setMessage("Password changed. Sign in with your new password.");
+          }}
+        />
+      )}
+
       <div className="pr-cloud-container">
         <section className="pr-cloud-brand">
           <div className="pr-cloud-brand-top">
@@ -260,16 +455,16 @@ export default function PaisaruleCloudLogin() {
                 <p>Sign in to your business workspace</p>
               </div>
 
-              <form onSubmit={previewAction}>
+              <form id="paisarule-owner-login" method="post" autoComplete="off" onSubmit={previewAction}>
                 <div className="pr-cloud-field">
                   <label htmlFor="pr-cloud-identity">
-                    Mobile / Username / Email
+                    Username
                   </label>
                   <input
-                    id="pr-cloud-identity"
+                    id="pr-cloud-identity" name="paisarule-owner-username"
                     type="text"
-                    autoComplete="username"
-                    placeholder="Enter your account ID"
+                    autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                    placeholder="Enter your username"
                     value={identity}
                     onChange={(event) => setIdentity(event.target.value)}
                     required
@@ -283,7 +478,7 @@ export default function PaisaruleCloudLogin() {
 
                   <div className="pr-cloud-password-wrap">
                     <input
-                      id="pr-cloud-password"
+                      id="pr-cloud-password" name="password"
                       type={visible ? "text" : "password"}
                       autoComplete="current-password"
                       placeholder="Enter your password"
@@ -298,24 +493,8 @@ export default function PaisaruleCloudLogin() {
                       onClick={() => setVisible(!visible)}
                       aria-label={visible ? "Hide password" : "Show password"}
                     >
-                      {visible ? (
-  <svg viewBox="0 0 24 24" width="20" height="20"
-       fill="none" stroke="currentColor" strokeWidth="1.8"
-       strokeLinecap="round" strokeLinejoin="round"
-       aria-hidden="true">
-    <path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8" />
-    <path d="M9.9 5.1A11 11 0 0112 4c5 0 9 3 11 8a13 13 0 01-3 4.4M6.1 6.1A13 13 0 001 12c2 5 6 8 11 8 1.8 0 3.5-.4 5-1.2" />
-  </svg>
-) : (
-  <svg viewBox="0 0 24 24" width="20" height="20"
-       fill="none" stroke="currentColor" strokeWidth="1.8"
-       strokeLinecap="round" strokeLinejoin="round"
-       aria-hidden="true">
-    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-)}
-                    </button>
+<span aria-hidden="true" style={{fontFamily:"Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif",fontSize:"22px",lineHeight:1,display:"inline-flex",alignItems:"center",justifyContent:"center",width:"26px",height:"26px"}}>{visible ? "\u{1F648}" : "\u{1F441}\uFE0F"}</span>
+</button>
                   </div>
                 </div>
 
@@ -335,16 +514,61 @@ export default function PaisaruleCloudLogin() {
                     type="button"
                     className="pr-cloud-text-button"
                     onClick={() =>
-                      setMessage("Password recovery UI is coming next.")
+                      setRecoveryOpen(true)
                     }
                   >
                     Forgot Password?
                   </button>
                 </div>
 
-                <button className="pr-cloud-primary" type="submit">
-                  Sign In
-                  <span aria-hidden="true">→</span>
+                <button
+                  className="pr-cloud-primary"
+                  type="submit"
+                  disabled={submitting}
+                  aria-busy={submitting}
+                  style={{
+                    cursor: submitting ? "wait" : undefined
+                  }}
+                >
+                  {submitting ? "Signing In..." : "Sign In"}
+
+                  {submitting ? (
+                    <span
+                      aria-hidden="true"
+                      className="pr-cloud-login-spinner"
+                      style={{
+                        display: "inline-block",
+                        width: "19px",
+                        height: "19px",
+                        minWidth: "19px",
+                        flexShrink: 0,
+                        boxSizing: "border-box",
+                        border: "2.5px solid rgba(255,255,255,0.30)",
+                        borderTopColor: "#ffffff",
+                        borderRightColor: "#ffffff",
+                        borderRadius: "50%",
+                        verticalAlign: "middle",
+                        animation: "paisaruleLoginCircleSpin 0.8s linear infinite"
+                      }}
+                    />
+                  ) : (
+                    <span aria-hidden="true">
+                      &#8594;
+                    </span>
+                  )}
+
+                  <style>{`
+                    @keyframes paisaruleLoginCircleSpin {
+                      from { transform: rotate(0deg); }
+                      to { transform: rotate(360deg); }
+                    }
+
+                    @media (prefers-reduced-motion: reduce) {
+                      .pr-cloud-login-spinner {
+                        animation: none !important;
+                      }
+                    }
+                  `}</style>
                 </button>
               </form>
 
@@ -366,7 +590,7 @@ export default function PaisaruleCloudLogin() {
               <button
                 className="pr-cloud-register"
                 type="button"
-                onClick={() => { setMessage(""); setRegistrationOpen(true); }}
+                onClick={openBusinessRegistration}
               >
                 Create Business Account
               </button>

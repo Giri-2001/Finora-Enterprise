@@ -38,6 +38,7 @@ export default function PaisaruleOwnerPasswordSetup({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [visible, setVisible] = useState(false);
+  const [confirmVisible, setConfirmVisible] = useState(false);
   const [saving, setSaving] = useState(false);
   const [complete, setComplete] = useState(false);
   const [message, setMessage] = useState("");
@@ -156,12 +157,13 @@ export default function PaisaruleOwnerPasswordSetup({
         </div>
 
         {!complete && (
-          <form onSubmit={handleSubmit}>
+          <form id="paisarule-owner-password-setup" method="post" autoComplete="off" onSubmit={handleSubmit}>
             <label htmlFor="pr-owner-new-password">
               New Password
             </label>
-            <input
-              id="pr-owner-new-password"
+            <div style={{position:"relative",width:"100%",minWidth:0}}>
+<input
+              id="pr-owner-new-password" name="new-password"
               type={visible ? "text" : "password"}
               autoComplete="new-password"
               value={password}
@@ -170,14 +172,17 @@ export default function PaisaruleOwnerPasswordSetup({
               maxLength={128}
               disabled={saving || !enabled || !tokenValid}
               required
-            />
+            style={{width:"100%",boxSizing:"border-box",paddingRight:52}} />
+<button type="button" aria-label={visible ? "Hide password" : "Show password"} disabled={saving || !enabled || !tokenValid} onClick={() => setVisible(v => !v)} style={{position:"absolute",right:8,top:"50%",transform:"translateY(-50%)",padding:4,width:36,height:36,border:0,background:"transparent",display:"grid",placeItems:"center",cursor:"pointer"}}><span aria-hidden="true" style={{fontFamily:"Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif",fontSize:"22px",lineHeight:1,display:"inline-flex",alignItems:"center",justifyContent:"center",width:"26px",height:"26px"}}>{visible ? "\u{1F648}" : "\u{1F441}\uFE0F"}</span></button>
+</div>
 
             <label htmlFor="pr-owner-confirm-password">
               Confirm Password
             </label>
-            <input
-              id="pr-owner-confirm-password"
-              type={visible ? "text" : "password"}
+            <div style={{position:"relative",width:"100%",minWidth:0}}>
+<input
+              id="pr-owner-confirm-password" name="confirm-password"
+              type={confirmVisible ? "text" : "password"}
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(event) =>
@@ -187,18 +192,11 @@ export default function PaisaruleOwnerPasswordSetup({
               maxLength={128}
               disabled={saving || !enabled || !tokenValid}
               required
-            />
+            style={{width:"100%",boxSizing:"border-box",paddingRight:52}} />
+<button type="button" aria-label={confirmVisible ? "Hide password" : "Show password"} disabled={saving || !enabled || !tokenValid} onClick={() => setConfirmVisible(v => !v)} style={{position:"absolute",right:8,top:"50%",transform:"translateY(-50%)",padding:4,width:36,height:36,border:0,background:"transparent",display:"grid",placeItems:"center",cursor:"pointer"}}><span aria-hidden="true" style={{fontFamily:"Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif",fontSize:"22px",lineHeight:1,display:"inline-flex",alignItems:"center",justifyContent:"center",width:"26px",height:"26px"}}>{confirmVisible ? "\u{1F648}" : "\u{1F441}\uFE0F"}</span></button>
+</div>
 
-            <label className="pr-owner-setup-toggle">
-              <input
-                type="checkbox"
-                checked={visible}
-                onChange={(event) =>
-                  setVisible(event.target.checked)
-                }
-              />
-              Show Password
-            </label>
+            
 
             <p className="pr-owner-setup-hint">
               Minimum 12 characters. Never share your password

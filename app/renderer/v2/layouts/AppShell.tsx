@@ -60,6 +60,9 @@ export type AppPage =
 // ============================================================
 
 interface AppShellProps {
+  cloudPreview?: boolean;
+  cloudBusinessName?: string;
+  cloudBusinessDate?: string;
   children: ReactNode;
 
   page: AppPage;
@@ -90,6 +93,9 @@ interface AppShellProps {
 // ============================================================
 
 export default function AppShell({
+  cloudPreview = false,
+  cloudBusinessName,
+  cloudBusinessDate,
   children,
 
   page,
@@ -204,6 +210,9 @@ export default function AppShell({
       ===================================================== */}
 
       <GlobalHeader
+        cloudPreview={cloudPreview}
+        cloudBusinessName={cloudBusinessName}
+        cloudBusinessDate={cloudBusinessDate}
         department={department}
         onBack={onBack}
         canGoBack={canGoBack}

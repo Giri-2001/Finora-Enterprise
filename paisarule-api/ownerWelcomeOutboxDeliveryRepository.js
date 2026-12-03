@@ -1,5 +1,11 @@
 "use strict";
 
+const {
+  createAutomaticHistoryBridge
+}=require("./ownerAutomaticEmailHistoryBridge.D521");
+
+const automaticHistory=createAutomaticHistoryBridge();
+
 const { randomUUID } = require("node:crypto");
 
 /*
@@ -58,12 +64,16 @@ async function inIsolatedTransaction(
 ) {
   const client = await pool.connect();
   let transactionStarted = false;
+  let discard = false;
 
   try {
     await client.query("BEGIN");
     transactionStarted = true;
 
     await isolationGuard(client);
+    await client.query("SET LOCAL lock_timeout = '5s'");
+    await client.query("SET LOCAL statement_timeout = '10s'");
+    await client.query("SET LOCAL search_path = pg_catalog, public");
 
     const result = await operation(client);
 
@@ -72,6 +82,7 @@ async function inIsolatedTransaction(
 
     return result;
   } catch {
+    discard = true;
     if (transactionStarted) {
       try {
         await client.query("ROLLBACK");
@@ -84,7 +95,7 @@ async function inIsolatedTransaction(
       "OUTBOX_TRANSACTION_FAILED_OR_UNCONFIRMED"
     );
   } finally {
-    client.release();
+    client.release(discard ? true : undefined);
   }
 }
 
@@ -123,6 +134,22 @@ async function claimOwnerWelcomeOutbox({
     pool,
     isolationGuard,
     async client => {
+      const historyApplicationLock = await client.query(
+        `SELECT registration_intent_id
+         FROM public.paisarule_registration_applications
+         WHERE registration_intent_id=$1::uuid
+           AND approval_status=$2
+         FOR UPDATE`,
+        [registrationIntentId, "APPROVED"]
+      );
+
+      if (historyApplicationLock.rowCount !== 1) {
+        return {
+          success:false,
+          status:"OUTBOX_NOT_CLAIMABLE"
+        };
+      }
+
       const claimed = await client.query(
         `UPDATE public.paisarule_owner_welcome_outbox o
          SET delivery_status = 'SENDING',
@@ -176,6 +203,13 @@ async function claimOwnerWelcomeOutbox({
         // Throw so the UPDATE also rolls back.
         throw new Error("ENVELOPE_INVALID");
       }
+
+      await automaticHistory.recordClaim(client,{
+        registrationIntentId:registrationIntentId,
+        decision:"APPROVED",
+        actorId:"system:email-worker",
+        claimId
+      });
 
       return Object.freeze({
         success: true,
@@ -243,6 +277,22 @@ async function finalizeOwnerWelcomeOutbox({
        * Update both states in a single transaction.
        * The first update is the compare-and-swap guard.
        */
+      const historyApplicationLock = await client.query(
+        `SELECT registration_intent_id
+         FROM public.paisarule_registration_applications
+         WHERE registration_intent_id=$1::uuid
+           AND approval_status=$2
+         FOR UPDATE`,
+        [registrationIntentId, "APPROVED"]
+      );
+
+      if (historyApplicationLock.rowCount !== 1) {
+        return {
+          success:false,
+          status:"OUTBOX_NOT_FINALIZABLE"
+        };
+      }
+
       const outbox = await client.query(
         `UPDATE public.paisarule_owner_welcome_outbox
          SET delivery_status = $2,
@@ -291,6 +341,21 @@ async function finalizeOwnerWelcomeOutbox({
         // Roll back BOTH updates.
         throw new Error("INVITATION_STATE_CONFLICT");
       }
+
+      await automaticHistory.recordFinal(client,{
+        registrationIntentId:registrationIntentId,
+        decision:"APPROVED",
+        actorId:"system:email-worker",
+        claimId,
+        nextStatus,
+        providerMessageId,
+        failureCode:
+          nextStatus==="PROVIDER_ACCEPTED"
+            ?null
+            :nextStatus==="DELIVERY_FAILED"
+              ?"LEGACY_DELIVERY_FAILED"
+              :"LEGACY_OUTCOME_UNCONFIRMED"
+      });
 
       return Object.freeze({
         success: true,

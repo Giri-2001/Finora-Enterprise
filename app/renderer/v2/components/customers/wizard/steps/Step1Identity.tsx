@@ -111,6 +111,14 @@ interface IdentityState
 
 interface Step1IdentityProps {
 
+  onOriginalFileChange?: (
+    file: File | null
+  ) => void;
+
+  originalFileRequired?: boolean;
+
+  photoBusy?: boolean;
+
   initialData?: {
 
     customerId?: string;
@@ -184,7 +192,7 @@ const DEFAULT_STATE:
     "",
 
   preferredLanguage:
-    "English",
+    "Telugu",
 
   businessName:
     "",
@@ -211,6 +219,9 @@ export default function Step1Identity({
 
   updateWizardData,
 
+  onOriginalFileChange,
+  originalFileRequired,
+  photoBusy,
 }: Step1IdentityProps) {
 
 
@@ -751,7 +762,7 @@ export default function Step1Identity({
 
 
       <p style={{
-          ...formSubtitleStyle, fontSize: isMobile ? "13px" : "14px", fontWeight: isMobile ? 500 : 550, fontFamily: "var(--finora-theme-font-family, Inter, sans-serif)", margin: "3px 0 0", maxWidth: "100%", whiteSpace: "normal", overflowWrap: "break-word", wordBreak: "break-word",
+          ...formSubtitleStyle, fontSize: isMobile ? "13px" : "14px", fontWeight: 500, fontFamily: "var(--finora-theme-font-family, Inter, sans-serif)", margin: "3px 0 0", maxWidth: "100%", whiteSpace: "normal", overflowWrap: "break-word", wordBreak: "break-word",
         }}
       >
         Create the customer's permanent
@@ -778,6 +789,12 @@ export default function Step1Identity({
 >
 
           <CustomerPhotoUploader
+
+            onOriginalFileChange={onOriginalFileChange}
+
+            originalFileRequired={originalFileRequired}
+
+            photoBusy={photoBusy}
 
             imageUrl={
               state.photoUrl

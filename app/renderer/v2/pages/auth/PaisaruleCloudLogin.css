@@ -934,3 +934,115 @@
 .pr-cloud--obsidian .pr-cloud-live[data-status="OFFLINE"] {
   color: #ff7885 !important;
 }
+
+
+/* PAISARULE_D521_LOGIN_OUTER_ALIGNMENT */
+
+@media (min-width: 1001px) {
+
+  .pr-cloud .pr-cloud-login-section {
+
+    padding-top: 8px;
+
+    justify-content: flex-start;
+
+    min-height: 0;
+
+  }
+
+  .pr-cloud .pr-cloud-login-section > .pr-cloud-auth-wrap {
+
+    margin-top: 0;
+
+    margin-bottom: 12px;
+
+    flex-shrink: 0;
+
+  }
+
+}
+
+/* Short desktop viewports:
+   preserve full card size and allow vertical scrolling. */
+
+@media (min-width: 1001px) and (max-height: 900px) {
+
+  .pr-cloud .pr-cloud-container {
+
+    height: 100dvh;
+
+    overflow: hidden;
+
+  }
+
+  .pr-cloud .pr-cloud-login-section {
+
+    box-sizing: border-box;
+
+    min-height: 0;
+
+    overflow-y: auto;
+
+    overscroll-behavior-y: contain;
+
+  }
+
+}
+
+
+/* PAISARULE_D521_TABLET_LOGIN_SCROLL */
+
+@media (min-width: 641px)
+  and (max-width: 1366px)
+  and (hover: none)
+  and (pointer: coarse) {
+
+  .pr-cloud:has(> .pr-cloud-container) {
+
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    box-sizing: border-box;
+
+  }
+
+  .pr-cloud > .pr-cloud-container {
+
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+
+  }
+
+  .pr-cloud .pr-cloud-login-section {
+
+    height: 100%;
+    min-height: 0;
+    max-height: 100%;
+    box-sizing: border-box;
+    justify-content: flex-start;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y pinch-zoom;
+
+  }
+
+  .pr-cloud .pr-cloud-login-section
+    > .pr-cloud-auth-wrap {
+
+    flex-shrink: 0;
+    margin-top: 0;
+
+  }
+
+  .pr-cloud .pr-cloud-login-section
+    > .pr-cloud-footer {
+
+    flex-shrink: 0;
+
+  }
+
+}

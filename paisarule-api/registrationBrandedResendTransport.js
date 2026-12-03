@@ -168,6 +168,20 @@ function createBrandedResendTransport({
         signal: controller.signal
       });
 
+      // A timeout or conflict is not proof that
+      // the provider did not accept the message.
+
+      if (
+        response &&
+        [408,409].includes(response.status)
+      ) {
+        return Object.freeze({
+          accepted: false,
+          uncertain: true,
+          status: "DELIVERY_UNCERTAIN"
+        });
+      }
+
       if (
         response &&
         response.status >= 400 &&

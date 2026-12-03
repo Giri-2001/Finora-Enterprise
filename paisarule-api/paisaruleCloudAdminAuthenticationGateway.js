@@ -44,7 +44,7 @@ const {
 } = require("./paisaruleCloudAdminCsrfHttp");
 
 const OTP_SEND = "/admin/cloud/v1/login/otp/send";
-const ADMIN_HOST = "durgiri.admin.paisarule.com";
+const ADMIN_HOST = "durgiri-admin.paisarule.com";
 const ADMIN_ORIGIN = "https://" + ADMIN_HOST;
 
 const ROUTES = Object.freeze([

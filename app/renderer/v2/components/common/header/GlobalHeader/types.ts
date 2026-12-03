@@ -7,6 +7,9 @@
 =========================================================== */
 
 export interface GlobalHeaderProps {
+  cloudPreview?: boolean;
+  cloudBusinessName?: string;
+  cloudBusinessDate?: string;
 
   department: string;
 

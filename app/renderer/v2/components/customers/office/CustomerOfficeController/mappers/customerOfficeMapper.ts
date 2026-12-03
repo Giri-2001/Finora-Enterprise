@@ -493,3 +493,96 @@ export default async function customerOfficeMapper(
 // ============================================================
 // END
 // ============================================================
+
+
+// PAISARULE R98-R15-P
+// Authenticated Cloud Customer identity presentation.
+// Financial information is intentionally unavailable
+// until TASK H connects authoritative financial reads.
+
+export function mapCloudCustomerIdentity(
+  customers: CustomerProfile[],
+): Array<OfficeCustomer & {
+  financialDataAvailable: false;
+}> {
+
+  return customers
+    .filter(
+      customer =>
+        !customer.identity.isDeleted &&
+        !customer.internal.isDeleted &&
+        !customer.internal.isArchived
+    )
+    .map(customer => {
+
+      const aadhaar =
+        customer.kyc?.aadhaar?.documentNumber;
+
+      const idCardDocument = (
+        customer.kyc as
+          | {
+              idCard?: {
+                documentNumber?: string;
+              };
+            }
+          | undefined
+      )?.idCard?.documentNumber;
+
+      return {
+
+        id: customer.identity.customerId,
+
+        name:
+          customer.basic.displayName ||
+          customer.basic.fullName ||
+          "Unknown",
+
+        phone: customer.basic.mobileNumber,
+
+        aadhaarFirst6: getFirst6Digits(aadhaar),
+
+        aadhaarLast6: getLast6Digits(aadhaar),
+
+        idCardLast6: getLast6Digits(idCardDocument),
+
+        photo: customer.photo,
+
+        fatherName:
+          customer.basic.fatherName ?? "",
+
+        village:
+          customer.address.currentAddress.village ?? "",
+
+        pinCode:
+          customer.address.currentAddress.pinCode ?? "",
+
+        district:
+          customer.address.currentAddress.district ?? "",
+
+        customerSince:
+          customer.timeline?.events?.find(
+            event => event.type === "CUSTOMER_CREATED"
+          )?.occurredAt ?? "",
+
+        kycVerified: Boolean(
+          customer.kyc?.aadhaar?.documentNumber &&
+          customer.nominee?.nominees?.length
+        ),
+
+        active: customer.identity.isActive,
+
+        financialDataAvailable: false as const,
+
+        // Required numeric compatibility field.
+        // NaN is an unavailable sentinel, not a balance.
+        // All consumers must check financialDataAvailable
+        // before rendering or calculating financial values.
+
+        outstandingAmount: Number.NaN,
+
+        nextCollectionDate: "",
+
+      };
+    });
+}
+

@@ -67,6 +67,14 @@ import type {
 
 interface Step1IdentityAndBasicProps {
 
+  onOriginalFileChange?: (
+    file: File | null
+  ) => void;
+
+  originalFileRequired?: boolean;
+
+  photoBusy?: boolean;
+
   wizardData:
     CustomerWizardData;
 
@@ -111,6 +119,9 @@ export default function Step1IdentityAndBasic({
 
   updateWizardData,
 
+  onOriginalFileChange,
+  originalFileRequired,
+  photoBusy,
 }: Step1IdentityAndBasicProps) {
 
 
@@ -260,6 +271,12 @@ const combinedPageStyle:
         >
 
           <Step1Identity
+
+            onOriginalFileChange={onOriginalFileChange}
+
+            originalFileRequired={originalFileRequired}
+
+            photoBusy={photoBusy}
 
             initialData={
               wizardData

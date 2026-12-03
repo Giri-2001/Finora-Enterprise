@@ -109,6 +109,8 @@ export default function SmartWallPanel({
 
   activeCustomers,
 
+  financialDataAvailable = true,
+
   customersPerPage,
 
   onPrevious,
@@ -120,7 +122,9 @@ export default function SmartWallPanel({
   searchText,
 
   onSearchChange,
-}: SmartWallPanelProps) {
+}: SmartWallPanelProps & {
+  financialDataAvailable?: boolean;
+}) {
   /* =========================================================
      FINORA THEME ENGINE
   ========================================================= */
@@ -588,6 +592,7 @@ export default function SmartWallPanel({
       >
         <CustomerHangerRail
           customers={railCustomers}
+          financialDataAvailable={financialDataAvailable}
           companyName={companyName}
           branchName={branchName}
           selectedCustomerId={selectedCustomerId}
@@ -611,6 +616,7 @@ export default function SmartWallPanel({
         <CustomerHubSummaryCards
           totalCustomers={totalCustomers}
           activeCustomers={activeCustomers}
+          financialDataAvailable={financialDataAvailable}
           currentPage={currentPage}
           totalPages={Math.max(1, Math.ceil(totalCustomers / customersPerPage))}
           onPrevious={onPrevious}
@@ -620,7 +626,7 @@ export default function SmartWallPanel({
              EXISTING WORK DESK DESTINATION
           =============================================== */
 
-          onOpenWorkspace={onOpenWorkspace}
+          onOpenWorkspace={financialDataAvailable ? onOpenWorkspace : undefined}
           /* ===============================================
              EXISTING CUSTOMER DATA DESTINATION
           =============================================== */

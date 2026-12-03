@@ -551,6 +551,43 @@ const [
   const forgotPasswordRecoveryRequestIdRef =
     useRef<string | null>(null);
 
+  // PAISARULE_D521_R17_CLOUD_RECOVERY_UI
+  const [forgotGmail, setForgotGmail] = useState("");
+  const [forgotStage, setForgotStage] =
+    useState<"REQUEST" | "VERIFY" | "RESET" | "DONE">("REQUEST");
+
+  const forgotCloudBusyRef = useRef(false);
+  const forgotCloudGenerationRef = useRef(0);
+  const forgotResendAfterRef = useRef(0);
+
+  const forgotCloudIdentityRef = useRef<{
+    username: string;
+    email: string;
+  } | null>(null);
+
+  const forgotChallengeRef = useRef<string | null>(null);
+
+  const forgotGrantRef = useRef<{
+    authorizationId: string;
+    authorizationToken: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!forgotPasswordMode) {
+      forgotCloudGenerationRef.current += 1;
+      forgotCloudIdentityRef.current = null;
+      forgotChallengeRef.current = null;
+      forgotGrantRef.current = null;
+      forgotResendAfterRef.current = 0;
+      setForgotGmail("");
+      setForgotStage("REQUEST");
+      setForgotSecurityCode("");
+      setForgotNewPassword("");
+      setForgotConfirmNewPassword("");
+    }
+  }, [forgotPasswordMode]);
+
+
   // FINORA_P1_578MA_SECURITY_CODE_RECOVERY_UI
   const [securityCodeRecoveryMode, setSecurityCodeRecoveryMode] = useState(false);
   const [securityCodeRecoveryPassword, setSecurityCodeRecoveryPassword] = useState("");
@@ -3956,151 +3993,343 @@ if (
   // ==========================================================
 
 
-  function handleForgotPassword(): void {
-    setForgotPasswordMode(true);
+  function clearCloudRecovery(): void {
+    forgotCloudGenerationRef.current += 1;
+    forgotCloudIdentityRef.current = null;
+    forgotChallengeRef.current = null;
+    forgotGrantRef.current = null;
+    forgotResendAfterRef.current = 0;
+    forgotPasswordRecoveryRequestIdRef.current = null;
+
+    setForgotGmail("");
+    setForgotStage("REQUEST");
+    setForgotSecurityCode("");
+    setForgotNewPassword("");
+    setForgotConfirmNewPassword("");
+
+    setShowForgotSecurityCode(false);
+    setShowForgotNewPassword(false);
+    setShowForgotConfirmNewPassword(false);
+
     setForgotPasswordError(undefined);
     setForgotPasswordSuccess(undefined);
-    setForgotConfirmNewPassword("");
-    setForgotNewPassword("");
-    setForgotSecurityCode("");
-    forgotPasswordRecoveryRequestIdRef.current =
-      null;
   }
 
-  async function submitForgotPasswordRecovery(): Promise<void> {
-    if (forgotPasswordBusy) {
+  function handleForgotPassword(): void {
+    if (forgotCloudBusyRef.current) return;
+    clearCloudRecovery();
+    setForgotPasswordMode(true);
+  }
+
+  async function cloudRecoveryPost(
+    operation: "request" | "verify" | "reset",
+    body: Record<string, string>,
+  ): Promise<Record<string, unknown>> {
+
+    const payload = JSON.stringify(body);
+
+    if (new TextEncoder().encode(payload).length > 1024) {
+      throw new Error("Recovery request is too large.");
+    }
+
+    const controller = new AbortController();
+
+    const timeout = setTimeout(
+      () => controller.abort(),
+      25000,
+    );
+
+    try {
+
+      const response = await fetch(
+        "https://api.paisarule.com/owner/auth/recovery/" + operation,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: payload,
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          signal: controller.signal,
+        },
+      );
+
+      if (!response.ok) {
+        throw new Error("RECOVERY_UNAVAILABLE");
+      }
+
+      const result: unknown = await response.json();
+
+      if (
+        !result ||
+        typeof result !== "object" ||
+        Array.isArray(result)
+      ) {
+        throw new Error("RECOVERY_UNAVAILABLE");
+      }
+
+      return result as Record<string, unknown>;
+
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function submitForgotPasswordRecovery(
+    resend = false,
+  ): Promise<void> {
+
+    if (forgotCloudBusyRef.current) return;
+
+    if (forgotStage === "DONE") {
+      closeForgotPasswordMode();
       return;
     }
 
     setForgotPasswordError(undefined);
     setForgotPasswordSuccess(undefined);
 
-    const trimmedUsername =
-      username.trim();
+    let identity = forgotCloudIdentityRef.current;
 
-    if (!trimmedUsername) {
-      setForgotPasswordError(
-        "Enter your User ID.",
-      );
-      return;
-    }
+    if (forgotStage === "REQUEST") {
 
-    if (!forgotSecurityCode) {
-      setForgotPasswordError(
-        "Enter your current Security Code.",
-      );
-      return;
-    }
+      const user = username.trim().toLowerCase();
+      const email = forgotGmail.trim().toLowerCase();
 
-    if (
-      Array.from(forgotNewPassword).length < 8 ||
-      Array.from(forgotNewPassword).length > 128 ||
-      forgotNewPassword.trim().length === 0
-    ) {
-      setForgotPasswordError(
-        "New Password must contain between 8 and 128 characters.",
-      );
-      return;
-    }
+      if (!/^[a-z][a-z0-9._]{3,23}$/.test(user)) {
+        setForgotPasswordError("Enter a valid User ID.");
+        return;
+      }
 
-    if (!forgotConfirmNewPassword) {
-      setForgotPasswordError(
-        "Confirm your new Password.",
-      );
-      return;
-    }
-
-    if (
-      forgotNewPassword !==
-      forgotConfirmNewPassword
-    ) {
-      setForgotPasswordError(
-        "New Password and Confirm New Password do not match.",
-      );
-      return;
-    }
-
-    const bridge =
-      window.finora?.credentials;
-
-    if (
-      !bridge ||
-      typeof bridge.resetPasswordV2 !==
-        "function"
-    ) {
-      setForgotPasswordError(
-        "FINORA secure Password recovery is unavailable in this application build.",
-      );
-      return;
-    }
-
-    if (!forgotPasswordRecoveryRequestIdRef.current) {
       if (
-        typeof crypto === "undefined" ||
-        typeof crypto.randomUUID !==
-          "function"
+        !/^[a-z0-9][a-z0-9._+-]*@gmail\.com$/.test(email) ||
+        email.length > 254
+      ) {
+        setForgotPasswordError("Enter your registered Gmail.");
+        return;
+      }
+
+      identity = { username: user, email };
+    }
+
+    if (!identity) {
+      setForgotPasswordError("Start password recovery again.");
+      return;
+    }
+
+    if (
+      resend &&
+      Date.now() < forgotResendAfterRef.current
+    ) {
+      const seconds = Math.ceil(
+        (forgotResendAfterRef.current - Date.now()) / 1000
+      );
+
+      setForgotPasswordError(
+        "Please wait " + seconds + " seconds before resending."
+      );
+      return;
+    }
+
+    if (
+      forgotStage === "VERIFY" &&
+      !resend &&
+      !/^[0-9]{6}$/.test(forgotSecurityCode)
+    ) {
+      setForgotPasswordError("Enter the 6-digit Gmail OTP.");
+      return;
+    }
+
+    if (forgotStage === "RESET") {
+
+      if (
+        forgotNewPassword.length < 12 ||
+        forgotNewPassword.length > 128 ||
+        new TextEncoder().encode(forgotNewPassword).length > 256 ||
+        /[\u0000-\u001f\u007f]/.test(forgotNewPassword)
       ) {
         setForgotPasswordError(
-          "Secure request identifier generation is unavailable.",
+          "Use a strong password of 12 to 128 characters."
         );
         return;
       }
 
-      forgotPasswordRecoveryRequestIdRef.current =
-        crypto.randomUUID();
+      if (forgotNewPassword !== forgotConfirmNewPassword) {
+        setForgotPasswordError("Passwords do not match.");
+        return;
+      }
     }
 
+    forgotCloudBusyRef.current = true;
     setForgotPasswordBusy(true);
 
+    const generation = forgotCloudGenerationRef.current;
+
     try {
-      const result =
-        await bridge.resetPasswordV2({
-          recoveryRequestId:
-            forgotPasswordRecoveryRequestIdRef.current,
 
-          username:
-            trimmedUsername,
+      if (forgotStage === "REQUEST" || resend) {
 
-          currentSecurityCode:
-            forgotSecurityCode,
+        const result = await cloudRecoveryPost(
+          "request",
+          identity,
+        );
 
-          newPassword:
-            forgotNewPassword,
-        });
+        if (generation !== forgotCloudGenerationRef.current) {
+          return;
+        }
 
-      if (!result.success) {
-        throw new Error(
-          result.error ??
-            "FINORA Password recovery failed.",
+        if (
+          result.status !== "ACCEPTED" ||
+          typeof result.challengeId !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(result.challengeId)
+        ) {
+          throw new Error("RECOVERY_UNAVAILABLE");
+        }
+
+        forgotCloudIdentityRef.current = identity;
+        forgotChallengeRef.current = result.challengeId;
+        forgotGrantRef.current = null;
+
+        forgotResendAfterRef.current =
+          Date.now() + 60000;
+
+        setForgotSecurityCode("");
+        setForgotStage("VERIFY");
+
+        setForgotPasswordSuccess(
+          "If your details match an eligible account, an OTP will be sent to your registered Gmail."
+        );
+
+        return;
+      }
+
+      const challengeId = forgotChallengeRef.current;
+
+      if (!challengeId) {
+        throw new Error("RECOVERY_UNAVAILABLE");
+      }
+
+      if (forgotStage === "VERIFY") {
+
+        const result = await cloudRecoveryPost(
+          "verify",
+          {
+            ...identity,
+            challengeId,
+            code: forgotSecurityCode,
+          },
+        );
+
+        if (generation !== forgotCloudGenerationRef.current) {
+          return;
+        }
+
+        if (
+          result.status !== "VERIFIED" ||
+          typeof result.authorizationId !== "string" ||
+          typeof result.authorizationToken !== "string" ||
+          !/^[0-9a-f]{64}$/.test(result.authorizationToken)
+        ) {
+          setForgotSecurityCode("");
+          setForgotPasswordError(
+            "OTP is invalid or expired. Try again or resend OTP."
+          );
+          return;
+        }
+
+        forgotGrantRef.current = {
+          authorizationId: result.authorizationId,
+          authorizationToken: result.authorizationToken,
+        };
+
+        setForgotSecurityCode("");
+        setForgotStage("RESET");
+
+        setForgotPasswordSuccess(
+          "Gmail verification successful. Create your new password."
+        );
+
+        return;
+      }
+
+      const grant = forgotGrantRef.current;
+
+      if (!grant) {
+        throw new Error("RECOVERY_UNAVAILABLE");
+      }
+
+      const result = await cloudRecoveryPost(
+        "reset",
+        {
+          ...identity,
+          challengeId,
+          ...grant,
+          newPassword: forgotNewPassword,
+          confirmPassword: forgotConfirmNewPassword,
+        },
+      );
+
+      if (generation !== forgotCloudGenerationRef.current) {
+        return;
+      }
+
+      if (result.status === "PASSWORD_REUSED") {
+        setForgotPasswordError(
+          "Choose a password different from your current password."
+        );
+        return;
+      }
+
+      if (result.status === "INVALID_PASSWORD") {
+        setForgotPasswordError(
+          "Choose a valid strong password."
+        );
+        return;
+      }
+
+      if (result.status !== "RESET") {
+
+        if (result.status === "INVALID") {
+          clearCloudRecovery();
+
+          setForgotPasswordError(
+            "Recovery authorization expired or is invalid. Request a new OTP."
+          );
+
+          return;
+        }
+
+        throw new Error("RECOVERY_UNAVAILABLE");
+      }
+
+      // No automatic login. No local password persistence.
+      clearCloudRecovery();
+
+      setUsername(identity.username);
+      setPassword("");
+      setConfirmPassword("");
+
+      setForgotStage("DONE");
+
+      setForgotPasswordSuccess(
+        "Password reset successfully. Please log in with your new password."
+      );
+
+    } catch {
+
+      if (generation === forgotCloudGenerationRef.current) {
+        setForgotPasswordError(
+          "Password recovery service is unavailable. Please try again."
         );
       }
 
-      setForgotPasswordSuccess(
-        "Password reset successfully. Please log in with the new Password.",
-      );
+    } finally {
 
-      setPassword("");
-      setConfirmPassword("");
-      setSecurityCode("");
-      setConfirmSecurityCode("");
-
-      setForgotConfirmNewPassword("");
-      setForgotNewPassword("");
-      setForgotSecurityCode("");
-
-      forgotPasswordRecoveryRequestIdRef.current =
-        null;
-    }
-    catch (error) {
-      // Preserve recoveryRequestId across an uncertain retry.
-      setForgotPasswordError(
-        error instanceof Error
-          ? error.message
-          : "Unable to reset the FINORA Password.",
-      );
-    }
-    finally {
+      forgotCloudBusyRef.current = false;
       setForgotPasswordBusy(false);
+
     }
   }
 
@@ -4219,18 +4448,9 @@ function openSecurityCodeRecoveryMode(): void {
   }
 
   function closeForgotPasswordMode(): void {
-    if (forgotPasswordBusy) {
-      return;
-    }
-
+    if (forgotCloudBusyRef.current) return;
+    clearCloudRecovery();
     setForgotPasswordMode(false);
-    setForgotPasswordError(undefined);
-    setForgotPasswordSuccess(undefined);
-    setForgotConfirmNewPassword("");
-    setForgotNewPassword("");
-    setForgotSecurityCode("");
-    forgotPasswordRecoveryRequestIdRef.current =
-      null;
   }
 
   // ==========================================================
@@ -5252,7 +5472,7 @@ function openSecurityCodeRecoveryMode(): void {
                       lineHeight: 1.55,
                     }}
                   >
-                    Verify your current Security Code, then create a new Password.
+                    Verify your registered Gmail to securely reset your password.
                   </p>
                 </div>
               </div>
@@ -5263,6 +5483,7 @@ function openSecurityCodeRecoveryMode(): void {
                   gap: "12px",
                 }}
               >
+{forgotStage !== "DONE" && (<>
                 <label
                   style={{
                     display: "grid",
@@ -5316,7 +5537,7 @@ function openSecurityCodeRecoveryMode(): void {
                       aria-label="Reset Password User ID"
                       autoComplete="username"
                       disabled={
-                        forgotPasswordBusy
+                        forgotPasswordBusy || forgotStage !== "REQUEST"
                       }
                       style={{
                         ...loginCredentialInputStyle,
@@ -5332,7 +5553,50 @@ function openSecurityCodeRecoveryMode(): void {
                     />
                   </div>
                 </label>
-
+                <label style={{ display: "grid", gap: "7px" }}>
+                  <span style={{
+                    color: activeLoginTheme.textSoft,
+                    fontSize: "10px",
+                    fontWeight: 750,
+                    letterSpacing: "0.08em",
+                    textTransform: "uppercase",
+                  }}>
+                    Registered Gmail
+                  </span>
+                  <div style={{
+                    ...loginStyles.inputWrapper,
+                    border: `1px solid ${activeLoginTheme.border}`,
+                    borderRadius: "12px",
+                    background: activeLoginTheme.surfaceSoft,
+                  }}>
+                    <input
+                      type="email"
+                      value={forgotGmail}
+                      onChange={(event) => {
+                        setForgotGmail(event.target.value);
+                        setForgotPasswordError(undefined);
+                      }}
+                      placeholder="Enter registered Gmail"
+                      aria-label="Registered Gmail"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      maxLength={254}
+                      disabled={forgotPasswordBusy || forgotStage !== "REQUEST"}
+                      style={{
+                        ...loginCredentialInputStyle,
+                        width: "100%",
+                        minHeight: "46px",
+                        border: "none",
+                        background: "transparent",
+                        color: activeLoginTheme.text,
+                        boxShadow: "none",
+                      }}
+                    />
+                  </div>
+                </label>
+</>)}
+{forgotStage === "VERIFY" && (<>
                 <label
                   style={{
                     display: "grid",
@@ -5351,7 +5615,7 @@ function openSecurityCodeRecoveryMode(): void {
                         "uppercase",
                     }}
                   >
-                    Confirm New Password
+                    Gmail OTP
                   </span>
 
                   <div
@@ -5365,12 +5629,12 @@ function openSecurityCodeRecoveryMode(): void {
                     }}
                   >
                     <input
-                      type={showForgotConfirmNewPassword ? "text" : "password"}
+                      type={showForgotSecurityCode ? "text" : "password"}
                       value={
-                        forgotConfirmNewPassword
+                        forgotSecurityCode
                       }
                       onChange={(event) => {
-                        setForgotConfirmNewPassword(
+                        setForgotSecurityCode(
                           event.target.value,
                         );
                         forgotPasswordRecoveryRequestIdRef.current =
@@ -5382,9 +5646,9 @@ function openSecurityCodeRecoveryMode(): void {
                           undefined,
                         );
                       }}
-                      placeholder="Confirm new password"
-                      aria-label="Confirm New Password"
-                      autoComplete="new-password"
+                      placeholder="Enter 6-digit Gmail OTP"
+                      aria-label="Gmail OTP"
+                      autoComplete="one-time-code" inputMode="numeric" maxLength={6}
                       disabled={
                         forgotPasswordBusy
                       }
@@ -5403,9 +5667,9 @@ function openSecurityCodeRecoveryMode(): void {
                     />
                     <button
                       type="button"
-                      aria-label={showForgotConfirmNewPassword ? "Hide Confirm New Password" : "Show Confirm New Password"}
+                      aria-label={showForgotSecurityCode ? "Hide Gmail OTP" : "Show Gmail OTP"}
                       onClick={() => {
-                        setShowForgotConfirmNewPassword(
+                        setShowForgotSecurityCode(
                           (current) => !current,
                         );
                       }}
@@ -5414,13 +5678,30 @@ function openSecurityCodeRecoveryMode(): void {
                       }}
                       style={loginStyles.passwordToggle}
                     >
-                      {showForgotConfirmNewPassword
+                      {showForgotSecurityCode
                         ? <EyeOff />
                         : <Eye />}
                     </button>
                   </div>
                 </label>
-
+                  <button
+                    type="button"
+                    disabled={forgotPasswordBusy}
+                    onClick={() => {
+                      void submitForgotPasswordRecovery(true);
+                    }}
+                    style={loginStyles.forgotPassword}
+                  >
+                    Resend OTP
+                  </button>
+                  <span style={{
+                    color: activeLoginTheme.textSoft,
+                    fontSize: "12px",
+                  }}>
+                    OTP expires in 10 minutes. Resend after 60 seconds.
+                  </span>
+</>)}
+{forgotStage === "RESET" && (<>
                 <label
                   style={{
                     display: "grid",
@@ -5508,7 +5789,6 @@ function openSecurityCodeRecoveryMode(): void {
                     </button>
                   </div>
                 </label>
-
                 <label
                   style={{
                     display: "grid",
@@ -5527,7 +5807,7 @@ function openSecurityCodeRecoveryMode(): void {
                         "uppercase",
                     }}
                   >
-                    Security Code
+                    Confirm New Password
                   </span>
 
                   <div
@@ -5541,12 +5821,12 @@ function openSecurityCodeRecoveryMode(): void {
                     }}
                   >
                     <input
-                      type={showForgotSecurityCode ? "text" : "password"}
+                      type={showForgotConfirmNewPassword ? "text" : "password"}
                       value={
-                        forgotSecurityCode
+                        forgotConfirmNewPassword
                       }
                       onChange={(event) => {
-                        setForgotSecurityCode(
+                        setForgotConfirmNewPassword(
                           event.target.value,
                         );
                         forgotPasswordRecoveryRequestIdRef.current =
@@ -5558,9 +5838,9 @@ function openSecurityCodeRecoveryMode(): void {
                           undefined,
                         );
                       }}
-                      placeholder="Enter Security Code"
-                      aria-label="Security Code"
-                      autoComplete="off"
+                      placeholder="Confirm new password"
+                      aria-label="Confirm New Password"
+                      autoComplete="new-password"
                       disabled={
                         forgotPasswordBusy
                       }
@@ -5579,9 +5859,9 @@ function openSecurityCodeRecoveryMode(): void {
                     />
                     <button
                       type="button"
-                      aria-label={showForgotSecurityCode ? "Hide Security Code" : "Show Security Code"}
+                      aria-label={showForgotConfirmNewPassword ? "Hide Confirm New Password" : "Show Confirm New Password"}
                       onClick={() => {
-                        setShowForgotSecurityCode(
+                        setShowForgotConfirmNewPassword(
                           (current) => !current,
                         );
                       }}
@@ -5590,13 +5870,13 @@ function openSecurityCodeRecoveryMode(): void {
                       }}
                       style={loginStyles.passwordToggle}
                     >
-                      {showForgotSecurityCode
+                      {showForgotConfirmNewPassword
                         ? <EyeOff />
                         : <Eye />}
                     </button>
                   </div>
                 </label>
-
+</>)}
                 {/* FINORA_P1_579BN_RESET_STATUS_COLORS */}
                 {forgotPasswordError && (
                   <div
@@ -5686,14 +5966,20 @@ function openSecurityCodeRecoveryMode(): void {
                     }}
                   >
                     {forgotPasswordBusy
-                      ? "Updating..."
-                      : "Reset Password"}
+                      ? "Please wait..."
+                      : forgotStage === "REQUEST"
+                        ? "Send OTP"
+                        : forgotStage === "VERIFY"
+                          ? "Verify OTP"
+                          : forgotStage === "DONE"
+                            ? "Go to Login"
+                            : "Reset Password"}
                   </button>
 
                   <button
                     type="button"
-                    onClick={returnToLoginMode}
-                    disabled={loginBusy}
+                    onClick={closeForgotPasswordMode}
+                    disabled={loginBusy || forgotPasswordBusy}
                     style={{
                       minHeight: "46px",
                       padding:

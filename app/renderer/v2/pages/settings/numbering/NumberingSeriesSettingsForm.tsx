@@ -1,3 +1,4 @@
+import { formatPaisaruleSettingsDisplayId } from "../utils/formatPaisaruleSettingsDisplayId.D521";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -132,7 +133,7 @@ export default function NumberingSeriesSettingsForm({
       );
   }
 
-  const validSixDigitSeries = /^\d{6}$/.test(startingCustomerNumber) && Number(startingCustomerNumber) >= CUSTOMER_NUMBER_MIN && Number(startingCustomerNumber) <= 990999;
+  const validSixDigitSeries = /^\d{6}$/.test(startingCustomerNumber) && Number(startingCustomerNumber) >= CUSTOMER_NUMBER_MIN && Number(startingCustomerNumber) <= 991000;
 
   const customerPreview =
     locked
@@ -194,7 +195,7 @@ export default function NumberingSeriesSettingsForm({
             <input
               className="finora-settings-form__input finora-settings-form__input--readonly"
               type="text"
-              value={businessCode}
+              value={formatPaisaruleSettingsDisplayId(businessCode)}
               readOnly
               aria-readonly="true"
               placeholder="Provisioned by PAISARULE"
@@ -213,7 +214,7 @@ export default function NumberingSeriesSettingsForm({
             <input
               className="finora-settings-form__input finora-settings-form__input--readonly"
               type="text"
-              value={branchCode}
+              value={formatPaisaruleSettingsDisplayId(branchCode)}
               readOnly
               aria-readonly="true"
               placeholder="Provisioned by PAISARULE"
@@ -239,12 +240,12 @@ export default function NumberingSeriesSettingsForm({
               aria-invalid={!locked && startingCustomerNumber.length > 0 && !validSixDigitSeries}
               style={!locked && startingCustomerNumber.length > 0 && !validSixDigitSeries ? { borderColor: "#DC2626", boxShadow: "0 0 0 1px #DC2626" } : undefined}
               data-starting-series-min={CUSTOMER_NUMBER_MIN}
-              data-starting-series-max="990999"
+              data-starting-series-max="991000"
               inputMode="numeric"
-              maxLength={6}
+              
               pattern="[0-9]{6}"
               autoComplete="off"
-              placeholder="Enter 6 digits (000001–990999)"
+              placeholder="Enter 6 digits (000001–991000)"
               value={
                 locked
                   ? String(
@@ -257,20 +258,16 @@ export default function NumberingSeriesSettingsForm({
               aria-readonly={locked}
               required={!locked}
               onChange={(event) => {
-                const digits = event.currentTarget.value
-                  .replace(/\D/g, "")
-                  .slice(0, 6);
+                const digits = event.currentTarget.value;
 
-                if (digits.length === 6 && Number(digits) > 990999) {
-                  return;
-                }
+                
 
                 onStartingCustomerNumberChange(digits);
               }}
             />
 
             <span className="finora-settings-form__helper">
-              Choose exactly 6 digits (000001–990999). This number establishes your permanent branch Customer ID series for future Customers, Loans, Collections and Receipts. It cannot be changed after confirmation. Example: 100001 → PAISA-CUS-100001.
+              Choose exactly 6 digits (000001–991000). This number establishes your permanent branch Customer ID series for future Customers, Loans, Collections and Receipts. It cannot be changed after confirmation. Example: 100001 → PAISA-CUS-100001.
             </span>
           </label>
 

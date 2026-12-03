@@ -129,7 +129,11 @@ export default function CustomerHanger({
   flipped = false,
 
   onFlip,
-}: CustomerHangerProps) {
+  financialDataAvailable = true,
+
+}: CustomerHangerProps & {
+  financialDataAvailable?: boolean;
+}) {
   /* =========================================================
      THEME ENGINE
 
@@ -702,6 +706,7 @@ export default function CustomerHanger({
             }
             back={
               <CustomerIdCardBack
+                financialDataAvailable={financialDataAvailable}
                 customerId={id}
                 fatherName={fatherName}
                 village={village}

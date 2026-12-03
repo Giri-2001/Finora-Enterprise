@@ -85,10 +85,19 @@ export default function BusinessOwnerProfileForm({
   // ==========================================================
 
   return (
-    <form
+    <form data-paisarule-owner-display="compact"
       className="finora-settings-form finora-settings-owner-form"
       onSubmit={handleSubmit}
     >
+<style>{`
+[data-paisarule-owner-display="compact"],
+[data-paisarule-owner-display="compact"] input,
+[data-paisarule-owner-display="compact"] button,
+[data-paisarule-owner-display="compact"] label {
+  text-transform: uppercase;
+}
+`}</style>
+
       <section className="finora-settings-form__section finora-settings-owner-identity-section">
         <div className="finora-settings-form__section-header">
           <div className="finora-settings-form__section-heading">
@@ -103,7 +112,7 @@ export default function BusinessOwnerProfileForm({
         </div>
 
         <div className="finora-settings-form__grid">
-          <label className="finora-settings-form__field">
+          {!(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") && (<label className="finora-settings-form__field">
             <span className="finora-settings-form__label">
               User ID
             </span>
@@ -111,11 +120,11 @@ export default function BusinessOwnerProfileForm({
             <input
               className="finora-settings-form__input finora-settings-form__input--readonly"
               type="text"
-              value={session.userId}
+              value={(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") ? formatPaisaruleOwnerDisplayId(String(session.userId ?? "")) : (session.userId)}
               readOnly
               aria-readonly="true"
             />
-          </label>
+          </label>)}
 
           <label className="finora-settings-form__field">
             <span className="finora-settings-form__label">
@@ -165,7 +174,7 @@ export default function BusinessOwnerProfileForm({
         </div>
       </section>
 
-      <section className="finora-settings-form__section">
+      {!(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") && (<section className="finora-settings-form__section">
         <div className="finora-settings-form__section-header">
           <div className="finora-settings-form__section-heading">
             <h2 className="finora-settings-form__section-title">
@@ -221,9 +230,9 @@ export default function BusinessOwnerProfileForm({
             />
           </label>
         </div>
-      </section>
+      </section>)}
 
-      <section className="finora-settings-form__section">
+      {!(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") && (<section className="finora-settings-form__section">
         <div className="finora-settings-form__section-header">
           <div className="finora-settings-form__section-heading">
             <h2 className="finora-settings-form__section-title">
@@ -286,9 +295,14 @@ export default function BusinessOwnerProfileForm({
             />
           </label>
         </div>
-      </section>
+      </section>)}
 
-      <section className="finora-settings-form__section">
+      {typeof window !== "undefined" && window.location.origin === "https://paisarule.com" ? (<BusinessOwnerPhotoManager
+          photos={profile.ownerPhotos}
+          disabled={controlsDisabled}
+          onChange={onPhotosChange}
+          onError={onPhotoError}
+        />) : (<section className="finora-settings-form__section">
         <div className="finora-settings-form__section-header">
           <div className="finora-settings-form__section-heading">
             <h2 className="finora-settings-form__section-title">
@@ -307,7 +321,7 @@ export default function BusinessOwnerProfileForm({
           onChange={onPhotosChange}
           onError={onPhotoError}
         />
-      </section>
+      </section>)}
 
       <div className="finora-settings-form__actions">
         <button
@@ -334,3 +348,20 @@ export default function BusinessOwnerProfileForm({
 // ============================================================
 // END
 // ============================================================
+
+function formatPaisaruleOwnerDisplayId(
+  value: string
+): string {
+  const letters =
+    (value.match(/[a-z]/gi) ?? [])
+      .slice(0,3).join("").toUpperCase();
+
+  const digits =
+    (value.match(/[0-9]/g) ?? [])
+      .slice(0,3).join("");
+
+  return letters.length === 3 &&
+         digits.length === 3
+    ? letters + digits
+    : "";
+}

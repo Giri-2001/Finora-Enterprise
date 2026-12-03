@@ -88,7 +88,14 @@ export default function BranchSettingsForm({
       className="finora-settings-form finora-settings-branch-form"
       onSubmit={handleSubmit}
     >
-      <section className="finora-settings-form__section">
+<style>{`
+.finora-settings-page__main--branch
+.finora-settings-page__content {
+  text-transform: uppercase;
+}
+`}</style>
+
+      {!(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") && (<section className="finora-settings-form__section">
         <div className="finora-settings-form__section-header">
           <div className="finora-settings-form__section-heading">
             <h2 className="finora-settings-form__section-title">
@@ -101,7 +108,7 @@ export default function BranchSettingsForm({
           </div>
         </div>
 
-        <div className="finora-settings-form__grid finora-settings-branch-form__identity-grid">
+        {!(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") && (<div className="finora-settings-form__grid finora-settings-branch-form__identity-grid">
           <label className="finora-settings-form__field">
             <span className="finora-settings-form__label">
               Business ID
@@ -157,10 +164,10 @@ export default function BranchSettingsForm({
               aria-readonly="true"
             />
           </label>
-        </div>
-      </section>
+        </div>)}
+      </section>)}
 
-      <section className="finora-settings-form__section">
+      {!(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") && (<section className="finora-settings-form__section">
         <div className="finora-settings-form__section-header">
           <div className="finora-settings-form__section-heading">
             <h2 className="finora-settings-form__section-title">
@@ -241,9 +248,14 @@ export default function BranchSettingsForm({
             />
           </label>
         </div>
-      </section>
+      </section>)}
 
-      <section className="finora-settings-form__section">
+      {typeof window !== "undefined" && window.location.origin === "https://paisarule.com" ? (<BranchPhotoManager
+          photos={settings.officePhotos}
+          disabled={controlsDisabled}
+          onChange={onPhotosChange}
+          onError={onPhotoError}
+        />) : (<section className="finora-settings-form__section">
         <div className="finora-settings-form__section-header">
           <div className="finora-settings-form__section-heading">
             <h2 className="finora-settings-form__section-title">
@@ -262,7 +274,7 @@ export default function BranchSettingsForm({
           onChange={onPhotosChange}
           onError={onPhotoError}
         />
-      </section>
+      </section>)}
 
       <div className="finora-settings-form__actions">
         <button

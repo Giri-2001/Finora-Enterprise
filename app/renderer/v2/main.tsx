@@ -2,7 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./app/App";
-import PaisaruleCloudLogin from "./pages/auth/PaisaruleCloudLogin";
+import PaisaruleCloudOwnerEntry from "./pages/auth/PaisaruleCloudOwnerEntry.D521";
 
 import "./styles/finora.interactions.css";
 
@@ -60,7 +60,7 @@ createRoot(
             window.location.hostname.toLowerCase() === "www.paisarule.com"
           )
         )
-      ) ? <PaisaruleCloudLogin /> : <App />}
+      ) ? <PaisaruleCloudOwnerEntry /> : <App />}
 
     </ThemeProvider>
 

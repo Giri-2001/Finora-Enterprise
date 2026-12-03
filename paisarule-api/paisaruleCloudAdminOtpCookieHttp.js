@@ -8,7 +8,7 @@ const { createCloudAdminCookieIssuer } =
   require("./paisaruleCloudAdminCookieIssuer");
 
 const PATH = "/admin/cloud/v1/login/otp/verify";
-const HOST = "durgiri.admin.paisarule.com";
+const HOST = "durgiri-admin.paisarule.com";
 const ORIGIN = "https://" + HOST;
 
 const HEX64 = /^[a-f0-9]{64}$/;

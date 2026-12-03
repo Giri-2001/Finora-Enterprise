@@ -5,7 +5,7 @@
 // No listener, no database pool, no cookie issuance.
 // Disabled by default. Server deployment not enabled.
 
-const HOST = "durgiri.admin.paisarule.com";
+const HOST = "durgiri-admin.paisarule.com";
 const ORIGIN = "https://" + HOST;
 
 const SESSION = "/admin/cloud/v1/session";
@@ -189,7 +189,7 @@ function createCloudAdminCloudSessionHttp(options = {}) {
       reply(res, 401, {
         success: false,
         error: "ADMIN_SESSION_INVALID"
-      });
+      }, pathname === SESSION);
       return true;
     }
 

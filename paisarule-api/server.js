@@ -1,6 +1,16 @@
 "use strict";
 
 const http = require("node:http");
+
+// PAISARULE_D518_R468_SIGNED_GATEWAY
+const {
+  createRegistrationSignedGatewayHttp
+} = require("./registrationSignedGatewayHttp");
+
+const {
+  createSignedRegistrationHandlers,
+  resolveSignedRegistrationIp
+} = require("./registrationSignedGatewayDispatch");
 const { Pool } = require("pg");
 const {
   createRegistrationPublicSecurityGate
@@ -81,8 +91,83 @@ const usernameCors = createUsernameCors({
     ? configuredUsernameCorsOrigins.split(",")
     : []
 });
-const usernameRateLimiter =
-  createUsernameRateLimiter();
+// PAISARULE_R481_SIGNED_USERNAME_RUNTIME
+
+const {
+  createReplaySafeUsernameIngress
+} = require("./registrationUsernameReplaySafeIngress");
+
+const {
+  createUsernameNoncePgRepository
+} = require("./registrationUsernameNoncePgRepository");
+
+const {
+  createSharedUsernamePgLimiter
+} = require("./registrationUsernameSharedRateLimitPgRepository");
+
+// PAISARULE_R481_G5_ATOMIC_RUNTIME
+
+const signedUsernameRuntime = (() => {
+
+  try {
+
+    if (!dbPool) {
+      return null;
+    }
+
+    const secretHex =
+      process.env.PAISARULE_REGISTRATION_GATEWAY_SECRET_HEX;
+
+    if (
+      typeof secretHex !== "string" ||
+      !/^[a-f0-9]{64}$/.test(secretHex)
+    ) {
+      return null;
+    }
+
+    const ingressSecret =
+      Buffer.from(secretHex, "hex");
+
+    // Preserve the existing peer-key derivation domain.
+
+    const peerSecret = require("node:crypto")
+      .createHmac("sha256", ingressSecret)
+      .update("PAISARULE_USERNAME_PEER_KEY_V1")
+      .digest();
+
+    const {
+      createUsernameAtomicAdmission
+    } = require("./registrationUsernameAtomicAdmissionPgRepository");
+
+    const {
+      createUsernameAtomicSignedIngress
+    } = require("./registrationUsernameAtomicSignedIngress");
+
+    const admission =
+      createUsernameAtomicAdmission({
+        pool: dbPool
+      });
+
+    const ingress =
+      createUsernameAtomicSignedIngress({
+        ingressSecret,
+        peerSecret,
+        admission
+      });
+
+    return Object.freeze({
+      ingress
+    });
+
+  } catch (_) {
+
+    return null;
+  }
+})();
+
+// END PAISARULE_R481_G5_ATOMIC_RUNTIME
+
+// END PAISARULE_R481_SIGNED_USERNAME_RUNTIME
 const usernameHttpHandler = dbPool
   ? createUsernameHttpHandler({
       existsByUsername:
@@ -248,6 +333,9 @@ if (
 
   registrationIntentRoute =
     createRegistrationIntentHttpRoute({
+        ...(intentPublicEnvironment
+          ? { trustedIpResolver: resolveSignedRegistrationIp }
+          : {}),
       adapter: createRegistrationIntentAdapter({
         pool: dbPool,
         tokenSecret: intentTokenSecret,
@@ -328,6 +416,29 @@ const otpResendReady =
  * Production OTP service construction.
  * No public activation in this patch.
  */
+// PAISARULE_D518_R468_SIGNED_GATEWAY_CONSTRUCTION
+const signedRegistrationHttp = (() => {
+  const key =
+    process.env.PAISARULE_REGISTRATION_GATEWAY_SECRET_HEX;
+
+  if (
+    !dbPool ||
+    typeof key !== "string" ||
+    !/^[a-f0-9]{64}$/.test(key)
+  ) {
+    return null;
+  }
+
+  try {
+    return createRegistrationSignedGatewayHttp({
+      secret: Buffer.from(key, "hex"),
+      pool: dbPool
+    });
+  } catch (_) {
+    return null;
+  }
+})();
+
 let registrationOtpProductionIngressReady = false;
 let registrationOtpPublicRoutes = null;
 
@@ -362,35 +473,18 @@ if (
       tokenSecret: otpTokenSecret
     });
 
-  // D515-R33: Fail-closed trusted proxy integration.
-  // Do not set verification flag without independent
-  // confirmation that the proxy overwrites X-Forwarded-For.
-  const productionTrustedIngress = (() => {
-    if (
-      process.env.PAISARULE_REGISTRATION_PROXY_HEADER_VERIFIED !== "1"
-    ) {
-      return null;
-    }
-
-    const peers = (
-      process.env.PAISARULE_REGISTRATION_TRUSTED_PROXY_IPS || ""
-    ).split(",").map(value => value.trim()).filter(Boolean);
-
-    try {
-      const {
-        createProductionTrustedIpResolver
-      } = require("./registrationProductionTrustedIp");
-
-      const resolve = createProductionTrustedIpResolver({
-        trustedProxyIps: peers,
-        proxyHeaderVerified: true
-      });
-
-      return Object.freeze({ resolve });
-    } catch {
-      return null;
-    }
-  })();
+  // PAISARULE_D518_R479_F_SIGNED_INGRESS
+  // Registration identity is supplied exclusively by
+  // the authenticated signed gateway dispatcher.
+  // This release gate requires independent live edge
+  // verification before activation.
+  const productionTrustedIngress =
+    process.env.PAISARULE_REGISTRATION_SIGNED_INGRESS_VERIFIED === "1" &&
+    signedRegistrationHttp !== null
+      ? Object.freeze({
+          resolve: resolveSignedRegistrationIp
+        })
+      : null;
   registrationOtpProductionIngressReady =
     productionTrustedIngress !== null &&
     typeof productionTrustedIngress.resolve === "function";
@@ -403,7 +497,7 @@ if (
           process.env.PAISARULE_REGISTRATION_RELEASE_APPROVED === "1" &&
           process.env.PAISARULE_REGISTRATION_PUBLIC_ENABLED === "1" &&
           process.env.PAISARULE_REGISTRATION_OTP_PUBLIC_ENABLED === "1" &&
-          process.env.PAISARULE_REGISTRATION_PROXY_HEADER_VERIFIED === "1" &&
+          process.env.PAISARULE_REGISTRATION_SIGNED_INGRESS_VERIFIED === "1" &&
           productionTrustedIngress !== null
       }),
 
@@ -781,7 +875,296 @@ const prCloudAdminPendingCloudRoute =
     registrationAuth:
       prCloudAdminGateway.registrationAuth || null
   });
+// PAISARULE D518-R472-C
+// Cloud registration history uses existing verified
+// Access + Master Admin session authentication.
+// Local review and history guards remain unchanged.
+
+const prCloudAdminHistoryCloudRoute =
+  require("./registrationCloudAdminHistoryRoute")
+    .createRegistrationCloudAdminHistoryRoute({
+      enabled:
+        !!dbPool &&
+        !!prCloudAdminGateway.registrationAuth &&
+        process.env.PAISARULE_CLOUD_ADMIN_RELEASE_APPROVED === "1",
+      pool: dbPool,
+      registrationAuth:
+        prCloudAdminGateway.registrationAuth || null
+    });
+
+// PAISARULE D518-R472-F
+// Separate cloud review release gate.
+// Legacy isolated review repository remains unchanged.
+
+const prProductionOwnerReview =
+  require("./ownerProductionReviewRuntime.D521")
+    .createProductionReviewRuntime({
+      pool: dbPool,
+      registrationAuth:
+        prCloudAdminGateway.registrationAuth || null
+    });
+
+const prCloudAdminReviewCloudRoute =
+  prProductionOwnerReview.handle;
+
+// PAISARULE_D519_R4_PRIVATE_ADMIN_BROWSER
+
+const prPrivateAdminBrowserRoute = (() => {
+
+  if (
+    process.env.PAISARULE_ADMIN_BROWSER_ENABLED !== "1"
+  ) {
+    return async () => false;
+  }
+
+  const access =
+    require("./paisaruleCloudAdminAccessIntegration")
+      .createCloudAdminAccessIntegration({
+        enabled:true,
+        teamName:process.env.PAISARULE_ADMIN_CF_TEAM,
+        audience:process.env.PAISARULE_ADMIN_CF_AUDIENCE,
+        allowedEmail:process.env.PAISARULE_ADMIN_ALLOWED_EMAIL
+      });
+
+  return require("./paisarulePrivateAdminBrowserRoute")
+    .createPrivateAdminBrowserRoute({
+      directory:require("node:path").join(
+        __dirname,"private-admin-browser"
+      ),
+      verifyAccess:access.verifyAccess
+    });
+})();
+
+// END_PAISARULE_D519_R4_PRIVATE_ADMIN_BROWSER
+
+// PAISARULE_D521_R35_OWNER_AUTH_BINDING
+
+const prOwnerAuthServerBinding =
+  require("./ownerAuthServerBinding.D521.js")
+    .createOwnerAuthServerBinding({
+      pool: dbPool
+    });
+
+const prCustomerCloudBinding =
+  require("./paisaruleCustomerProductionBinding.D521.js")
+    .createCustomerProductionBinding({
+      pool: dbPool
+    });
+
+const prSettingsLimitedAuthority =
+  require("./paisaruleSettingsLimitedAuthority.D521.js")
+    .createLimitedSettingsWriteAuthority();
+
+const prSettingsCloudBinding =
+  require("./paisaruleSettingsProductionBinding.D521.js")
+    .createSettingsProductionBinding({
+      pool: dbPool,
+      authorizeWrite: prSettingsLimitedAuthority
+    });
+
+// PAISARULE D521 R98-R12-H CUSTOMER WRITE
+
+const prCustomerWriteCloudBinding =
+  require("./paisaruleCustomerWriteProductionBinding.D521.js")
+    .createCustomerWriteProductionBinding({
+      pool: dbPool,
+      env: process.env
+    });
+
+// PAISARULE D521 R98-R12-S MEDIA RUNTIME
+
+let prMediaRuntimePromise;
+
+const prMediaLockPool =
+  require("./paisaruleMediaLockPool.D521.js")
+    .createMediaLockPool({
+
+      Pool,
+
+      env:process.env,
+
+      onError(code) {
+
+        console.error(code);
+
+      }
+
+    });
+
+async function prMediaRuntimeHandle(req,res) {
+
+  const path=String(req.url || "").split("?")[0];
+
+  if (
+
+    !path.startsWith("/owner/storage/customers/media/") &&
+
+    path!=="/internal/storage-authority/nonce" &&
+
+    path!=="/internal/storage-authority/authority"
+
+  ) {
+
+    return false;
+  }
+
+  try {
+
+    if (!prMediaRuntimePromise) {
+
+      prMediaRuntimePromise=import(
+        "./paisaruleMediaProductionRuntime.D521.mjs"
+      ).then(module=>module.createMediaProductionRuntime({
+
+        pool:dbPool,
+
+        // Dedicated media advisory-lock connections.
+
+        lockPool:prMediaLockPool,
+
+        env:process.env
+
+      }));
+    }
+
+    const runtime=await prMediaRuntimePromise;
+
+    return await runtime.handle(req,res);
+
+  } catch {
+
+    if (!res.headersSent) {
+
+      res.writeHead(503,{
+
+        "Content-Type":"application/json",
+
+        "Cache-Control":"no-store"
+
+      });
+
+      res.end(JSON.stringify({
+
+        error:"MEDIA_RUNTIME_UNAVAILABLE"
+
+      }));
+
+    } else {
+
+      res.destroy();
+    }
+
+    return true;
+  }
+}
+
+let prPhotoReadRuntime;
+
+async function prPhotoReadHandle(req,res) {
+
+  if (
+    String(req.url || "").split("?")[0] !==
+    "/internal/customer-photo/authorize"
+  ) {
+
+    return false;
+  }
+
+  try {
+
+    if (!prPhotoReadRuntime) {
+
+      prPhotoReadRuntime = import(
+        "./paisarulePhotoReadHttp.D521.mjs"
+      ).then(module=>module.createProductionPhotoReadHttp({
+
+        pool:dbPool,
+
+        assertDatabaseIdentity:
+
+          require("./ownerProductionReviewRuntime.D521.js")
+            .assertDatabaseIdentity,
+
+        env:process.env
+
+      }));
+    }
+
+    return await (await prPhotoReadRuntime)(req,res);
+
+  } catch {
+
+    if (!res.headersSent) {
+
+      res.writeHead(503,{
+
+        "Content-Type":"application/json",
+
+        "Cache-Control":"no-store"
+
+      });
+
+      res.end('{"allowed":false}');
+
+    } else {
+
+      res.destroy();
+    }
+
+    return true;
+  }
+}
+
 const server = http.createServer(async (req, res) => {
+
+  if (await prPhotoReadHandle(req,res)) {
+
+    return;
+  }
+
+  if (await prMediaRuntimeHandle(req,res)) {
+
+    return;
+  }
+
+  if (await prOwnerAuthServerBinding.handle(req,res)) {
+    return;
+  }
+
+  // PAISARULE D521 TASK6 CUSTOMER CLOUD READ
+  if (await prCustomerCloudBinding.handle(req,res)) {
+    return;
+  }
+
+  // CUSTOMER WRITE: authenticated exact routes only.
+  if (await prCustomerWriteCloudBinding.handle(req,res)) {
+    return;
+  }
+
+  if (await prSettingsCloudBinding.handle(req,res)) {
+    return;
+  }
+
+  // END_PAISARULE_D521_R35_OWNER_AUTH_BINDING
+
+  if (await prPrivateAdminBrowserRoute(req,res)) {
+    return;
+  }
+
+  if (
+    !!process.env.RAILWAY_PROJECT_ID &&
+    await prCloudAdminReviewCloudRoute(req, res)
+  ) {
+    return;
+  }
+
+  if (
+    !prPendingAdminEnabled &&
+    await prCloudAdminHistoryCloudRoute(req, res)
+  ) {
+    return;
+  }
+
   // D518-R368: Cloud Admin PENDING, fail closed.
   // Preserve the separate localhost Admin handler.
   if (
@@ -1286,7 +1669,10 @@ const productionRegistrationPaths = new Set([
 
     const publicGateway =
       createRegistrationPublicSecurityGate({
-        handlers,
+        handlers: createSignedRegistrationHandlers({
+          handlers,
+          adapter: signedRegistrationHttp
+        }),
 
         // Explicitly disabled until production OTP,
         // migrations, anti-abuse and admin readiness pass.
@@ -1296,10 +1682,11 @@ const productionRegistrationPaths = new Set([
           process.env.PAISARULE_REGISTRATION_INTENT_ENABLED === "1" &&
           process.env.PAISARULE_REGISTRATION_SUBMIT_ENABLED === "1" &&
           process.env.PAISARULE_REGISTRATION_OTP_PUBLIC_ENABLED === "1" &&
-          process.env.PAISARULE_REGISTRATION_PROXY_HEADER_VERIFIED === "1" &&
+          process.env.PAISARULE_REGISTRATION_SIGNED_INGRESS_VERIFIED === "1" &&
           registrationIntentRoute !== null &&
           registrationSubmitRoute !== null &&
           registrationOtpPublicRoutes !== null &&
+          signedRegistrationHttp !== null &&
           registrationOtpProductionIngressReady
       });
 
@@ -1576,13 +1963,168 @@ const productionRegistrationPaths = new Set([
   }
 
 
-  if (
-    pathname === USERNAME_ROUTE &&
-    req.method === "OPTIONS"
-  ) {
-    usernameCors.handle(req, res);
+  // PAISARULE_R481_SIGNED_USERNAME_DISPATCH
+
+  if (pathname === USERNAME_ROUTE) {
+
+    function usernameDenied(status, error) {
+      sendJson(res, status, {
+        success: false,
+        verified: false,
+        available: false,
+        error
+      });
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET");
+      usernameDenied(405, "METHOD_NOT_ALLOWED");
+      return;
+    }
+
+    // Public release remains disabled until
+    // separately authorized after integration tests.
+    if (
+      process.env.PAISARULE_REGISTRATION_RELEASE_APPROVED !== "1" ||
+      process.env.PAISARULE_REGISTRATION_PUBLIC_ENABLED !== "1" ||
+      process.env.PAISARULE_REGISTRATION_SIGNED_INGRESS_VERIFIED !== "1" ||
+      process.env.PAISARULE_USERNAME_SIGNED_INGRESS_ENABLED !== "1" ||
+      !signedUsernameRuntime ||
+      !usernameHttpHandler
+    ) {
+      usernameDenied(
+        503, "AVAILABILITY_CHECK_UNAVAILABLE"
+      );
+      return;
+    }
+
+    const raw = req.rawHeaders;
+
+    function singleton(name) {
+
+      if (
+        !Array.isArray(raw) ||
+        raw.length % 2 !== 0
+      ) {
+        return null;
+      }
+
+      let count = 0;
+
+      for (let i = 0; i < raw.length; i += 2) {
+        if (
+          typeof raw[i] === "string" &&
+          raw[i].toLowerCase() === name
+        ) {
+          count++;
+        }
+      }
+
+      const value = req.headers[name];
+
+      return count === 1 &&
+        typeof value === "string"
+        ? value
+        : null;
+    }
+
+    if (
+      singleton("host") !== "api.paisarule.com" ||
+      singleton("origin") !== "https://paisarule.com" ||
+      req.headers.authorization !== undefined ||
+      req.headers["content-encoding"] !== undefined ||
+      req.headers["transfer-encoding"] !== undefined ||
+      (
+        req.headers["content-length"] !== undefined &&
+        req.headers["content-length"] !== "0"
+      )
+    ) {
+      usernameDenied(403, "USERNAME_INGRESS_DENIED");
+      return;
+    }
+
+    if (
+      typeof req.url !== "string" ||
+      !/^\/registration\/username-availability\?username=[a-z][a-z0-9._]{3,23}$/.test(req.url)
+    ) {
+      usernameDenied(400, "INVALID_USERNAME_REQUEST");
+      return;
+    }
+
+    try {
+
+      // PAISARULE_R481_G5_ATOMIC_DISPATCH
+
+      const admissionResult =
+        await signedUsernameRuntime.ingress.resolve(req);
+
+      if (
+        admissionResult?.allowed === true &&
+        admissionResult.reason === null &&
+        admissionResult.retryAfterSeconds === 0
+      ) {
+
+        await usernameHttpHandler(req, res);
+
+        return;
+      }
+
+      if (
+        admissionResult?.allowed === false &&
+        admissionResult.reason === "RATE_LIMITED" &&
+        admissionResult.retryAfterSeconds === 60
+      ) {
+
+        sendUsernameRateLimit(
+          res,
+          admissionResult
+        );
+
+        return;
+      }
+
+      if (
+        admissionResult?.allowed === false &&
+        admissionResult.reason === "USERNAME_INGRESS_DENIED" &&
+        admissionResult.retryAfterSeconds === 0
+      ) {
+
+        usernameDenied(
+          403,
+          "USERNAME_INGRESS_DENIED"
+        );
+
+        return;
+      }
+
+      usernameDenied(
+        503,
+        "AVAILABILITY_CHECK_UNAVAILABLE"
+      );
+
+      return;
+
+      // END PAISARULE_R481_G5_ATOMIC_DISPATCH
+
+    } catch (_) {
+
+      if (!res.headersSent) {
+        usernameDenied(
+          503, "AVAILABILITY_CHECK_UNAVAILABLE"
+        );
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
+
     return;
   }
+
+  // END PAISARULE_R481_SIGNED_USERNAME_DISPATCH
+
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
     sendJson(res, 405, {
@@ -1592,43 +2134,6 @@ const productionRegistrationPaths = new Set([
     return;
   }
 
-  if (pathname === USERNAME_ROUTE) {
-    if (usernameCors.handle(req, res)) {
-      return;
-    }
-    if (!usernameHttpHandler) {
-      sendJson(res, 503, {
-        success: false,
-        verified: false,
-        available: false,
-        error: "AVAILABILITY_CHECK_UNAVAILABLE"
-      });
-      return;
-    }
-
-    const rateResult = usernameRateLimiter.check(req);
-
-    if (!rateResult.allowed) {
-      sendUsernameRateLimit(res, rateResult);
-      return;
-    }
-
-    try {
-      await usernameHttpHandler(req, res);
-    } catch (_error) {
-      if (!res.headersSent) {
-        sendJson(res, 503, {
-          success: false,
-          verified: false,
-          available: false,
-          error: "AVAILABILITY_CHECK_UNAVAILABLE"
-        });
-      } else if (!res.writableEnded) {
-        res.end();
-      }
-    }
-    return;
-  }
   if (pathname === "/health") {
     sendJson(res, 200, {
       success: true,
@@ -1694,7 +2199,85 @@ const productionRegistrationPaths = new Set([
 server.requestTimeout = 10000;
 server.headersTimeout = 5000;
 
+// PAISARULE_R481_E5_RETENTION_LIFECYCLE
+
+const {
+  createUsernameSecurityRetention
+} = require("./registrationUsernameSecurityRetention");
+
+const {
+  createUsernameRetentionScheduler
+} = require("./registrationUsernameRetentionScheduler");
+
+let usernameRetentionScheduler = null;
+let shutdownStarted = false;
+
+function initializeUsernameRetention() {
+
+  if (
+    shutdownStarted ||
+    !dbPool ||
+    !signedUsernameRuntime ||
+    usernameRetentionScheduler !== null ||
+    process.env.PAISARULE_USERNAME_RETENTION_ENABLED !== "1"
+  ) {
+    return;
+  }
+
+  try {
+
+    const retention =
+      createUsernameSecurityRetention({
+        pool: dbPool
+      });
+
+    usernameRetentionScheduler =
+      createUsernameRetentionScheduler({
+
+        retention,
+
+        onOutcome(outcome) {
+
+          if (
+            outcome.status === "COMPLETE" &&
+            outcome.deletedNonces === 0 &&
+            outcome.deletedRateWindows === 0
+          ) {
+            return;
+          }
+
+          console.log(
+            "USERNAME_SECURITY_RETENTION=" +
+            JSON.stringify({
+              status: outcome.status,
+              deletedNonces: outcome.deletedNonces,
+              deletedRateWindows: outcome.deletedRateWindows,
+              nextDelayMs: outcome.nextDelayMs
+            })
+          );
+        }
+      });
+
+    usernameRetentionScheduler.start();
+
+    console.log(
+      "USERNAME_RETENTION_SCHEDULER=STARTED"
+    );
+
+  } catch (_) {
+
+    console.error(
+      "USERNAME_RETENTION_SCHEDULER=UNAVAILABLE"
+    );
+  }
+}
+
 server.listen(parsedPort, HOST, () => {
+  prProductionOwnerReview.start();
+
+
+  initializeUsernameRetention();
+
   console.log("==================================");
   console.log("PAISARULE CLOUD API");
   console.log("SERVICE=" + SERVICE_ID);
@@ -1705,8 +2288,96 @@ server.listen(parsedPort, HOST, () => {
 });
 
 function shutdown() {
-  server.close(() => process.exit(0));
+
+  if (shutdownStarted) {
+    return;
+  }
+
+  shutdownStarted = true;
+
+  // Bound shutdown even when a database operation
+  // or HTTP connection cannot finish normally.
+  const hardStop = setTimeout(() => {
+
+    console.error("SERVER_SHUTDOWN_TIMEOUT");
+
+    process.exit(1);
+
+  }, 30000);
+
+  const retentionStop = usernameRetentionScheduler
+    ? usernameRetentionScheduler.stop()
+    : Promise.resolve();
+
+  const httpStop = new Promise((resolve, reject) => {
+
+    server.close(error => {
+
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
+    });
+
+    if (
+      typeof server.closeIdleConnections === "function"
+    ) {
+      server.closeIdleConnections();
+    }
+  });
+
+  Promise.allSettled([
+    retentionStop,
+    httpStop
+  ]).then(async outcomes => {
+
+    const failed = outcomes.some(
+      outcome => outcome.status === "rejected"
+    );
+
+    if (failed) {
+
+      throw new Error(
+        "SERVER_SHUTDOWN_COMPONENT_FAILED"
+      );
+    }
+
+    if (
+      dbPool &&
+      typeof dbPool.end === "function"
+    ) {
+      await dbPool.end();
+    }
+
+    if (
+      prMediaLockPool &&
+      typeof prMediaLockPool.end === "function"
+    ) {
+
+      await prMediaLockPool.end();
+
+    }
+
+    clearTimeout(hardStop);
+
+    console.log("SERVER_GRACEFUL_SHUTDOWN=COMPLETE");
+
+    process.exit(0);
+
+  }).catch(() => {
+
+    clearTimeout(hardStop);
+
+    console.error(
+      "SERVER_GRACEFUL_SHUTDOWN=FAILED"
+    );
+
+    process.exit(1);
+  });
 }
+
+// END PAISARULE_R481_E5_RETENTION_LIFECYCLE
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

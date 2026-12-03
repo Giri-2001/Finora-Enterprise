@@ -145,6 +145,14 @@ export class StorageManager {
   async initialize(
     configuration?: StorageConfiguration,
   ): Promise<StorageResult<void>> {
+    if (this.cloudOwnerMode) {
+
+      return {
+        success: false,
+        error: "Authenticated Cloud activation required."
+      };
+    }
+
     // PAISARULE_C125_R215_USB_ONLY_INITIALIZE
     // Owner business records must use the USB adapter.
     if (
@@ -194,7 +202,19 @@ export class StorageManager {
     // We do NOT switch to LOCAL.
     // --------------------------------------------------------
 
+    const initializationRevision = this.lifecycleRevision;
+
     const result = await adapter.initialize(this.configuration);
+
+    if (
+      initializationRevision !== this.lifecycleRevision ||
+      this.cloudOwnerMode
+    ) {
+      return {
+        success: false,
+        error: "Storage initialization superseded."
+      };
+    }
 
     this.initialized = result.success;
 
@@ -218,6 +238,14 @@ export class StorageManager {
   async selectStorageMode(
     storageMode: StorageMode,
   ): Promise<StorageResult<void>> {
+    if (this.cloudOwnerMode) {
+
+      return {
+        success: false,
+        error: "Cloud storage mode is locked."
+      };
+    }
+
     // PAISARULE_C125_R215_USB_ONLY_SELECTION
     if (storageMode !== StorageMode.USB) {
       return {
@@ -355,6 +383,15 @@ export class StorageManager {
       storageId?: string;
     },
   ): Promise<StorageResult<void>> {
+
+    if (this.cloudOwnerMode) {
+
+      return {
+        success: false,
+        error: "Use authenticated Cloud context activation."
+      };
+    }
+
         // FINORA_P1_706R_USB_SESSION_RESET
     // Changing branch/data context invalidates the previous USB binding.
     this.setAuthenticatedSessionId(undefined);
@@ -489,6 +526,16 @@ export class StorageManager {
   // ==========================================================
 
   async resetDataContext(): Promise<StorageResult<void>> {
+
+    if (this.cloudOwnerMode) {
+
+      this.clearAuthenticatedCloud();
+
+      return {
+        success: true
+      };
+    }
+
         // FINORA_P1_706R_USB_SESSION_RESET
     // Block stale USB requests during logout/context reset.
     this.setAuthenticatedSessionId(undefined);
@@ -620,8 +667,154 @@ export class StorageManager {
   // GET ACTIVE ADAPTER
   // ==========================================================
 
+  // PAISARULE D521 TASK6 R13 D R1
+  // Explicit authenticated Cloud activation.
+  // No USB or LOCAL fallback.
+
+  private cloudOwnerMode = false;
+
+  async activateAuthenticatedCloud(
+    scope: Readonly<{
+      ownerId: string;
+      businessId: string;
+      branchId: string;
+      binding: string;
+    }>
+  ): Promise<StorageResult<void>> {
+
+    if (
+      typeof window === "undefined" ||
+      window.location.origin !== "https://paisarule.com"
+    ) {
+
+      return {
+        success: false,
+        error: "Cloud origin not authorized."
+      };
+    }
+
+    const revision = ++this.lifecycleRevision;
+
+    this.cloudOwnerMode = true;
+    this.initialized = false;
+
+    this.setAuthenticatedSessionId(undefined);
+
+    cloudStorageAdapter.clearAuthenticatedCloudScope();
+
+    const configuration: StorageConfiguration = {
+
+      storageMode: StorageMode.CLOUD,
+      dataContext: DataContext.REAL,
+
+      ownerId: scope.ownerId,
+      businessId: scope.businessId,
+      branchId: scope.branchId
+
+    };
+
+    this.configuration = configuration;
+
+    try {
+
+      const result =
+        await cloudStorageAdapter.initialize(configuration);
+
+      if (
+        !result.success ||
+        revision !== this.lifecycleRevision
+      ) {
+
+        throw new Error(
+          "CLOUD_INITIALIZATION_FAILED"
+        );
+      }
+
+      await cloudStorageAdapter
+        .bindAuthenticatedCloudScope(scope);
+
+      if (revision !== this.lifecycleRevision) {
+
+        throw new Error(
+          "CLOUD_CONTEXT_CHANGED"
+        );
+      }
+
+      const probe = await cloudStorageAdapter.getAll({
+        entity: "CUSTOMER",
+        limit: 1
+      });
+
+      if (
+        !probe.success ||
+        !Array.isArray(probe.data) ||
+        revision !== this.lifecycleRevision
+      ) {
+
+        throw new Error(
+          "CLOUD_CUSTOMER_READ_NOT_READY"
+        );
+      }
+
+      this.initialized = true;
+
+      return {
+        success: true
+      };
+
+    } catch {
+
+      if (revision === this.lifecycleRevision) {
+
+        this.clearAuthenticatedCloud();
+      }
+
+      return {
+        success: false,
+        error: "Authenticated Cloud storage unavailable."
+      };
+    }
+  }
+
+  clearAuthenticatedCloud(): void {
+
+    if (!this.cloudOwnerMode) {
+      return;
+    }
+
+    this.lifecycleRevision++;
+    this.initialized = false;
+
+    this.setAuthenticatedSessionId(undefined);
+
+    cloudStorageAdapter.clearAuthenticatedCloudScope();
+
+    this.configuration = {
+
+      storageMode: StorageMode.CLOUD,
+      dataContext: DataContext.REAL
+
+    };
+
+    // Remain locked in CLOUD mode.
+    // Never fall back to USB or LOCAL.
+  }
+
   getActiveAdapter(): StorageAdapter | undefined {
-    // PAISARULE_C125_R217_ACTIVE_USB_ONLY
+    if (this.cloudOwnerMode) {
+
+      if (
+        !this.initialized ||
+        this.configuration.storageMode !== StorageMode.CLOUD
+      ) {
+        return undefined;
+      }
+
+      return cloudStorageAdapter;
+    }
+
+    // Original USB path preserved.
+
     if (this.configuration.storageMode !== StorageMode.USB) {
       return undefined;
     }
@@ -634,7 +827,14 @@ export class StorageManager {
   // ==========================================================
 
   getAdapter(storageMode: StorageMode): StorageAdapter | undefined {
-    // PAISARULE_C125_R217_LOOKUP_USB_ONLY
+    if (this.cloudOwnerMode) {
+
+      return storageMode === StorageMode.CLOUD &&
+        this.initialized
+        ? cloudStorageAdapter
+        : undefined;
+    }
+
     if (storageMode !== StorageMode.USB) {
       return undefined;
     }

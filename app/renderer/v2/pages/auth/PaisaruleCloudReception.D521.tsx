@@ -1,0 +1,1392 @@
+import SettingsPage from "../settings/SettingsPage";
+import ReportsPage from "../reports/ReportsPage";
+import AccountsOffice from "../accounts/AccountsOffice";
+import CollectionsOffice from "../collections/CollectionsOffice";
+import CollectionStudioPage from "../../components/collections/collectionStudio/CollectionStudioPage";
+
+import {
+  setPaisaruleAuthenticatedCloudContext,
+  clearPaisaruleAuthenticatedCloudContext
+} from "../../services/business/businessContextService";
+
+import AppShell from "../../layouts/AppShell";
+
+import CustomerDepartment
+  from "../../components/customers/hub/CustomerDepartment";
+
+import LoansPage
+  from "../loans/LoansPage";
+
+import PaisaruleCloudFooter
+  from "../reception/components/ReceptionFooter/PaisaruleCloudFooter.D521";
+
+import {
+  useEffect,
+  useRef,
+  useState
+} from "react";
+
+import ReceptionPage
+  from "../reception";
+
+import type {
+  OwnerCloudSession
+} from "./paisaruleOwnerAuthClient.D521";
+
+type Props = {
+  session: OwnerCloudSession;
+  onLogout: () => void;
+};
+
+type Phase =
+  | "CHECKING"
+  | "READY"
+  | "NETWORK_LOCK"
+  | "SESSION_LOCK";
+
+type Result =
+  | "OK"
+  | "INVALID"
+  | "UNAVAILABLE";
+
+const BASE = "/owner/auth/session";
+
+export default function PaisaruleCloudReception({
+
+  session,
+  onLogout
+
+}: Props) {
+
+  const [phase,setPhase] =
+    useState<Phase>("CHECKING");
+
+  const [page,setPage] =
+    useState<
+      "reception" |
+      "customerDepartment" |
+      "loans" |
+      "collections" |
+      "accounts" | "reports" | "settings"
+    >("reception");
+
+  const [collectionStudioOpen, setCollectionStudioOpen] =
+    useState(false);
+
+  const [collectionsRefreshKey, setCollectionsRefreshKey] =
+    useState(0);
+
+  const [cloudCollectionBusinessDate, setCloudCollectionBusinessDate] =
+    useState<string | undefined>(undefined);
+
+  const customerWizardOpenRef = useRef(false);
+
+  const [loansRefreshKey, setLoansRefreshKey] =
+    useState(0);
+
+  const [cloudLoanBusinessDate, setCloudLoanBusinessDate] =
+    useState<string | undefined>(undefined);
+
+  useEffect(() => {
+
+    if (page !== "loans" || phase !== "READY") {
+      setCloudLoanBusinessDate(undefined);
+      return;
+    }
+
+    function handleLoanBusinessDateChanged(event: Event): void {
+
+      const selectedDate =
+        (event as CustomEvent<{ businessDate?: string }>)
+          .detail?.businessDate;
+
+      if (
+        typeof selectedDate !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
+      ) {
+        return;
+      }
+
+      const parsedDate =
+        new Date(`${selectedDate}T00:00:00.000Z`);
+
+      if (
+        !Number.isFinite(parsedDate.getTime()) ||
+        parsedDate.toISOString().slice(0, 10) !== selectedDate
+      ) {
+        return;
+      }
+
+      const now = new Date();
+
+      const today =
+        String(now.getFullYear()).padStart(4, "0") +
+        "-" +
+        String(now.getMonth() + 1).padStart(2, "0") +
+        "-" +
+        String(now.getDate()).padStart(2, "0");
+
+      if (
+        selectedDate < "2026-01-01" ||
+        selectedDate > today
+      ) {
+        return;
+      }
+
+      setCloudLoanBusinessDate(selectedDate);
+    }
+
+    window.addEventListener(
+      "PAISARULE_LOAN_BUSINESS_DATE_CHANGED",
+      handleLoanBusinessDateChanged
+    );
+
+    return () => {
+      window.removeEventListener(
+        "PAISARULE_LOAN_BUSINESS_DATE_CHANGED",
+        handleLoanBusinessDateChanged
+      );
+    };
+
+  }, [page, phase]);
+
+  const customerWorkDeskOpenRef = useRef(false);
+
+  useEffect(() => {
+
+    const opened = () => {
+      customerWorkDeskOpenRef.current = true;
+    };
+
+    const closed = () => {
+      customerWorkDeskOpenRef.current = false;
+    };
+
+    window.addEventListener(
+      "PAISARULE_CUSTOMER_WORKDESK_OPEN",
+      opened
+    );
+
+    window.addEventListener(
+      "PAISARULE_CUSTOMER_WORKDESK_CLOSE",
+      closed
+    );
+
+    return () => {
+
+      window.removeEventListener(
+        "PAISARULE_CUSTOMER_WORKDESK_OPEN",
+        opened
+      );
+
+      window.removeEventListener(
+        "PAISARULE_CUSTOMER_WORKDESK_CLOSE",
+        closed
+      );
+
+      customerWorkDeskOpenRef.current = false;
+
+    };
+
+  }, []);
+
+  useEffect(() => {
+
+    const opened = () => {
+      customerWizardOpenRef.current = true;
+    };
+
+    const closed = () => {
+      customerWizardOpenRef.current = false;
+    };
+
+    window.addEventListener(
+      "FINORA_CUSTOMER_WIZARD_OPEN",
+      opened
+    );
+
+    window.addEventListener(
+      "FINORA_CUSTOMER_WIZARD_CLOSE",
+      closed
+    );
+
+    return () => {
+
+      window.removeEventListener(
+        "FINORA_CUSTOMER_WIZARD_OPEN",
+        opened
+      );
+
+      window.removeEventListener(
+        "FINORA_CUSTOMER_WIZARD_CLOSE",
+        closed
+      );
+
+      customerWizardOpenRef.current = false;
+
+    };
+
+  }, []);
+
+  useEffect(() => {
+
+    if (page !== "collections" || phase !== "READY") {
+      setCollectionStudioOpen(false);
+      return;
+    }
+
+    function handleCollectionStudioOpen(): void {
+
+      if (
+        !cloudBusinessRef.current ||
+        logoutRef.current ||
+        logoutPendingRef.current
+      ) {
+        return;
+      }
+
+      window.sessionStorage.removeItem(
+        "finora:receipt-page:collections"
+      );
+
+      setCollectionStudioOpen(true);
+    }
+
+    window.addEventListener(
+      "FINORA_V2_OPEN_COLLECTION_STUDIO",
+      handleCollectionStudioOpen
+    );
+
+    return () => {
+      window.removeEventListener(
+        "FINORA_V2_OPEN_COLLECTION_STUDIO",
+        handleCollectionStudioOpen
+      );
+    };
+
+  }, [page, phase]);
+
+  useEffect(() => {
+
+    if (
+      page !== "collections" ||
+      !collectionStudioOpen ||
+      phase !== "READY"
+    ) {
+
+      setCloudCollectionBusinessDate(undefined);
+      return;
+    }
+
+    function handleCollectionDateChanged(event: Event): void {
+
+      const date = (
+        event as CustomEvent<{businessDate?: string}>
+      ).detail?.businessDate;
+
+      if (
+        typeof date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date)
+      ) {
+        return;
+      }
+
+      const parsed = new Date(date + "T00:00:00.000Z");
+
+      if (
+        !Number.isFinite(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== date
+      ) {
+        return;
+      }
+
+      const now = new Date();
+
+      const today =
+        String(now.getFullYear()).padStart(4, "0") +
+        "-" + String(now.getMonth() + 1).padStart(2, "0") +
+        "-" + String(now.getDate()).padStart(2, "0");
+
+      if (date > today) {
+        return;
+      }
+
+      setCloudCollectionBusinessDate(date);
+    }
+
+    window.addEventListener(
+      "PAISARULE_COLLECTION_BUSINESS_DATE_CHANGED",
+      handleCollectionDateChanged
+    );
+
+    return () => {
+      window.removeEventListener(
+        "PAISARULE_COLLECTION_BUSINESS_DATE_CHANGED",
+        handleCollectionDateChanged
+      );
+    };
+
+  }, [page, collectionStudioOpen, phase]);
+
+  const [pageRefreshKey, setPageRefreshKey] = useState<number>(0);
+
+  function handleRefreshCurrentPage(): void {
+    if (page === "customerDepartment") {
+      window.dispatchEvent(
+        new CustomEvent(
+          "FINORA_V2_CUSTOMER_DEPARTMENT_REFRESH",
+        ),
+      );
+
+      return;
+    }
+
+    // PAISARULE_C129_R19_COLLECTION_BRAND_EVENT
+    // Keep the active Collections workspace mounted.
+    // The workspace listener will refresh data without navigation.
+    if (page === "collections" && collectionStudioOpen) {
+      window.dispatchEvent(
+        new CustomEvent("PAISARULE_COLLECTION_BRAND_REFRESH"),
+      );
+      return;
+    }
+
+    setPageRefreshKey(
+      (currentKey) => currentKey + 1,
+    );
+  }
+
+  function navigateCloudPage(target:string){
+
+    if (target === "settings") {
+
+      if (
+        phase !== "READY" ||
+        !cloudBusinessRef.current ||
+        logoutRef.current ||
+        logoutPendingRef.current
+      ) {
+        return;
+      }
+
+      setMessage("");
+      setPage("settings");
+      return;
+    }
+
+    if (target === "reports") {
+
+      if (
+        phase !== "READY" ||
+        !cloudBusinessRef.current ||
+        logoutRef.current ||
+        logoutPendingRef.current
+      ) {
+        return;
+      }
+
+      setMessage("");
+      setPage("reports");
+      return;
+    }
+
+    if (target === "accounts") {
+
+      if (
+        phase !== "READY" ||
+        !cloudBusinessRef.current ||
+        logoutRef.current ||
+        logoutPendingRef.current
+      ) {
+        return;
+      }
+
+      setMessage("");
+      setPage("accounts");
+      return;
+    }
+
+    if (target === "collections") {
+
+      if (
+        phase !== "READY" ||
+        !cloudBusinessRef.current ||
+        logoutRef.current ||
+        logoutPendingRef.current
+      ) {
+        return;
+      }
+
+      if (page !== "collections") {
+
+        window.sessionStorage.removeItem(
+          "finora:receipt-page:collections"
+        );
+
+        setCollectionStudioOpen(false);
+
+        setCollectionsRefreshKey(
+          (previous) => previous + 1
+        );
+      }
+
+      setMessage("");
+      setPage("collections");
+      return;
+    }
+
+    if (target === "loans") {
+
+      if (
+        phase !== "READY" ||
+        !cloudBusinessRef.current ||
+        logoutRef.current ||
+        logoutPendingRef.current
+      ) {
+        return;
+      }
+
+      if (page !== "loans") {
+        window.sessionStorage.removeItem(
+          "finora:receipt-page:loans"
+        );
+
+        window.sessionStorage.setItem(
+          "FINORA_LOANS_ACTIVE_WORKSPACE",
+          "LOANS_OFFICE"
+        );
+
+        setLoansRefreshKey(
+          previous => previous + 1
+        );
+      }
+
+      setMessage("");
+      setPage("loans");
+
+      return;
+    }
+
+    if(target==="customers" || target==="customerDepartment"){
+
+      if(phase!=="READY" || !cloudBusinessRef.current ||
+        logoutRef.current || logoutPendingRef.current){
+
+        return;
+      }
+
+      setMessage("");
+      setPage("customerDepartment");
+
+      return;
+    }
+
+    if(target==="reception"){
+
+      setCollectionStudioOpen(false);
+
+      window.sessionStorage.removeItem(
+        "finora:receipt-page:collections"
+      );
+
+      window.sessionStorage.removeItem(
+        "finora:receipt-page:loans"
+      );
+
+      window.sessionStorage.removeItem(
+        "FINORA_LOANS_ACTIVE_WORKSPACE"
+      );
+
+      customerWorkDeskOpenRef.current = false;
+
+      customerWizardOpenRef.current = false;
+
+      setMessage("");
+      setPage("reception");
+
+      return;
+    }
+
+    setMessage(
+      "This department will be available after Cloud Storage integration."
+    );
+  }
+
+  const [message,setMessage] =
+    useState("");
+
+  const [loggingOut,setLoggingOut] =
+    useState(false);
+
+  const [expiresAt,setExpiresAt] =
+    useState(session.expiresAt);
+
+  const [retry,setRetry] =
+    useState(0);
+
+  const cloudBusinessRef=useRef<string|null>(null);
+
+  function invalidateCloudContext(){
+
+    setCloudCollectionBusinessDate(undefined);
+
+    setCollectionStudioOpen(false);
+
+    window.sessionStorage.removeItem(
+      "finora:receipt-page:collections"
+    );
+
+    setCloudLoanBusinessDate(undefined);
+
+    window.sessionStorage.removeItem(
+      "finora:receipt-page:loans"
+    );
+
+    window.sessionStorage.removeItem(
+      "FINORA_LOANS_ACTIVE_WORKSPACE"
+    );
+
+    customerWorkDeskOpenRef.current = false;
+
+    customerWizardOpenRef.current = false;
+
+    cloudBusinessRef.current=null;
+
+    setPage("reception");
+
+    clearPaisaruleAuthenticatedCloudContext();
+  }
+
+  const logoutRef=useRef(false);
+
+  const logoutPendingRef=useRef(false);
+
+  const mountedRef=useRef(false);
+
+  const requestRef=useRef<
+    AbortController | null
+  >(null);
+
+  async function request(
+    operation: "validate" | "touch" | "logout",
+    signal: AbortSignal
+  ): Promise<Result> {
+
+    if(
+      window.location.origin !==
+        "https://paisarule.com"
+    )return "INVALID";
+
+    const path=operation==="validate"
+      ?BASE
+      :BASE+"/"+operation;
+
+    try {
+
+      const response=await fetch(path,{
+
+        method:operation==="validate"
+          ?"GET"
+          :"POST",
+
+        headers:{
+
+          Accept:"application/json",
+
+          "X-Paisarule-Session-Binding":session.binding
+        },
+
+        credentials:"same-origin",
+
+        cache:"no-store",
+
+        redirect:"error",
+
+        referrerPolicy:"no-referrer",
+
+        signal
+      });
+
+      if(response.status===401 || response.status===409){
+
+        return "INVALID";
+      }
+
+      if(response.status!==200){
+
+        return "UNAVAILABLE";
+      }
+
+      const data=await response.json();
+
+      if(data?.success!==true){
+
+        return "UNAVAILABLE";
+      }
+
+      if(operation==="logout"){
+
+        return data.status==="OWNER_LOGGED_OUT"
+          ?"OK"
+          :"UNAVAILABLE";
+      }
+
+      const expected=operation==="validate"
+        ?"OWNER_SESSION_VALID"
+        :"OWNER_SESSION_RENEWED";
+
+      if(
+
+        data.status!==expected ||
+
+        data.role!=="OWNER" || data.binding!==session.binding ||
+
+        data.ownerId!==session.ownerId ||
+
+        data.branchId!==session.branchId ||
+
+        typeof data.databaseNow!=="string" ||
+
+        typeof data.expiresAt!=="string" ||
+
+        !Number.isFinite(
+          Date.parse(data.databaseNow)
+        ) ||
+
+        !Number.isFinite(
+          Date.parse(data.expiresAt)
+        ) ||
+
+        Date.parse(data.expiresAt)<=
+          Date.parse(data.databaseNow)
+
+      ){
+
+        return "INVALID";
+      }
+
+      if(signal.aborted || !mountedRef.current ||
+        logoutRef.current || logoutPendingRef.current){
+
+        return "UNAVAILABLE";
+      }
+
+      if(operation==="validate"){
+
+        const businessId=data.businessId;
+
+        if(
+          typeof businessId!=="string" ||
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(businessId)
+        ){
+
+          return "INVALID";
+        }
+
+        if(
+          cloudBusinessRef.current!==null &&
+          cloudBusinessRef.current!==businessId
+        ){
+
+          invalidateCloudContext();
+
+          return "INVALID";
+        }
+
+        if(cloudBusinessRef.current===null){
+
+          const abortActivation=()=>{
+
+            invalidateCloudContext();
+          };
+
+          signal.addEventListener(
+            "abort",
+            abortActivation,
+            {once:true}
+          );
+
+          try{
+
+            const activated=
+              await setPaisaruleAuthenticatedCloudContext({
+
+                ownerId:session.ownerId,
+
+                businessId,
+
+                branchId:session.branchId,
+
+                binding:session.binding
+
+              });
+
+            if(
+              signal.aborted ||
+              !mountedRef.current ||
+              logoutRef.current ||
+              logoutPendingRef.current
+            ){
+
+              return "UNAVAILABLE";
+            }
+
+            if(!activated.success){
+
+              invalidateCloudContext();
+
+              return "UNAVAILABLE";
+            }
+
+            cloudBusinessRef.current=businessId;
+
+          }finally{
+
+            signal.removeEventListener(
+              "abort",
+              abortActivation
+            );
+          }
+        }
+      }
+
+      if(mountedRef.current && !signal.aborted){
+
+        setExpiresAt(data.expiresAt);
+      }
+
+      return "OK";
+
+    }catch{
+
+      return "UNAVAILABLE";
+    }
+  }
+
+  useEffect(()=>{
+
+    mountedRef.current=true;
+
+    let active=true;
+
+    let busy=false;
+
+    let authorized=false;
+
+    let terminal=false;
+
+    let lastTouch=performance.now();
+
+    let timeout:
+      ReturnType<typeof setTimeout> | null=null;
+
+    async function check(
+
+      operation:"validate"|"touch"
+
+    ){
+
+      if(
+
+        !active ||
+        busy ||
+        terminal ||
+        logoutRef.current ||
+        logoutPendingRef.current
+      )return;
+
+      if(operation==="touch"&&!authorized){
+
+        return;
+      }
+
+      busy=true;
+
+      const controller=new AbortController();
+
+      requestRef.current=controller;
+
+      timeout=setTimeout(()=>{
+
+        controller.abort();
+
+      },15000);
+
+      try{
+
+        const result=await request(
+          operation,
+          controller.signal
+        );
+
+        if(!active || logoutRef.current || logoutPendingRef.current)return;
+
+        if(result==="OK"){
+
+          authorized=true;
+
+          setPhase("READY");
+
+        }else if(result==="INVALID"){
+
+          authorized=false;
+
+          terminal=true;
+
+          invalidateCloudContext();
+
+          setPhase("SESSION_LOCK");
+
+          onLogout();
+
+        }else{
+
+          authorized=false;
+
+          invalidateCloudContext();
+
+          setPhase("NETWORK_LOCK");
+        }
+
+      }finally{
+
+        if(timeout!==null){
+
+          clearTimeout(timeout);
+
+          timeout=null;
+        }
+
+        if(requestRef.current===controller){
+
+          requestRef.current=null;
+        }
+
+        busy=false;
+      }
+    }
+
+    const activity=(event:Event)=>{
+
+      if(
+
+        !event.isTrusted ||
+
+        !authorized ||
+
+        terminal ||
+
+        busy ||
+
+        logoutRef.current ||
+        logoutPendingRef.current ||
+        document.visibilityState!=="visible"
+
+      )return;
+
+      const now=performance.now();
+
+      if(now-lastTouch<30000)return;
+
+      lastTouch=now;
+
+      void check("touch");
+    };
+
+    const validate=()=>{
+
+      if(document.visibilityState==="visible"){
+
+        void check("validate");
+      }
+    };
+
+    const resume=()=>{
+
+      if(
+
+        active &&
+        !busy &&
+        !terminal &&
+        !logoutRef.current &&
+        !logoutPendingRef.current &&
+        document.visibilityState==="visible"
+
+      ){
+
+        authorized=false;
+
+        // Revalidate silently on focus or visibility change.
+        // Keep the current page mounted while checking.
+        void check("validate");
+      }
+    };
+
+    const events=[
+      "pointerdown",
+      "keydown",
+      "input",
+      "wheel",
+      "touchstart"
+    ];
+
+    for(const event of events){
+
+      window.addEventListener(
+        event,
+        activity,
+        {passive:true}
+      );
+    }
+
+    document.addEventListener(
+      "visibilitychange",resume
+    );
+
+    window.addEventListener("focus",resume);
+
+    const interval=window.setInterval(
+      validate,
+      30000
+    );
+
+    // Initial verification never renews expiry.
+
+    void check("validate");
+
+    return ()=>{
+
+      active=false;
+
+      mountedRef.current=false;
+
+      requestRef.current?.abort();
+
+      invalidateCloudContext();
+
+      if(timeout!==null){
+
+        clearTimeout(timeout);
+      }
+
+      clearInterval(interval);
+
+      for(const event of events){
+
+        window.removeEventListener(
+          event,activity
+        );
+      }
+
+      document.removeEventListener(
+        "visibilitychange",resume
+      );
+
+      window.removeEventListener(
+        "focus",resume
+      );
+    };
+
+  },[session.binding,retry]);
+
+  async function logout(){
+
+    if(logoutRef.current)return;
+
+    logoutRef.current=true;
+
+    logoutPendingRef.current=true;
+
+    invalidateCloudContext();
+
+    setLoggingOut(true);
+
+    setPhase("CHECKING");
+
+    setMessage("");
+
+    requestRef.current?.abort();
+
+    const controller=new AbortController();
+
+    const timer=setTimeout(()=>{
+
+      controller.abort();
+
+    },15000);
+
+    try{
+
+      const result=await request(
+        "logout",
+        controller.signal
+      );
+
+      if(result==="OK" || result==="INVALID"){
+
+        onLogout();
+
+        return;
+      }
+
+      setPhase("NETWORK_LOCK");
+
+      setMessage(
+        "Logout could not be confirmed. Please retry."
+      );
+
+    }finally{
+
+      clearTimeout(timer);
+
+      logoutRef.current=false;
+
+      if(mountedRef.current){
+
+        setLoggingOut(false);
+      }
+    }
+  }
+
+  if(phase!=="READY"){
+
+    return (
+
+      <main style={{
+
+        minHeight:"100dvh",
+
+        display:"grid",
+
+        placeItems:"center",
+
+        padding:24,
+
+        background:"#101827",
+
+        color:"#ffffff"
+
+      }}>
+
+        <section style={{
+
+          maxWidth:460,
+
+          textAlign:"center"
+
+        }}>
+
+          <h2>PAISARULE</h2>
+
+          <p>
+            {
+              loggingOut
+                ?"Signing out securely..."
+                :phase==="CHECKING"
+                  ?"Verifying Cloud session..."
+                  :phase==="SESSION_LOCK"
+                    ?"Cloud session is no longer valid."
+                    :"Cloud connection unavailable."
+            }
+          </p>
+
+          {message && <p role="status">{message}</p>}
+
+          {!loggingOut && !logoutPendingRef.current && phase==="NETWORK_LOCK" && (
+
+            <button
+              type="button"
+              onClick={()=>{
+
+                setPhase("CHECKING");
+
+                setRetry(value=>value+1);
+              }}
+            >
+              Retry Connection
+            </button>
+          )}
+
+          {!loggingOut && phase!=="CHECKING" && (
+
+            <button
+              type="button"
+              onClick={()=>void logout()}
+            >
+              Sign Out
+            </button>
+          )}
+
+        </section>
+
+      </main>
+    );
+  }
+
+  return (
+
+    <div style={{
+
+      width:"100%",
+
+      height:"100dvh",
+
+      minHeight:0,
+
+      overflow:"hidden"
+
+    }}>
+
+      <AppShell
+            cloudBusinessName={session.businessName ?? ""}
+            cloudBusinessDate={
+              (page === "loans"
+                ? cloudLoanBusinessDate
+                : page === "collections" && collectionStudioOpen
+                  ? cloudCollectionBusinessDate
+                  : undefined) ?? (
+                session.loginAt
+                ? (() => {
+                    const parts = new Intl.DateTimeFormat(
+                      "en-CA",
+                      {
+                        timeZone: "Asia/Kolkata",
+                        year: "numeric",
+                        month: "2-digit",
+                        day: "2-digit"
+                      }
+                    ).formatToParts(
+                      new Date(session.loginAt)
+                    );
+
+                    const part = (type: string) =>
+                      parts.find(item => item.type === type)?.value ?? "";
+
+                    return `${part("year")}-${part("month")}-${part("day")}`;
+                  })()
+                : undefined
+              )
+            }
+
+        cloudPreview={true}
+
+        page={page}
+
+        pageRefreshKey={pageRefreshKey}
+
+        canGoBack={
+          page === "customerDepartment" ||
+          page === "loans" ||
+          page === "collections" ||
+          page === "accounts" ||
+          page === "reports" || page === "settings"
+        }
+
+        onBack={()=>{
+
+          if (page === "reports" || page === "settings") {
+
+            navigateCloudPage("reception");
+            return;
+          }
+
+          if (page === "accounts") {
+
+            navigateCloudPage("reception");
+            return;
+          }
+
+          if (page === "collections") {
+
+            if (
+              window.sessionStorage.getItem(
+                "finora:receipt-page:collections"
+              ) === "1"
+            ) {
+
+              window.sessionStorage.removeItem(
+                "finora:receipt-page:collections"
+              );
+
+              setCollectionsRefreshKey(
+                (previous) => previous + 1
+              );
+
+              return;
+            }
+
+            if (collectionStudioOpen) {
+
+              setCollectionStudioOpen(false);
+
+              setCollectionsRefreshKey(
+                (previous) => previous + 1
+              );
+
+              return;
+            }
+
+            navigateCloudPage("reception");
+            return;
+          }
+
+          if (page === "loans") {
+
+            if (
+              window.sessionStorage.getItem(
+                "finora:receipt-page:loans"
+              ) === "1"
+            ) {
+
+              window.sessionStorage.removeItem(
+                "finora:receipt-page:loans"
+              );
+
+              setLoansRefreshKey(
+                previous => previous + 1
+              );
+
+              return;
+            }
+
+            const loansBackEvent = new CustomEvent(
+              "FINORA_V2_LOANS_GLOBAL_BACK",
+              { cancelable: true }
+            );
+
+            if (!window.dispatchEvent(loansBackEvent)) {
+              return;
+            }
+
+            navigateCloudPage("reception");
+            return;
+          }
+          if (
+            page==="customerDepartment" &&
+            customerWorkDeskOpenRef.current &&
+            !customerWizardOpenRef.current
+          ) {
+
+            window.dispatchEvent(
+              new CustomEvent(
+                "PAISARULE_CUSTOMER_WORKDESK_BACK"
+              )
+            );
+
+            return;
+          }
+
+          if (
+            page==="customerDepartment" &&
+            customerWizardOpenRef.current
+          ) {
+            window.dispatchEvent(
+              new CustomEvent(
+                "FINORA_CUSTOMER_WIZARD_GLOBAL_BACK"
+              )
+            );
+            return;
+          }
+
+          navigateCloudPage("reception");
+        }}
+
+        onNavigate={navigateCloudPage}
+
+        onRefreshCurrentPage={handleRefreshCurrentPage}
+
+        onLogout={()=>void logout()}
+
+        onNotificationsClick={()=>{
+
+          setMessage(
+            "Cloud notifications are not connected yet."
+          );
+        }}
+
+        onWalletClick={()=>{
+
+          setMessage(
+            "Subscription and payment integration is pending."
+          );
+        }}
+
+      >
+
+        {message && (
+
+          <p role="status" style={{
+
+            margin:0,
+
+            padding:12,
+
+            textAlign:"center"
+
+          }}>
+
+            {message}
+
+          </p>
+        )}
+
+        {page==="customerDepartment" ? (
+
+          <CustomerDepartment
+            authenticatedCloud={true}
+            companyName={session.businessName ?? ""}
+          />
+
+        ) : page === "loans" ? (
+
+          <LoansPage key={loansRefreshKey} authenticatedCloud={true} />
+
+        ) : page === "collections" ? (
+
+          collectionStudioOpen ? (
+
+            <CollectionStudioPage />
+
+          ) : (
+
+            <CollectionsOffice
+              key={collectionsRefreshKey}
+              collectionCreateDisabled={false}
+            />
+
+          )
+
+        ) : page === "accounts" ? (
+
+          <AccountsOffice />
+
+        ) : page === "settings" ? (
+
+          <SettingsPage cloudBinding={session.binding} />
+
+        ) : page === "reports" ? (
+
+          <ReportsPage />
+
+        ) : (
+
+          <ReceptionPage
+              cloudOwnerName={session.ownerName ?? ""}
+
+          onNavigate={navigateCloudPage}
+
+          footerOverride={
+
+            <PaisaruleCloudFooter
+              expiresAt={expiresAt}
+            />
+          }
+        />
+
+        )}
+
+      </AppShell>
+
+    </div>
+  );
+}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 /* ===========================================================
    FINORA ENTERPRISE OS™
 
@@ -40,6 +41,8 @@ import type {
 =========================================================== */
 
 export interface ReceptionPageProps {
+  cloudOwnerName?: string;
+  footerOverride?: ReactNode;
 
   onNavigate?: (
     department: DepartmentId,
@@ -53,6 +56,8 @@ export interface ReceptionPageProps {
 =========================================================== */
 
 export default function ReceptionPage({
+  cloudOwnerName,
+  footerOverride,
 
   onNavigate,
 
@@ -129,6 +134,7 @@ export default function ReceptionPage({
     <main style={pageStyle}>
 
       <ReceptionHall
+        cloudOwnerName={cloudOwnerName}
 
         onDoorClick={
           handleDoorClick
@@ -136,7 +142,7 @@ export default function ReceptionPage({
 
       />
 
-      <ReceptionFooter />
+      {footerOverride ?? <ReceptionFooter />}
 
     </main>
 

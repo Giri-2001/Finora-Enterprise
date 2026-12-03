@@ -139,7 +139,11 @@ export default function CustomerHangerRail({
 
   onCustomerSelect,
 
-}: CustomerHangerRailProps) {
+  financialDataAvailable = true,
+
+}: CustomerHangerRailProps & {
+  financialDataAvailable?: boolean;
+}) {
 
 
   /* =========================================================
@@ -528,6 +532,8 @@ export default function CustomerHangerRail({
                     }
 
                     companyName={companyName}
+
+                    financialDataAvailable={financialDataAvailable}
 
                     branchName={branchName}
 

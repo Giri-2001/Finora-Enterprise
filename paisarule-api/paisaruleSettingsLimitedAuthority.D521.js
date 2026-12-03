@@ -1,0 +1,112 @@
+"use strict";
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const ROUTES = new Set([
+  "/owner/settings/business",
+  "/owner/settings/branch",
+  "/owner/settings/profile",
+  "/owner/settings/numbering",
+  "/owner/settings/gold-storage"
+]);
+
+function validUuid(value) {
+  return typeof value === "string" &&
+    UUID.test(value);
+}
+
+function createLimitedSettingsWriteAuthority({
+  env = process.env,
+  now = Date.now
+} = {}) {
+
+  return async function authorizeWrite(scope,req) {
+
+    if (
+      env.PAISARULE_SETTINGS_LIMITED_TEST_ENABLED !== "1"
+    ) {
+      return false;
+    }
+
+    const allowed = [
+      env.PAISARULE_SETTINGS_TEST_OWNER_ID,
+      env.PAISARULE_SETTINGS_TEST_BUSINESS_ID,
+      env.PAISARULE_SETTINGS_TEST_BRANCH_ID
+    ];
+
+    if (!allowed.every(validUuid)) {
+      return false;
+    }
+
+    if (
+      !scope ||
+      typeof scope !== "object"
+    ) {
+      return false;
+    }
+
+    const actual = [
+      scope.ownerId,
+      scope.businessId,
+      scope.branchId
+    ];
+
+    if (!actual.every(validUuid)) {
+      return false;
+    }
+
+    if (
+      actual.some((value,index)=>
+        value.toLowerCase() !==
+        allowed[index].toLowerCase()
+      )
+    ) {
+      return false;
+    }
+
+    const expiresAt =
+      env.PAISARULE_SETTINGS_TEST_EXPIRES_AT;
+
+    if (
+      typeof expiresAt !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+        .test(expiresAt)
+    ) {
+      return false;
+    }
+
+    const expiry = Date.parse(expiresAt);
+    const current = now();
+
+    if (
+      !Number.isFinite(expiry) ||
+      !Number.isFinite(current) ||
+      new Date(expiry).toISOString() !== expiresAt ||
+      expiry <= current ||
+      expiry-current > 24*60*60*1000
+    ) {
+      return false;
+    }
+
+    if (
+      !req ||
+      req.method !== "PUT" ||
+      !ROUTES.has(req.url)
+    ) {
+      return false;
+    }
+
+    // Authentication and signed request verification
+    // are performed by the existing Settings HTTP layer.
+    // No subscription or payment status is fabricated.
+
+    return true;
+
+  };
+
+}
+
+module.exports = Object.freeze({
+  createLimitedSettingsWriteAuthority
+});

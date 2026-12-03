@@ -1,0 +1,96 @@
+button[data-pr-review-button] {
+  appearance: none;
+  box-sizing: border-box;
+  min-height: 46px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color .15s ease,
+              border-color .15s ease,
+              box-shadow .15s ease;
+}
+
+button[data-pr-review-button="cancel"] {
+  background: #25364c !important;
+  color: #e2e8f0 !important;
+  border: 1px solid #475569 !important;
+}
+
+button[data-pr-review-decision="approve"] {
+  background: #08765b !important;
+  color: #ffffff !important;
+  border: 1px solid #10b981 !important;
+}
+
+button[data-pr-review-decision="reject"] {
+  background: #991b1b !important;
+  color: #ffffff !important;
+  border: 1px solid #ef4444 !important;
+}
+
+button[data-pr-review-button]:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+button[data-pr-review-button]:disabled {
+  opacity: .48 !important;
+  cursor: not-allowed !important;
+  filter: none !important;
+  box-shadow: none !important;
+}
+
+button[data-pr-review-button]:focus-visible {
+  outline: 2px solid #d4af66 !important;
+  outline-offset: 3px;
+}
+
+textarea[data-pr-review-input="reason"] {
+  appearance: none;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  padding: 14px 16px;
+  background: #101b2d !important;
+  color: #f1f5f9 !important;
+  border: 1px solid #40536d !important;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  resize: vertical;
+  caret-color: #e2e8f0;
+}
+
+textarea[data-pr-review-input="reason"]::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+textarea[data-pr-review-input="reason"]:focus {
+  outline: none;
+  border-color: #60a5fa !important;
+  box-shadow: 0 0 0 3px rgba(96,165,250,.15);
+}
+
+textarea[data-pr-review-input="reason"] + div,
+textarea[data-pr-review-input="reason"] + small,
+textarea[data-pr-review-input="reason"] + p,
+textarea[data-pr-review-input="reason"] + span {
+  display: block;
+  text-align: right;
+  color: #94a3b8;
+  font-size: 12px;
+  padding-top: 5px;
+}
+
+@media (max-width: 480px) {
+  button[data-pr-review-button] {
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+}

@@ -36,6 +36,14 @@ import {
 
 interface CustomerPhotoUploaderProps {
 
+  onOriginalFileChange?: (
+    file: File | null
+  ) => void;
+
+  originalFileRequired?: boolean;
+
+  photoBusy?: boolean;
+
   imageUrl: string;
 
   onImageChange: (
@@ -54,6 +62,9 @@ export default function CustomerPhotoUploader({
 
   onImageChange,
 
+  onOriginalFileChange,
+  originalFileRequired = false,
+  photoBusy = false,
 }: CustomerPhotoUploaderProps) {
 
   /* =========================================================
@@ -72,6 +83,31 @@ export default function CustomerPhotoUploader({
       return;
 
     }
+
+    if (photoBusy) {
+      return;
+    }
+
+    if (onOriginalFileChange) {
+
+      // Preserve the selected original File.
+      // No Base64, compression, resize or transcoding.
+
+      event.target.value = "";
+
+      onOriginalFileChange(file);
+
+      return;
+    }
+
+    if (originalFileRequired) {
+
+      event.target.value = "";
+
+      return;
+    }
+
+    // Existing legacy caller compatibility only.
 
     const reader =
       new FileReader();
@@ -93,6 +129,21 @@ export default function CustomerPhotoUploader({
   ========================================================= */
 
   function removePhoto(): void {
+
+    if (photoBusy) {
+      return;
+    }
+
+    if (onOriginalFileChange) {
+
+      onOriginalFileChange(null);
+
+      return;
+    }
+
+    if (originalFileRequired) {
+      return;
+    }
 
     onImageChange("");
 
@@ -186,7 +237,7 @@ export default function CustomerPhotoUploader({
 
               type="file"
 
-              accept="image/*"
+              accept="image/*" disabled={photoBusy || (originalFileRequired && !onOriginalFileChange)}
 
               style={
                 hiddenInputStyle
@@ -204,7 +255,7 @@ export default function CustomerPhotoUploader({
 
             <button
 
-              type="button"
+              type="button" disabled={photoBusy || (originalFileRequired && !onOriginalFileChange)}
 
               style={
                 removeButtonStyle

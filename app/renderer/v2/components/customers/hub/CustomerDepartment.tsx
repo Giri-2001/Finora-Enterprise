@@ -1,4 +1,9 @@
-﻿// ============================================================
+
+
+
+import type { CustomerProfile } from "../../../types/customers";
+
+// ============================================================
 // FINORA ENTERPRISE OS™
 //
 // CUSTOMER DEPARTMENT™
@@ -58,10 +63,11 @@ import CustomerWizard from "../wizard/CustomerWizard";
 import {
   getCustomers,
   hydrateCustomersFromStorage,
+  hydrateCustomers,
   clearCustomerCache,
 } from "../../../store/customers/customer.store";
 
-import customerOfficeMapper from "../office/CustomerOfficeController/mappers/customerOfficeMapper";
+import customerOfficeMapper, { mapCloudCustomerIdentity } from "../office/CustomerOfficeController/mappers/customerOfficeMapper";
 
 import type { OfficeCustomer } from "../office/CustomerOffice/types";
 
@@ -158,6 +164,7 @@ function getAuthenticatedStorageMode(): StorageMode {
 // ============================================================
 
 interface CustomerDepartmentProps {
+  authenticatedCloud?: boolean;
   companyName?: string;
 
   branchName?: string;
@@ -167,6 +174,7 @@ interface CustomerDepartmentProps {
 
 
 export default function CustomerDepartment({
+  authenticatedCloud = false,
   companyName,
 
   branchName,
@@ -194,6 +202,10 @@ export default function CustomerDepartment({
   useEffect(() => {
     let active = true;
     setVerifiedCardBusiness(null);
+
+    if (authenticatedCloud) {
+      return () => { active = false; };
+    }
 
     if (!cardOwnerId || !cardBusinessId || !cardBranchId) {
       return () => { active = false; };
@@ -223,9 +235,11 @@ export default function CustomerDepartment({
     })();
 
     return () => { active = false; };
-  }, [cardScopeKey]);
+  }, [cardScopeKey, authenticatedCloud]);
 
-  const resolvedCardCompanyName =
+  const resolvedCardCompanyName = authenticatedCloud
+    ? (companyName ?? "")
+    :
     verifiedCardBusiness?.scopeKey === cardScopeKey
       ? verifiedCardBusiness.businessName
       : "";
@@ -249,6 +263,17 @@ export default function CustomerDepartment({
   // ==========================================================
 
   const [customers, setCustomers] = useState<OfficeCustomer[]>([]);
+
+  // PAISARULE R98-R13-V
+  // Identity-only Cloud view until authoritative finance reads exist.
+  const [cloudIdentity, setCloudIdentity] = useState<{
+    scopeKey: string;
+    revision: number;
+    profiles: CustomerProfile[];
+  } | null>(null);
+
+
+
 
   // ==========================================================
   // CUSTOMER OFFICE LOADING
@@ -393,12 +418,130 @@ export default function CustomerDepartment({
     async function loadCustomerOffice(): Promise<void> {
       try {
         setCustomersLoading(true);
+        setCloudIdentity(null);
 
         setCustomerLoadError(undefined);
 
         // ----------------------------------------------------
         // RESTORE AUTHENTICATED STORAGE MODE
         // ----------------------------------------------------
+
+        if (authenticatedCloud) {
+
+          if (
+            !storageManager.isInitialized() ||
+            storageManager.getStorageMode() !== StorageMode.CLOUD
+          ) {
+            throw new Error("Authenticated Cloud storage unavailable.");
+          }
+
+          const revision =
+            storageManager.getLifecycleRevision();
+
+          const scope =
+            requireBusinessContext();
+
+          const configuration =
+            storageManager.getConfiguration();
+
+          if (
+            configuration.ownerId !== scope.ownerId ||
+            configuration.businessId !== scope.businessId ||
+            configuration.branchId !== scope.branchId
+          ) {
+            throw new Error("Cloud business context mismatch.");
+          }
+
+          clearCustomerCache();
+
+          const result = await storageManager.getAll<CustomerProfile>({
+            entity: "CUSTOMER"
+          });
+
+          if (cancelled) return;
+
+          if (
+            !result.success ||
+            !Array.isArray(result.data) ||
+            revision !== storageManager.getLifecycleRevision()
+          ) {
+            throw new Error("Cloud Customer read unavailable.");
+          }
+
+          // PAISARULE R98-R13-U
+          // Only authenticated, scope-matched Cloud profiles.
+
+          const profiles = result.data;
+          const seenCustomerIds = new Set<string>();
+
+          for (const profile of profiles) {
+            const customerId = profile?.identity?.customerId;
+
+            if (
+              typeof customerId !== "string" ||
+              !customerId.trim() ||
+              seenCustomerIds.has(customerId) ||
+              profile.identity.businessId !== scope.businessId ||
+              profile.identity.branchId !== scope.branchId ||
+              !profile.basic ||
+              !profile.internal ||
+              !profile.address?.currentAddress
+            ) {
+              throw new Error("Invalid Cloud Customer profile.");
+            }
+
+            seenCustomerIds.add(customerId);
+
+            const photo = profile.photo;
+
+            if (
+              photo &&
+              !/^\/owner\/storage\/customers\/media\/original\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(photo)
+            ) {
+              throw new Error("Invalid Cloud Customer photo reference.");
+            }
+          }
+
+          if (
+            cancelled ||
+            revision !== storageManager.getLifecycleRevision() ||
+            storageManager.getStorageMode() !== StorageMode.CLOUD
+          ) {
+            throw new Error("Cloud Customer context changed.");
+          }
+
+          const finalScope = requireBusinessContext();
+
+          if (
+            finalScope.ownerId !== scope.ownerId ||
+            finalScope.businessId !== scope.businessId ||
+            finalScope.branchId !== scope.branchId
+          ) {
+            throw new Error("Cloud Customer scope changed.");
+          }
+
+          // No persistence, financial reads or fake zero balances.
+          const mappedCustomers =
+            mapCloudCustomerIdentity(profiles);
+
+          hydrateCustomers(profiles);
+
+          setCustomers(mappedCustomers);
+
+          setCloudIdentity({
+            scopeKey: cardScopeKey,
+            revision,
+            profiles: profiles.filter(
+              (profile) =>
+                !profile.identity.isDeleted &&
+                !profile.internal.isDeleted &&
+                !profile.internal.isArchived
+            ),
+          });
+
+
+          return;
+        }
 
         const storageMode = getAuthenticatedStorageMode();
 
@@ -473,13 +616,32 @@ export default function CustomerDepartment({
     return () => {
       cancelled = true;
     };
-  }, [customerDataVersion]);
+  }, [customerDataVersion, authenticatedCloud, cardScopeKey]);
 
   // ==========================================================
   // OPEN CUSTOMER WIZARD
   // ==========================================================
 
   const handleOpenCustomerWizard = useCallback(() => {
+    if (authenticatedCloud) {
+      if (
+        !storageManager.isInitialized() ||
+        storageManager.getStorageMode() !== StorageMode.CLOUD
+      ) {
+        return;
+      }
+
+      requireBusinessContext();
+
+      setEditingCustomer(undefined);
+      setShowCustomerWizard(true);
+
+      window.dispatchEvent(
+        new CustomEvent(CUSTOMER_WIZARD_OPEN_EVENT)
+      );
+
+      return;
+    }
     void (async () => {
       try {
         const context =
@@ -537,13 +699,43 @@ export default function CustomerDepartment({
         );
       }
     })();
-  }, []);
+  }, [authenticatedCloud]);
 
   // ==========================================================
   // OPEN CUSTOMER WIZARD — EDIT MODE
   // ==========================================================
 
   const handleEditCustomer = useCallback((customer: OfficeCustomer) => {
+    if (authenticatedCloud) {
+      if (
+        !storageManager.isInitialized() ||
+        storageManager.getStorageMode() !== StorageMode.CLOUD ||
+        cloudIdentity === null ||
+        cloudIdentity.scopeKey !== cardScopeKey ||
+        cloudIdentity.revision !==
+          storageManager.getLifecycleRevision()
+      ) {
+        return;
+      }
+
+      const scope = requireBusinessContext();
+
+      if (
+        JSON.stringify([
+          scope.ownerId,
+          scope.businessId,
+          scope.branchId
+        ]) !== cardScopeKey ||
+        !cloudIdentity.profiles.some(
+          profile => profile.identity.customerId === customer.id
+        ) ||
+        !customers.some(
+          item => item.id === customer.id
+        )
+      ) {
+        return;
+      }
+    }
     setEditingCustomer(customer);
 
     setShowCustomerWizard(true);
@@ -553,7 +745,12 @@ export default function CustomerDepartment({
     // ----------------------------------------------------
 
     window.dispatchEvent(new CustomEvent(CUSTOMER_WIZARD_OPEN_EVENT));
-  }, []);
+  }, [
+    authenticatedCloud,
+    cardScopeKey,
+    cloudIdentity,
+    customers
+  ]);
 
   // ==========================================================
   // BACK TO CUSTOMERS HUB
@@ -595,22 +792,46 @@ export default function CustomerDepartment({
           ==================================================== */}
 
       {showCustomerWizard ? (
-        <CustomerWizard
-          editCustomer={editingCustomer}
+        <CustomerWizard authenticatedCloud={authenticatedCloud} editCustomer={editingCustomer}
           onBackToCustomersHub={handleBackToCustomersHub}
         />
       ) : (
         <>
           {customersLoading ? null : customerLoadError ? (
             <div>{customerLoadError}</div>
+          ) : authenticatedCloud ? (
+            cloudIdentity !== null &&
+            cloudIdentity.scopeKey === cardScopeKey &&
+            storageManager.isInitialized() &&
+            cloudIdentity.revision ===
+              storageManager.getLifecycleRevision() &&
+            storageManager.getStorageMode() === StorageMode.CLOUD ? (
+              <CustomerOfficeController
+                key={cardScopeKey + ":" + cloudIdentity.revision}
+                customers={customers}
+                companyName={resolvedCardCompanyName}
+                branchName={branchName}
+                financialDataAvailable={false}
+                addCustomerDisabled={false}
+                addCustomerTitle="Add Customer"
+                onOpenCustomerWizard={handleOpenCustomerWizard}
+                onEditCustomer={handleEditCustomer}
+              />
+            ) : (
+              <div role="status">
+                Customer session changed. Reload Customers.
+              </div>
+            )
           ) : (
             <CustomerOfficeController
               customers={customers}
               companyName={resolvedCardCompanyName}
               branchName={branchName}
-              addCustomerDisabled={!customerCreateGate?.canEnter}
+              addCustomerDisabled={!authenticatedCloud && !customerCreateGate?.canEnter}
               addCustomerTitle={
-                customerCreateGate?.canEnter
+                authenticatedCloud
+                  ? "Add Customer"
+                  : customerCreateGate?.canEnter
                   ? "Add Customer"
                   : customerCreateGate?.message ??
                     "An ACTIVE PAISARULE subscription is required."

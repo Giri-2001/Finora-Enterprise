@@ -11,7 +11,7 @@
 
 const crypto = require("node:crypto");
 
-const HOST = "durgiri.admin.paisarule.com";
+const HOST = "durgiri-admin.paisarule.com";
 const ORIGIN = "https://" + HOST;
 
 const COOKIE = "__Host-pr_admin_csrf";

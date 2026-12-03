@@ -1,4 +1,6 @@
+import { finoraSuccess, finoraError } from "../components/common/dialog/finoraDialog.service";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PaisaruleVerifiedCloudDashboard } from "./PaisaruleVerifiedCloudDashboard";
 import {
   resolveAdminApiContext
 } from "./paisaruleAdminEndpointPolicy";
@@ -25,7 +27,7 @@ type SessionState =
   | "VERIFIED";
 
 const ADMIN_ORIGIN =
-  "https://durgiri.admin.paisarule.com";
+  "https://durgiri-admin.paisarule.com";
 
 export default function PaisaruleCloudAdminBrowserBoundary() {
   const origin =
@@ -236,17 +238,43 @@ export default function PaisaruleCloudAdminBrowserBoundary() {
       }
 
       setSessionState("UNAUTHENTICATED");
-      setLogoutMessage("Admin session signed out.");
+      setLogoutMessage("");
+      void finoraSuccess("Your Admin session has been securely signed out.", {
+        heading: "Signed Out Successfully",
+        confirmLabel: "OK"
+      });
     } catch {
       // Never restore VERIFIED after an unconfirmed logout.
       setSessionState("UNAVAILABLE");
-      setLogoutMessage(
-        "Server logout not confirmed. Admin dashboard remains locked."
-      );
+      setLogoutMessage("");
+      void finoraError("Server logout was not confirmed. The dashboard remains locked.", {
+        heading: "Secure Sign Out",
+        confirmLabel: "OK"
+      });
     } finally {
       logoutInFlightRef.current = false;
       setLoggingOut(false);
     }
+  }
+
+  const lockCloudDashboard = useCallback(() => {
+    requestVersionRef.current += 1;
+    setSessionState("UNAUTHENTICATED");
+  }, []);
+
+  if (
+    trusted &&
+    sessionState === "VERIFIED" &&
+    !loggingOut
+  ) {
+    return (
+      <PaisaruleVerifiedCloudDashboard
+        onUnauthorized={lockCloudDashboard}
+        onLogout={() => {
+          void logoutAdminSession();
+        }}
+      />
+    );
   }
 
   const status =
@@ -272,7 +300,8 @@ export default function PaisaruleCloudAdminBrowserBoundary() {
         background:
           "linear-gradient(145deg, #071b29, #102c38 65%, #07372e)",
         color: "#f8fafc",
-        padding: 24,
+        padding: "clamp(12px, 3vw, 24px)",
+        boxSizing: "border-box",
         fontFamily: "Arial, Helvetica, sans-serif"
       }}
     >
@@ -280,7 +309,7 @@ export default function PaisaruleCloudAdminBrowserBoundary() {
         style={{
           width: "100%",
           maxWidth: 520,
-          padding: "36px 28px",
+          padding: "clamp(20px, 4vw, 32px)",
           border: "1px solid rgba(255,255,255,0.16)",
           borderRadius: 20,
           background: "rgba(255,255,255,0.055)",
@@ -290,8 +319,9 @@ export default function PaisaruleCloudAdminBrowserBoundary() {
         <div
           style={{
             color: "#c6a971",
-            fontSize: 12,
-            fontWeight: 700,
+            fontSize: 17,
+            textAlign: "center",
+            fontWeight: 800,
             letterSpacing: 3,
             marginBottom: 16
           }}
@@ -338,10 +368,8 @@ export default function PaisaruleCloudAdminBrowserBoundary() {
               marginBottom: 0
             }}
           >
-            Dashboard access remains locked until
-            Cloudflare Access, Gmail OTP and
-            server-authoritative authorization
-            are fully integrated.
+            Enter your Admin PIN and Gmail OTP
+            to securely access the Control Center.
           </p>
         </div>
 
@@ -383,25 +411,7 @@ export default function PaisaruleCloudAdminBrowserBoundary() {
           </p>
         )}
 
-        {trusted && sessionState !== "CHECKING" && (
-          <button
-            type="button"
-            onClick={() => {
-              void checkSession();
-            }}
-            style={{
-              marginTop: 20,
-              padding: "12px 20px",
-              border: "1px solid #c6a971",
-              borderRadius: 10,
-              background: "transparent",
-              color: "#f8fafc",
-              cursor: "pointer"
-            }}
-          >
-            Check Secure Session
-          </button>
-        )}
+
 
         <p
           style={{

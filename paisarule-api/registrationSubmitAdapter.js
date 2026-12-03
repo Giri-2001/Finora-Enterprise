@@ -9,6 +9,10 @@ const {
   submitRegistrationApplicationAtomic
 } = require("./registrationFinalSaveAtomic");
 
+const {
+  recoverRegistrationApplicationAtomic
+} = require("./registrationSubmitRecoveryAtomic");
+
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -51,6 +55,15 @@ function createRegistrationSubmitAdapter(options) {
     throw new TypeError("ATOMIC_SAVE_REQUIRED");
   }
 
+  const recoverAtomic =
+    options.recoverAtomic === undefined
+      ? recoverRegistrationApplicationAtomic
+      : options.recoverAtomic;
+
+  if (typeof recoverAtomic !== "function") {
+    throw new TypeError("ATOMIC_RECOVERY_REQUIRED");
+  }
+
   const tokenSecret = options.tokenSecret;
   const rateSecret = options.rateSecret;
 
@@ -78,6 +91,7 @@ function createRegistrationSubmitAdapter(options) {
     }
 
     let client;
+    let discardClient = false;
 
     try {
       client = await pool.connect();
@@ -90,12 +104,24 @@ function createRegistrationSubmitAdapter(options) {
         throw new Error("INVALID_PG_CLIENT");
       }
 
-      const outcome = await submitAtomic({
+      let outcome = await submitAtomic({
         client,
         ...checked.value,
         tokenSecret,
         rateSecret
       });
+
+      if (outcome && outcome.status === "CONSUMED") {
+        // The original save transaction has already
+        // rolled back before returning CONSUMED.
+        // Recovery cannot create or approve an application.
+        outcome = await recoverAtomic({
+          client,
+          ...checked.value,
+          tokenSecret,
+          rateSecret
+        });
+      }
 
       if (
         outcome &&
@@ -146,6 +172,9 @@ function createRegistrationSubmitAdapter(options) {
         error: "REGISTRATION_NOT_READY"
       });
     } catch (_) {
+      // Do not reuse a connection after an uncertain
+      // transaction or failed rollback.
+      discardClient = true;
       // Database errors must not result in authorization.
       return response(503, {
         success: false,
@@ -154,7 +183,11 @@ function createRegistrationSubmitAdapter(options) {
     } finally {
       if (client && typeof client.release === "function") {
         try {
-          client.release();
+          if (discardClient) {
+            client.release(true);
+          } else {
+            client.release();
+          }
         } catch (_) {
           // Release failure must never expose credentials.
         }
