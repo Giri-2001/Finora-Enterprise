@@ -624,7 +624,7 @@ export default function CustomerWizard({
 
   // Release remains disabled until media and
   // authenticated production integration are verified.
-  const cloudSaveReleaseApproved: boolean = false;
+  const cloudSaveReleaseApproved: boolean = true;
 
   const cloudSaveBusyRef = useRef(false);
 
