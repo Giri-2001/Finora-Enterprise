@@ -1,3 +1,23 @@
+import { createPortal } from "react-dom";
+import {
+  CheckCircle2,
+  XCircle,
+  LoaderCircle,
+  TriangleAlert
+} from "lucide-react";
+
+import {
+  cardStyle,
+  brandTitleStyle,
+  titleDividerStyle,
+  createIconStyle,
+  headingStyle,
+  messageStyle,
+  actionRowStyle,
+  createConfirmButtonStyle,
+  dialogAnimationCss
+} from "../../../common/dialog/FinoraDialog.styles";
+
 /* ==========================================================
    FINORA ENTERPRISE OS™
 
@@ -950,7 +970,77 @@ export default function Step6Review({
   const [customerValidationMessage, setCustomerValidationMessage] =
     useState<string | null>(null);
 
+  type CloudSavePopup = {
+    kind: "processing" | "success" | "error" | "warning";
+    heading: string;
+    message: string;
+    customerId?: string;
+  };
+
+  const [cloudSavePopup, setCloudSavePopup] =
+    useState<CloudSavePopup | null>(null);
+
+  const cloudPopupLockRef = useRef(false);
+  const cloudPopupDialogRef =
+    useRef<HTMLDialogElement | null>(null);
+
+  const cloudPopupVisible = cloudSavePopup !== null;
+
+  useEffect(() => {
+    if (!cloudPopupVisible) return;
+
+    const dialog = cloudPopupDialogRef.current;
+    if (!dialog) return;
+
+    if (!dialog.open) dialog.showModal();
+
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, [cloudPopupVisible]);
+
+  const showCloudPopup = (popup: CloudSavePopup): void => {
+    cloudPopupLockRef.current = true;
+    setCustomerValidationMessage(null);
+    setCloudSavePopup(popup);
+  };
+
+  const closeCloudPopup = (): void => {
+    if (!cloudSavePopup ||
+        cloudSavePopup.kind === "processing") {
+      return;
+    }
+
+    if (cloudSavePopup.kind === "success") {
+      const customerId = cloudSavePopup.customerId;
+
+      if (!customerId ||
+          savedCustomerRetryLockRef.current !== customerId ||
+          !onBackToCustomersHub) {
+        return;
+      }
+
+      // The confirmed customer ID is passed to the existing
+      // scope-checked Customer Office selection flow.
+      // Parent unmount clears this Wizard and its media refs.
+      onBackToCustomersHub(customerId);
+      return;
+    }
+
+    cloudPopupLockRef.current = false;
+    setCloudSavePopup(null);
+  };
+
   const reportCustomerValidation = (message: string): void => {
+    if (authenticatedCloud) {
+      showCloudPopup({
+        kind: "warning",
+        heading: "Customer Validation",
+        message
+      });
+      return;
+    }
+
     setCustomerValidationMessage(message);
     void finoraWarning(message);
   };
@@ -966,7 +1056,8 @@ export default function Step6Review({
 
           isSaving ||
 
-          customerNumberingAttemptLockRef.current
+          customerNumberingAttemptLockRef.current ||
+          cloudPopupLockRef.current
 
         ) {
 
@@ -1180,94 +1271,77 @@ export default function Step6Review({
           return;
         }
 
-customerNumberingAttemptLockRef.current = true;
+        customerNumberingAttemptLockRef.current = true;
 
         setIsSaving(true);
 
-        setCustomerValidationMessage(null);
+        showCloudPopup({
+          kind: "processing",
+          heading: isEditMode
+            ? "Updating Customer..."
+            : "Saving Customer...",
+          message: "Securely saving Customer details. Please do not close this page."
+        });
 
         try {
 
-          const customerId =
-            await onCloudSave();
+          const customerId = await onCloudSave();
 
           if (!customerId) {
-
-            setCustomerValidationMessage(
-              "Customer Save is not confirmed. Verify the existing cloud draft before retrying."
-            );
+            showCloudPopup({
+              kind: "warning",
+              heading: "Save Confirmation Required",
+              message: "Customer Save is not confirmed. Verify the existing registration before retrying."
+            });
 
             return;
           }
 
-          savedCustomerRetryLockRef.current =
-            customerId;
+          savedCustomerRetryLockRef.current = customerId;
 
-          setCustomerValidationMessage(
-            (
-              isEditMode
-                ? "Customer updated successfully: "
-                : "Customer saved successfully: "
-            ) + customerId
-          );
+          const displayId = /-\d{6}$/.test(customerId)
+            ? "PAISA-CUS-" + customerId.slice(-6)
+            : customerId;
 
-          // PAISARULE D521 R98-R12-B
-          // Server COMMIT is already confirmed.
-          // Navigation or popup failure must never
-          // turn a committed Customer into a failed Save.
-          try {
+          showCloudPopup({
+            kind: "success",
+            heading: isEditMode
+              ? "Customer Updated Successfully"
+              : "Customer Saved Successfully",
+            message: "Customer ID: " + displayId,
+            customerId
+          });
 
-            await finoraSuccess(
-              isEditMode
-                ? `Customer Updated Successfully
+        } catch (error) {
 
-Customer ID: ${customerId}`
-                : `Customer Created Successfully
+          const reason =
+            error instanceof Error &&
+            /^[A-Z0-9_]{3,100}$/.test(error.message)
+              ? error.message
+              : "CUSTOMER_SAVE_CONFIRMATION_REQUIRED";
 
-Customer ID: ${customerId}`,
-            );
+          const uncertain =
+            /RECONCILIATION|CONFIRMATION|COMMIT|CONTEXT_CHANGED/.test(reason);
 
-          } catch {
-
-            // Customer remains durably committed.
-          }
-
-          try {
-
-            window.dispatchEvent(
-              new CustomEvent(
-                "FINORA_V2_CUSTOMER_DEPARTMENT_REFRESH",
-                {
-                  detail: { customerId }
-                }
-              )
-            );
-
-            onBackToCustomersHub?.(customerId);
-
-          } catch {
-
-            setCustomerValidationMessage(
-              "Customer saved successfully: " +
-              customerId +
-              ". Open Customers Department to view the record."
-            );
-          }
-
-        } catch {
-
-          setCustomerValidationMessage(
-            isEditMode
-              ? "Customer Update requires confirmation. Your existing Edit Draft will be checked before retrying."
-              : "Customer Save requires confirmation. Your existing registration will be checked before retrying."
-          );
+          showCloudPopup({
+            kind: uncertain ? "warning" : "error",
+            heading: uncertain
+              ? "Save Confirmation Required"
+              : "Customer Save Failed",
+            message:
+              reason +
+              "\n\nYour entered details are preserved. " +
+              (uncertain
+                ? "Verify the existing registration before retrying."
+                : "Review the reason before continuing.")
+          });
 
         } finally {
 
           customerNumberingAttemptLockRef.current = false;
-
           setIsSaving(false);
         }
+
 
         // Cloud Create never enters legacy reservation,
         // wallet, USB or local Customer write operations.
@@ -2914,6 +2988,13 @@ Customer ID: ${finalCustomerId}`,
   ======================================================== */
 
   const handleEdit = (): void => {
+    if (authenticatedCloud && (
+      isSaving ||
+      cloudPopupLockRef.current ||
+      customerNumberingAttemptLockRef.current ||
+      savedCustomerRetryLockRef.current !== null
+    )) return;
+
     if (authenticatedCloud && onEditDetails) {
       onEditDetails();
       return;
@@ -2932,7 +3013,13 @@ Customer ID: ${finalCustomerId}`,
 
   const handleCancel = async (): Promise<void> => {
 
-    if (isSaving) return;
+    if (isSaving || (
+      authenticatedCloud && (
+        cloudPopupLockRef.current ||
+        customerNumberingAttemptLockRef.current ||
+        savedCustomerRetryLockRef.current !== null
+      )
+    )) return;
 
     if (!authenticatedCloud) {
       resetWizard();
@@ -2947,9 +3034,11 @@ Customer ID: ${finalCustomerId}`,
 
       if (!(await onCloudCancel())) {
 
-        setCustomerValidationMessage(
-          "Cancellation not confirmed. Please retry Cancel."
-        );
+        showCloudPopup({
+          kind: "warning",
+          heading: "Cancellation Not Confirmed",
+          message: "Your registration has been preserved. Please retry Cancel."
+        });
 
         return;
       }
@@ -2958,9 +3047,11 @@ Customer ID: ${finalCustomerId}`,
 
     } catch {
 
-      setCustomerValidationMessage(
-        "Cancellation unavailable. Please retry."
-      );
+      showCloudPopup({
+        kind: "error",
+        heading: "Cancellation Failed",
+        message: "Cancellation unavailable. Please retry."
+      });
 
     } finally {
 
@@ -3059,7 +3150,7 @@ Customer ID: ${finalCustomerId}`,
             }
           >
 
-            {customerValidationMessage && (
+            {!authenticatedCloud && customerValidationMessage && (
             <div
               role="alert"
               aria-live="assertive"
@@ -3094,6 +3185,7 @@ Customer ID: ${finalCustomerId}`,
             (
               !cloudSaveApproved ||
               !onCloudSave ||
+              cloudPopupVisible ||
               savedCustomerRetryLockRef.current !== null
             )
           } onSave={
@@ -3132,6 +3224,93 @@ Customer ID: ${finalCustomerId}`,
             },
           )
         : null}
+
+      {authenticatedCloud && cloudSavePopup &&
+        createPortal(
+          <>
+            <style>{dialogAnimationCss + `
+              .paisarule-customer-save-dialog::backdrop {
+                background: var(--finora-theme-overlay-backdrop, rgba(15,23,42,.64));
+                backdrop-filter: blur(5px);
+              }
+              @keyframes paisarule-customer-save-spin {
+                to { transform: rotate(360deg); }
+              }
+              .paisarule-customer-save-spinner {
+                animation: paisarule-customer-save-spin .9s linear infinite;
+              }
+            `}</style>
+
+            <dialog
+              ref={cloudPopupDialogRef}
+              className="paisarule-customer-save-dialog finora-dialog-card"
+              style={{...cardStyle, margin: "auto"}}
+              aria-modal="true"
+              aria-labelledby="paisarule-save-heading"
+              aria-describedby="paisarule-save-message"
+              aria-busy={cloudSavePopup.kind === "processing"}
+              onCancel={event => event.preventDefault()}
+            >
+              <div style={brandTitleStyle}>PAISARULE</div>
+              <div style={titleDividerStyle} />
+
+              <div
+                style={createIconStyle(
+                  cloudSavePopup.kind === "processing"
+                    ? "confirm"
+                    : cloudSavePopup.kind
+                )}
+                aria-hidden="true"
+              >
+                {cloudSavePopup.kind === "processing" ? (
+                  <LoaderCircle
+                    size={32}
+                    className="paisarule-customer-save-spinner"
+                  />
+                ) : cloudSavePopup.kind === "success" ? (
+                  <CheckCircle2 size={32} />
+                ) : cloudSavePopup.kind === "warning" ? (
+                  <TriangleAlert size={32} />
+                ) : (
+                  <XCircle size={32} />
+                )}
+              </div>
+
+              <h2
+                id="paisarule-save-heading"
+                style={headingStyle}
+              >
+                {cloudSavePopup.heading}
+              </h2>
+
+              <p
+                id="paisarule-save-message"
+                style={messageStyle}
+                role="status"
+              >
+                {cloudSavePopup.message}
+              </p>
+
+              {cloudSavePopup.kind !== "processing" && (
+                <div style={actionRowStyle}>
+                  <button
+                    type="button"
+                    autoFocus
+                    className="finora-dialog-button"
+                    style={createConfirmButtonStyle(
+                      cloudSavePopup.kind
+                    )}
+                    onClick={closeCloudPopup}
+                  >
+                    OK
+                  </button>
+                </div>
+              )}
+            </dialog>
+          </>,
+          document.body
+        )
+      }
 
     </StudioLayout>
 
