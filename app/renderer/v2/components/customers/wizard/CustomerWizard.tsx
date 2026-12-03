@@ -1595,7 +1595,7 @@ export default function CustomerWizard({
 
         if (unfinished.length > 0) {
 
-          setCloudDraftChoices(drafts);
+          setCloudDraftChoices(unfinished);
 
           setCloudDraftStatus("SELECT");
 
@@ -4020,7 +4020,7 @@ case 3:
                 flexDirection: "column",
                 alignItems: "stretch"
               }}>
-                {cloudDraftChoices.map((draft, index) => (
+                {cloudDraftChoices.filter(draft => draft.status === "UNFINISHED").map((draft, index) => (
                   <button
                     key={draft.draftId}
                     type="button"
@@ -4031,9 +4031,7 @@ case 3:
                       void selectCloudDraft(draft.draftId);
                     }}
                   >
-                    {draft.status === "COMMITTED"
-                      ? "Completed Registration"
-                      : "Continue Draft"} {index + 1}
+                    Continue Draft {index + 1}
                   </button>
                 ))}
 
