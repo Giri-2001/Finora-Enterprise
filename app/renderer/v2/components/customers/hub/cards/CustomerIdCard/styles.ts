@@ -536,10 +536,10 @@ export function createBrandStyle(
       "clip",
 
     marginTop:
-      Math.max(0, tokens.spacing.medium - 12),
+      Math.max(0, DEFAULT_CUSTOMER_TOKENS.spacing.medium - 12),
 
     fontSize:
-      `${tokens.customerCards.brandSize + 1}px`,
+      `${DEFAULT_CUSTOMER_TOKENS.customerCards.brandSize + 1}px`,
 
     fontFamily:
       "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -599,10 +599,10 @@ export function createCompanyStyle(
       "clip",
 
     marginTop:
-      tokens.spacing.small,
+      DEFAULT_CUSTOMER_TOKENS.spacing.small,
 
     fontSize:
-      `${tokens.customerCards.brandSize + 1}px`,
+      `${DEFAULT_CUSTOMER_TOKENS.customerCards.brandSize + 1}px`,
 
     fontFamily:
       "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -647,7 +647,7 @@ export function createCompanyStyle(
   THEME.textPrimary,
 
     padding:
-      `2px ${tokens.spacing.inline}px`,
+      `2px ${DEFAULT_CUSTOMER_TOKENS.spacing.inline}px`,
 
     textTransform:
       "uppercase",
@@ -760,7 +760,7 @@ export function createPhotoStyle(
       `${photoSize}px`,
 
     margin:
-      `${tokens.spacing.medium}px auto ${tokens.spacing.small}px`,
+      `${DEFAULT_CUSTOMER_TOKENS.spacing.medium}px auto ${DEFAULT_CUSTOMER_TOKENS.spacing.small}px`,
 
     borderRadius:
       "50%",
@@ -819,7 +819,7 @@ export function createNameStyle(
       "center",
 
     fontSize:
-      `${tokens.customerCards.nameSize}px`,
+      `${DEFAULT_CUSTOMER_TOKENS.customerCards.nameSize}px`,
 
     fontFamily:
       "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -828,16 +828,16 @@ export function createNameStyle(
       600,
 
     lineHeight:
-      tokens.lineHeight.compact,
+      DEFAULT_CUSTOMER_TOKENS.lineHeight.compact,
 
     color:
       THEME.textPrimary,
 
     marginTop:
-      tokens.spacing.small,
+      DEFAULT_CUSTOMER_TOKENS.spacing.small,
 
     padding:
-      `0 ${tokens.spacing.small}px`,
+      `0 ${DEFAULT_CUSTOMER_TOKENS.spacing.small}px`,
 
     overflow:
       "hidden",
@@ -896,10 +896,10 @@ export function createCustomerIdStyle(
       "center",
 
     margin:
-      `${tokens.spacing.medium}px auto 0`,
+      `${Math.max(0, DEFAULT_CUSTOMER_TOKENS.spacing.medium - 1)}px auto 0`,
 
     padding:
-      `${tokens.spacing.small}px ${tokens.button.paddingX}px`,
+      `${DEFAULT_CUSTOMER_TOKENS.spacing.small}px ${DEFAULT_CUSTOMER_TOKENS.button.paddingX}px`,
 
     borderRadius:
       "999px",
@@ -928,7 +928,7 @@ export function createCustomerIdStyle(
 
 
     fontSize:
-      `${tokens.customerCards.idSize + 2}px`,
+      `${DEFAULT_CUSTOMER_TOKENS.customerCards.idSize + 2}px`,
 
     fontFamily:
       "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -938,7 +938,7 @@ export function createCustomerIdStyle(
       650,
 
     lineHeight:
-      tokens.lineHeight.compact,
+      DEFAULT_CUSTOMER_TOKENS.lineHeight.compact,
 
 
     /* -------------------------------------------------------
@@ -994,7 +994,7 @@ export function createPhoneStyle(
       "center",
 
     fontSize:
-      `${tokens.customerCards.phoneSize + 4}px`,
+      `${DEFAULT_CUSTOMER_TOKENS.customerCards.phoneSize + 4}px`,
 
     fontFamily:
       "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -1003,13 +1003,13 @@ export function createPhoneStyle(
       600,
 
     lineHeight:
-      tokens.lineHeight.compact,
+      DEFAULT_CUSTOMER_TOKENS.lineHeight.compact,
 
     color:
       THEME.textPrimary,
 
     marginTop:
-      tokens.spacing.small,
+      DEFAULT_CUSTOMER_TOKENS.spacing.small,
 
     overflow:
       "hidden",
@@ -1061,7 +1061,7 @@ export function createKycStyle(
   `10px auto 0`,
 
     padding:
-      `${tokens.spacing.small}px ${tokens.button.paddingX}px`,
+      `${DEFAULT_CUSTOMER_TOKENS.spacing.small}px ${DEFAULT_CUSTOMER_TOKENS.button.paddingX}px`,
 
     borderRadius:
       "999px",
@@ -1097,7 +1097,7 @@ export function createKycStyle(
         : THEME.textPrimary,
 
     fontSize:
-      `${tokens.customerCards.kycSize + 2}px`,
+      `${DEFAULT_CUSTOMER_TOKENS.customerCards.kycSize + 2}px`,
 
     fontFamily:
       "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -1106,7 +1106,7 @@ export function createKycStyle(
       700,
 
     lineHeight:
-      tokens.lineHeight.compact,
+      DEFAULT_CUSTOMER_TOKENS.lineHeight.compact,
 
     overflow:
       "hidden",

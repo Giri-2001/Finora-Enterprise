@@ -34,6 +34,7 @@ import {
 } from "@capacitor/core";
 
 import {
+  ArrowLeft,
   Maximize2,
   WalletCards,
 } from "lucide-react";
@@ -642,7 +643,13 @@ export default function GlobalHeader({
             }
 
           >
-            ←
+            {useTwoRowHeader ? (
+              <ArrowLeft
+                size="1em"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            ) : "\u2190"}
           </span>
 
         </button>

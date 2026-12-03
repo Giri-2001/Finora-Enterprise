@@ -216,9 +216,45 @@ export default function PaisaruleCloudOwnerEntry() {
 
       }}>
 
-        <section>
+        <section style={{
+    width:"100%",
+    maxWidth:420,
+    boxSizing:"border-box",
+    padding:"32px 24px",
+    textAlign:"center",
+    borderRadius:24,
+    border:"1px solid rgba(255,255,255,0.12)",
+    background:"rgba(255,255,255,0.035)",
+    boxShadow:"0 24px 64px rgba(0,0,0,0.24)"
+  }}>
 
-          <h2>PAISARULE</h2>
+          <h2 style={{
+    margin:"0 0 24px",
+    fontSize:28,
+    fontWeight:800,
+    letterSpacing:"0.06em",
+    color:"var(--finora-theme-brand-accent, #D4AF37)"
+  }}>PAISARULE</h2>
+    <div aria-hidden="true" style={{
+      width:64,
+      height:64,
+      display:"flex",
+      alignItems:"center",
+      justifyContent:"center",
+      margin:"0 auto 20px",
+      borderRadius:"50%",
+      background:"rgba(255,255,255,0.06)",
+      color:"var(--finora-theme-brand-accent, #D4AF37)"
+    }}>
+      <svg width="30" height="30" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor"
+        strokeWidth="1.6" strokeLinecap="round"
+        strokeLinejoin="round">
+        <path d="M20 16.5a4.5 4.5 0 0 0-2-8.5h-1.1A6 6 0 1 0 5 17h2"/>
+        <path d="m10 14 6 6M16 14l-6 6"/>
+      </svg>
+    </div>
+
 
           <p role="status">
 
@@ -230,7 +266,23 @@ export default function PaisaruleCloudOwnerEntry() {
 
           {recovery==="UNAVAILABLE" && (
 
-            <button
+            <button style={{
+    display:"block",
+    width:"100%",
+    minHeight:48,
+    marginTop:24,
+    padding:"12px 20px",
+    borderRadius:12,
+    border:"1px solid var(--finora-theme-brand-accent, #D4AF37)",
+    background:"var(--finora-theme-brand-accent, #D4AF37)",
+    color:"#101827",
+    fontFamily:"inherit",
+    fontSize:15,
+    fontWeight:700,
+    lineHeight:1.4,
+    cursor:"pointer",
+    boxShadow:"0 6px 18px rgba(0,0,0,0.18)"
+  }}
 
               type="button"
 

@@ -332,8 +332,7 @@ export function createGlobalHeaderStyles(
     justifyContent:
       "flex-start",
 
-    gap:
-      `${tokens.spacing.small}px`,
+    gap: (isMobile || viewport === "tablet") ? "3px" : `${tokens.spacing.small}px`,
 
     boxSizing:
       "border-box",
@@ -743,8 +742,14 @@ export function createGlobalHeaderStyles(
     color:
   activeTheme.colors.text.secondary,
 
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
     transform:
-      "translateY(-1px)",
+      (isMobile || viewport === "tablet")
+        ? "none"
+        : "translateY(-1px)",
 
     userSelect:
       "none",
