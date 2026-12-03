@@ -44,6 +44,9 @@ interface CustomerPhotoUploaderProps {
 
   photoBusy?: boolean;
   photoStatus?: string;
+  onPhotoRetry?: () => void;
+  canRetryPhoto?: boolean;
+  canRemovePhoto?: boolean;
 
   imageUrl: string;
 
@@ -67,6 +70,9 @@ export default function CustomerPhotoUploader({
   originalFileRequired = false,
   photoBusy = false,
   photoStatus = "",
+  onPhotoRetry,
+  canRetryPhoto = false,
+  canRemovePhoto,
 }: CustomerPhotoUploaderProps) {
 
   /* =========================================================
@@ -243,9 +249,14 @@ export default function CustomerPhotoUploader({
         {originalFileRequired &&
          !photoBusy &&
          photoStatus.startsWith("Upload failed") && (
-          <div
-            role="alert"
-            title="Upload failed. Select the same photo to retry."
+          <button
+            type="button"
+            aria-label="Retry photo upload"
+            title={canRetryPhoto
+              ? "Click to retry the same photo"
+              : "Select the original photo again"}
+            disabled={!canRetryPhoto || !onPhotoRetry}
+            onClick={onPhotoRetry}
             style={{
               position: "absolute",
               inset: 0,
@@ -253,7 +264,12 @@ export default function CustomerPhotoUploader({
               alignItems: "center",
               justifyContent: "center",
               background: "rgba(8,15,26,.65)",
-              pointerEvents: "none"
+              pointerEvents: "auto",
+              cursor: canRetryPhoto ? "pointer" : "default",
+              border: 0,
+              padding: 0,
+              width: "100%",
+              height: "100%"
             }}
           >
             <span style={{
@@ -270,7 +286,7 @@ export default function CustomerPhotoUploader({
             }}>
               {"\u00D7"}
             </span>
-          </div>
+          </button>
         )}
 
 
@@ -334,7 +350,9 @@ export default function CustomerPhotoUploader({
 
           </label>
 
-          {imageUrl && (
+          {(originalFileRequired
+            ? Boolean(canRemovePhoto)
+            : Boolean(imageUrl)) && (
 
             <button
 

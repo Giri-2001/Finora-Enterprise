@@ -1,3 +1,19 @@
+import { createPortal } from "react-dom";
+import { Info } from "lucide-react";
+import {
+  backdropStyle,
+  cardStyle,
+  brandTitleStyle,
+  titleDividerStyle,
+  createIconStyle,
+  headingStyle,
+  messageStyle,
+  actionRowStyle,
+  cancelButtonStyle,
+  createConfirmButtonStyle,
+  dialogAnimationCss
+} from "../../common/dialog/FinoraDialog.styles";
+
 import {
   createCloudCustomerMediaTransport
 } from "../../../storage/adapters/paisaruleCloudCustomerMediaTransport.D521";
@@ -636,6 +652,8 @@ export default function CustomerWizard({
   } | null>(null);
 
   const originalPhotoBusyRef = useRef(false);
+  const retryOriginalPhotoRef = useRef<File | null>(null);
+  const photoAttemptFailedRef = useRef(false);
 
   const pendingPhotoReplacementRef = useRef<{
     draftId: string;
@@ -672,6 +690,8 @@ export default function CustomerWizard({
       }
 
       originalPhotoRef.current = null;
+      retryOriginalPhotoRef.current = null;
+      photoAttemptFailedRef.current = false;
 
       originalPhotoReadyRef.current = false;
 
@@ -1233,6 +1253,8 @@ export default function CustomerWizard({
     }
 
     originalPhotoRef.current = null;
+    retryOriginalPhotoRef.current = null;
+    photoAttemptFailedRef.current = false;
 
     originalPhotoIdRef.current = "";
 
@@ -2409,6 +2431,10 @@ export default function CustomerWizard({
         }
       }
 
+      if (file) {
+        retryOriginalPhotoRef.current = file;
+      }
+
       const generation = cloudLifecycleRef.current;
 
       const abort = new AbortController();
@@ -2478,11 +2504,8 @@ export default function CustomerWizard({
         const recovering =
           Boolean(pendingMediaId);
 
-        if (recovering && !file) {
-
-          throw Error(
-            "RESELECT_ORIGINAL_PHOTO_FOR_RECOVERY"
-          );
+        if (!file && pendingPhotoReplacementRef.current) {
+          throw Error("PHOTO_REPLACEMENT_RECONCILIATION_REQUIRED");
         }
 
         if (!file) {
@@ -2496,6 +2519,11 @@ export default function CustomerWizard({
           }
 
           originalPhotoRef.current = null;
+          retryOriginalPhotoRef.current = null;
+          photoAttemptFailedRef.current = false;
+          originalPhotoReadyRef.current = false;
+
+          setCloudDraftMessage("");
 
           setWizardData(previous => ({
             ...previous,
@@ -3086,12 +3114,16 @@ export default function CustomerWizard({
         }
 
         originalPhotoReadyRef.current = true;
+        retryOriginalPhotoRef.current = null;
+        photoAttemptFailedRef.current = false;
+
+        setCloudDraftMessage("");
 
         setOriginalPhotoMessage(
           "Uploaded: 100%"
         );
 
-      } catch {
+      } catch (error) {
 
         if (
           generation === cloudLifecycleRef.current &&
@@ -3099,9 +3131,17 @@ export default function CustomerWizard({
         ) {
 
           originalPhotoReadyRef.current = false;
+          photoAttemptFailedRef.current = true;
+
+          const code = error instanceof Error &&
+            /^[A-Z0-9_]{3,100}$/.test(error.message)
+            ? error.message
+            : "PHOTO_OPERATION_FAILED";
+
+          console.warn("PAISARULE_PHOTO_FAILURE", code);
 
           setOriginalPhotoMessage(
-            "Upload failed. Select the same photo to retry."
+            "Upload failed. Click X to retry."
           );
 
           setCloudDraftMessage(
@@ -3131,6 +3171,14 @@ export default function CustomerWizard({
     ]
   );
 
+  const retryOriginalPhoto = useCallback(() => {
+    const file = retryOriginalPhotoRef.current;
+
+    if (file && !originalPhotoBusyRef.current) {
+      void handleOriginalPhoto(file);
+    }
+  }, [handleOriginalPhoto]);
+
   const saveAuthenticatedCustomer =
     useCallback(async (): Promise<string | null> => {
 
@@ -3155,6 +3203,10 @@ export default function CustomerWizard({
       if (!controller) {
 
         throw Error("CLOUD_DRAFT_NOT_READY");
+      }
+
+      if (photoAttemptFailedRef.current) {
+        throw Error("PHOTO_RETRY_OR_REMOVE_REQUIRED");
       }
 
       // Never silently discard a selected photograph.
@@ -3511,6 +3563,14 @@ export default function CustomerWizard({
               }
               photoBusy={originalPhotoBusy}
               photoStatus={originalPhotoMessage}
+              onPhotoRetry={retryOriginalPhoto}
+              canRetryPhoto={Boolean(retryOriginalPhotoRef.current)}
+              canRemovePhoto={!isEditMode && (
+                Boolean(originalPhotoIdRef.current) ||
+                Boolean(retryOriginalPhotoRef.current) ||
+                Boolean(wizardData.photo) ||
+                originalPhotoMessage.startsWith("Upload failed")
+              )}
               onOriginalFileChange={
                 authenticatedCloud
                   ? handleOriginalPhoto
@@ -3823,6 +3883,7 @@ case 3:
             cloudSaveReleaseApproved &&
             cloudDraftStatus === "READY" &&
             !originalPhotoBusy &&
+            !photoAttemptFailedRef.current &&
             !pendingPhotoReplacementRef.current &&
             (
               (!originalPhotoIdRef.current &&
@@ -3880,6 +3941,7 @@ case 3:
       cancelAuthenticatedCustomer,
       onBackToCustomersHub,
       handleOriginalPhoto,
+      retryOriginalPhoto,
       originalPhotoBusy,
       originalPhotoMessage,
       goToStep,
@@ -3899,102 +3961,141 @@ case 3:
 
   if (
     authenticatedCloud &&
-    (
-      cloudDraftStatus === "SELECT" ||
-      cloudDraftStatus === "ERROR"
-    )
+    (cloudDraftStatus === "SELECT" ||
+     cloudDraftStatus === "ERROR")
   ) {
+    return createPortal(
+      <>
+        <style>{dialogAnimationCss}</style>
 
-    return (
+        <div
+          className="finora-dialog-backdrop"
+          style={backdropStyle}
+        >
+          <section
+            className="finora-dialog-card"
+            style={cardStyle}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="paisarule-draft-heading"
+            aria-describedby="paisarule-draft-message"
+            aria-busy={cloudDraftBusy}
+          >
+            <div style={brandTitleStyle}>PAISARULE</div>
+            <div style={titleDividerStyle} />
 
-      <div
-        style={{
-          padding: 24,
-          color: "inherit",
-          maxWidth: 640,
-          margin: "0 auto",
-        }}
-      >
+            <div
+              className="finora-dialog-icon"
+              style={createIconStyle(
+                cloudDraftStatus === "ERROR"
+                  ? "warning"
+                  : "confirm"
+              )}
+              aria-hidden="true"
+            >
+              <Info size={28} strokeWidth={2.2} />
+            </div>
 
-        <h3>{isEditMode ? "Edit Customer" : "Customer Registration"}</h3>
-
-        {cloudDraftStatus === "SELECT" && (
-
-          <>
-
-            <p>
+            <h2
+              id="paisarule-draft-heading"
+              style={headingStyle}
+            >
               {isEditMode
-                ? "Continue the existing Customer Edit Draft."
-                : "Continue an existing cloud draft or start a new Customer registration."}
+                ? "Edit Customer"
+                : "Customer Registration"}
+            </h2>
+
+            <p
+              id="paisarule-draft-message"
+              style={messageStyle}
+            >
+              {cloudDraftStatus === "ERROR"
+                ? "Customer draft is unavailable. Please retry."
+                : "An existing registration draft was found. Continue or start a new registration."}
             </p>
 
-            {cloudDraftChoices.map((draft, index) => (
+            {cloudDraftStatus === "SELECT" && (
+              <div style={{
+                ...actionRowStyle,
+                flexDirection: "column",
+                alignItems: "stretch"
+              }}>
+                {cloudDraftChoices.map((draft, index) => (
+                  <button
+                    key={draft.draftId}
+                    type="button"
+                    className="finora-dialog-button"
+                    disabled={cloudDraftBusy}
+                    style={createConfirmButtonStyle("confirm")}
+                    onClick={() => {
+                      void selectCloudDraft(draft.draftId);
+                    }}
+                  >
+                    {draft.status === "COMMITTED"
+                      ? "Completed Registration"
+                      : "Continue Draft"} {index + 1}
+                  </button>
+                ))}
 
-              <button
-                key={draft.draftId}
-                type="button"
-                disabled={cloudDraftBusy}
-                onClick={() => {
-                  void selectCloudDraft(draft.draftId);
-                }}
-                style={{
-                  display: "block",
-                  marginBottom: 12,
-                  padding: "10px 16px",
-                  cursor: "pointer",
-                  color: "inherit",
-                  background: "transparent",
-                  border: "1px solid currentColor",
-                  borderRadius: 6,
-                }}
-              >
-                {draft.status === "COMMITTED"
-                  ? "Completed registration"
-                  : "Continue draft"}
-                {" "}
-                {index + 1}
-              </button>
-
-            ))}
-
-            {!isEditMode && (
-              <button
-                type="button"
-                disabled={cloudDraftBusy}
-                onClick={() => {
-                  void selectCloudDraft();
-                }}
-              >
-                New Customer Registration
-              </button>
+                {!isEditMode && (
+                  <button
+                    type="button"
+                    className="finora-dialog-button"
+                    disabled={cloudDraftBusy}
+                    style={cancelButtonStyle}
+                    onClick={() => {
+                      void selectCloudDraft();
+                    }}
+                  >
+                    New Customer Registration
+                  </button>
+                )}
+              </div>
             )}
 
-          </>
+            {cloudDraftMessage && (
+              <p role="status" style={messageStyle}>
+                {cloudDraftMessage}
+              </p>
+            )}
 
-        )}
+            {cloudDraftBusy && (
+              <p role="status" style={messageStyle}>
+                Recovering Customer Draft...
+              </p>
+            )}
 
-        {cloudDraftMessage && (
-          <p role="status">
-            {cloudDraftMessage}
-          </p>
-        )}
+            {cloudDraftStatus === "ERROR" && (
+              <div style={actionRowStyle}>
+                <button
+                  type="button"
+                  className="finora-dialog-button"
+                  style={createConfirmButtonStyle("confirm")}
+                  disabled={cloudDraftBusy}
+                  onClick={() => {
+                    setCloudInitAttempt(previous => previous + 1);
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
-        {cloudDraftStatus === "ERROR" && (
-
-          <button
-            type="button"
-            onClick={() => {
-              setCloudInitAttempt(
-                previous => previous + 1
-              );
-            }}
-          >
-            Retry
-          </button>
-
-        )}
-
-      </div>
+            <div style={actionRowStyle}>
+              <button
+                type="button"
+                className="finora-dialog-button"
+                disabled={cloudDraftBusy}
+                style={cancelButtonStyle}
+                onClick={() => onBackToCustomersHub?.()}
+              >
+                Close
+              </button>
+            </div>
+          </section>
+        </div>
+      </>,
+      document.body
     );
   }
 

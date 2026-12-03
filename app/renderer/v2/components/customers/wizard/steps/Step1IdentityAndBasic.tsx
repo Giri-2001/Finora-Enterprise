@@ -75,6 +75,9 @@ interface Step1IdentityAndBasicProps {
 
   photoBusy?: boolean;
   photoStatus?: string;
+  onPhotoRetry?: () => void;
+  canRetryPhoto?: boolean;
+  canRemovePhoto?: boolean;
 
   wizardData:
     CustomerWizardData;
@@ -124,6 +127,9 @@ export default function Step1IdentityAndBasic({
   originalFileRequired,
   photoBusy,
   photoStatus,
+  onPhotoRetry,
+  canRetryPhoto,
+  canRemovePhoto,
 }: Step1IdentityAndBasicProps) {
 
 
@@ -280,6 +286,9 @@ const combinedPageStyle:
 
             photoBusy={photoBusy}
             photoStatus={photoStatus}
+            onPhotoRetry={onPhotoRetry}
+            canRetryPhoto={canRetryPhoto}
+            canRemovePhoto={canRemovePhoto}
 
             initialData={
               wizardData

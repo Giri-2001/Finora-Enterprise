@@ -119,6 +119,9 @@ interface Step1IdentityProps {
 
   photoBusy?: boolean;
   photoStatus?: string;
+  onPhotoRetry?: () => void;
+  canRetryPhoto?: boolean;
+  canRemovePhoto?: boolean;
 
   initialData?: {
 
@@ -224,6 +227,9 @@ export default function Step1Identity({
   originalFileRequired,
   photoBusy,
   photoStatus,
+  onPhotoRetry,
+  canRetryPhoto,
+  canRemovePhoto,
 }: Step1IdentityProps) {
 
 
@@ -798,6 +804,9 @@ export default function Step1Identity({
 
             photoBusy={photoBusy}
             photoStatus={photoStatus}
+            onPhotoRetry={onPhotoRetry}
+            canRetryPhoto={canRetryPhoto}
+            canRemovePhoto={canRemovePhoto}
 
             imageUrl={
               state.photoUrl
