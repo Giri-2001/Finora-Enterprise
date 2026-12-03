@@ -191,7 +191,7 @@ export function isCustomerWriteRoute(path) {
 
 export function createCustomerWriteGateway({
 
-    fetchUpstream = fetch
+    fetchUpstream = (input,init) => globalThis.fetch(input,init)
 
 } = {}) {
 
@@ -253,6 +253,7 @@ export function createCustomerWriteGateway({
             return deny(401,"SESSION_REQUIRED");
         }
 
+        let runtimeStage = "INITIALIZE";
         const controller =
             new AbortController();
 
@@ -266,6 +267,7 @@ export function createCustomerWriteGateway({
 
         try {
 
+            runtimeStage = "SESSION_BINDING";
             const binding = await bindingFor(token);
 
             if (
@@ -331,6 +333,7 @@ export function createCustomerWriteGateway({
                 return deny(400,"INVALID_BODY");
             }
 
+            runtimeStage = "REQUEST_SIGNING";
             const signedHeaders =
                 await signCustomerWrite({
 
@@ -346,6 +349,7 @@ export function createCustomerWriteGateway({
 
                 });
 
+            runtimeStage = "UPSTREAM_FETCH";
             const upstream = await fetchUpstream(
 
                 API + url.pathname,
@@ -369,6 +373,11 @@ export function createCustomerWriteGateway({
                 ![200,400,401,403,404,409,413,503]
                     .includes(upstream.status)
             ) {
+                console.warn("PR_CUSTOMER_GATEWAY_FAILURE=" +
+                    JSON.stringify({
+                        stage:"UPSTREAM_STATUS",
+                        status:upstream.status
+                    }));
 
                 return deny(
                     503,"RECONCILIATION_REQUIRED"
@@ -380,12 +389,18 @@ export function createCustomerWriteGateway({
                     ?.toLowerCase()
                     .startsWith("application/json")
             ) {
+                console.warn("PR_CUSTOMER_GATEWAY_FAILURE=" +
+                    JSON.stringify({
+                        stage:"UPSTREAM_CONTENT_TYPE",
+                        status:upstream.status
+                    }));
 
                 return deny(
                     503,"RECONCILIATION_REQUIRED"
                 );
             }
 
+            runtimeStage = "UPSTREAM_BODY";
             const responseBytes =
                 await readBounded(
 
@@ -395,6 +410,7 @@ export function createCustomerWriteGateway({
 
                 );
 
+            runtimeStage = "UPSTREAM_JSON";
             const data = JSON.parse(
 
                 new TextDecoder(
@@ -409,6 +425,10 @@ export function createCustomerWriteGateway({
                 typeof data !== "object" ||
                 Array.isArray(data)
             ) {
+                console.warn("PR_CUSTOMER_GATEWAY_FAILURE=" +
+                    JSON.stringify({
+                        stage:"UPSTREAM_RESPONSE_SHAPE"
+                    }));
 
                 return deny(
                     503,"RECONCILIATION_REQUIRED"
@@ -418,6 +438,23 @@ export function createCustomerWriteGateway({
             return reply(upstream.status,data);
 
         } catch(error) {
+
+            const category =
+                error?.message === "WRITE_SIGNING_SECRET_INVALID"
+                    ? "SIGNING_SECRET_INVALID"
+                    : error?.name === "AbortError"
+                        ? "ABORTED"
+                        : error?.name === "TypeError"
+                            ? "TYPE_ERROR"
+                            : error?.name === "SyntaxError"
+                                ? "SYNTAX_ERROR"
+                                : "OTHER";
+
+            console.warn("PR_CUSTOMER_GATEWAY_FAILURE=" +
+                JSON.stringify({
+                    stage:runtimeStage,
+                    category
+                }));
 
             return deny(
 
