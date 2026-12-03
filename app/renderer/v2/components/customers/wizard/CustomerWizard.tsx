@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import GlobalLoadingOverlay from "../../common/feedback/GlobalLoadingOverlay";
 import { Info } from "lucide-react";
 import {
   backdropStyle,
@@ -4098,22 +4099,9 @@ case 3:
   }
 
   if (loadingDraft) {
-
     return (
-
-      <div
-        style={{
-          padding: 40,
-          textAlign: "center",
-        }}
-      >
-
-        Loading Customer Wizard...
-
-      </div>
-
+      <GlobalLoadingOverlay message="Loading Customer Wizard..." />
     );
-
   }
 
 
