@@ -362,7 +362,7 @@ export function createCustomerWriteGateway({
 
                     body,
 
-                    redirect:"error",
+                    redirect:"manual",
 
                     signal:controller.signal
 
