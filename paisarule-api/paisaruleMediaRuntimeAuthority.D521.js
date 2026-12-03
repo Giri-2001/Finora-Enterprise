@@ -6,8 +6,8 @@ const {
 }=require("node:crypto");
 
 const {
-    createLimitedCustomerWriteAuthority
-}=require("./paisaruleCustomerLimitedAuthority.D521.js");
+    createCustomerProductionAuthority
+}=require("./paisaruleCustomerProductionAuthority.D521.js");
 
 const {
     createTransactionWriteGuard,
@@ -182,13 +182,7 @@ function createMediaRuntimeAuthority({
 
     const limitedAuthority=
 
-        createLimitedCustomerWriteAuthority({
-
-            env,
-
-            now
-
-        });
+        createCustomerProductionAuthority({env,now,kind:"MEDIA"});
 
     async function authorizeMedia(scope,req) {
 
@@ -213,17 +207,11 @@ function createMediaRuntimeAuthority({
             return false;
         }
 
-        // Reuse the exact limited Owner scope and
-        // expiry policy without changing its routes.
+        // Apply the production Owner scope and
+        // exact media route policy.
         // This is a policy check, not an HTTP dispatch.
 
-        return limitedAuthority(scope,{
-
-            method:"POST",
-
-            url:"/owner/storage/customers/save"
-
-        });
+        return limitedAuthority(scope,req);
     }
 
     const guard=createTransactionWriteGuard({

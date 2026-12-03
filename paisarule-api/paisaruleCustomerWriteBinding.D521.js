@@ -92,8 +92,8 @@ const {
 } = require("./paisaruleCustomerWriteVerifier.D521.js");
 
 const {
-    createLimitedCustomerWriteAuthority
-} = require("./paisaruleCustomerLimitedAuthority.D521.js");
+    createCustomerProductionAuthority
+} = require("./paisaruleCustomerProductionAuthority.D521.js");
 
 const {
     createTransactionWriteGuard,
@@ -190,7 +190,7 @@ function createCustomerWriteBinding({
         });
 
     const authorizeWrite =
-        createLimitedCustomerWriteAuthority({env});
+        createCustomerProductionAuthority({env,kind:"CUSTOMER"});
 
     const transactionGuard =
         createTransactionWriteGuard({
