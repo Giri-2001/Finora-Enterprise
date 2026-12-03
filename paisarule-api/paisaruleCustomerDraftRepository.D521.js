@@ -790,6 +790,131 @@ function createCustomerDraftRepository({
         );
     }
 
+    async function cancelDraft(authority,input) {
+
+        if (
+            !plainObject(input) ||
+            Object.keys(input).sort().join(",") !==
+                "draftId,revision" ||
+            !validUuid(input.draftId) ||
+            !Number.isSafeInteger(input.revision) ||
+            input.revision < 1
+        ) {
+            throw Error("INVALID_DRAFT_CANCEL_INTENT");
+        }
+
+        const draftId=input.draftId.toLowerCase();
+
+        return transaction(
+            authority,
+            async(client,tenant)=>{
+
+                const locked=await client.query(`
+                    SELECT revision,
+                           expires_at <= clock_timestamp()
+                               AS expired,
+                           draft_payload = '{}'::jsonb
+                               AS cleared
+                    FROM public.paisarule_customer_drafts
+                    WHERE owner_id=$1
+                      AND business_id=$2
+                      AND branch_id=$3
+                      AND draft_id=$4
+                    FOR UPDATE
+                `,[...tenant,draftId]);
+
+                if (locked.rowCount !== 1) {
+                    return {
+                        success:false,
+                        status:"DRAFT_NOT_FOUND",
+                        draftId
+                    };
+                }
+
+                const committed=await client.query(`
+                    SELECT request_id
+                    FROM public.paisarule_customer_save_requests
+                    WHERE owner_id=$1
+                      AND business_id=$2
+                      AND branch_id=$3
+                      AND draft_id=$4
+                      AND status='COMMITTED'
+                `,[...tenant,draftId]);
+
+                if (committed.rowCount !== 0) {
+                    return {
+                        success:false,
+                        status:"DRAFT_ALREADY_COMMITTED",
+                        draftId
+                    };
+                }
+
+                const row=locked.rows[0];
+                const revision=Number(row.revision);
+
+                if (!Number.isSafeInteger(revision)) {
+                    throw Error("INVALID_CANCEL_REVISION");
+                }
+
+                if (
+                    row.expired===true &&
+                    row.cleared===true &&
+                    revision===input.revision+1
+                ) {
+                    return {
+                        success:true,
+                        status:"DRAFT_CANCELLED",
+                        draftId,
+                        revision
+                    };
+                }
+
+                if (revision!==input.revision) {
+                    return {
+                        success:false,
+                        status:"REVISION_CONFLICT",
+                        draftId
+                    };
+                }
+
+                const cancelled=await client.query(`
+                    UPDATE public.paisarule_customer_drafts d
+                    SET draft_payload='{}'::jsonb,
+                        current_step=1,
+                        revision=d.revision+1,
+                        updated_at=clock_timestamp(),
+                        expires_at=clock_timestamp()
+                    WHERE d.owner_id=$1
+                      AND d.business_id=$2
+                      AND d.branch_id=$3
+                      AND d.draft_id=$4
+                      AND d.revision=$5
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM public.paisarule_customer_save_requests s
+                          WHERE s.owner_id=d.owner_id
+                            AND s.business_id=d.business_id
+                            AND s.branch_id=d.branch_id
+                            AND s.draft_id=d.draft_id
+                            AND s.status='COMMITTED'
+                      )
+                    RETURNING revision
+                `,[...tenant,draftId,input.revision]);
+
+                if (cancelled.rowCount!==1) {
+                    throw Error("DRAFT_CANCEL_NOT_CONFIRMED");
+                }
+
+                return {
+                    success:true,
+                    status:"DRAFT_CANCELLED",
+                    draftId,
+                    revision:Number(cancelled.rows[0].revision)
+                };
+            }
+        );
+    }
+
     async function discoverDrafts(authority) {
 
         return transaction(
@@ -980,8 +1105,8 @@ function createCustomerDraftRepository({
         savePatch,
 
         recoverDraft,
+        cancelDraft,
         discoverDrafts
-
     });
 }
 

@@ -118,6 +118,7 @@ interface Step1IdentityProps {
   originalFileRequired?: boolean;
 
   photoBusy?: boolean;
+  photoStatus?: string;
 
   initialData?: {
 
@@ -222,6 +223,7 @@ export default function Step1Identity({
   onOriginalFileChange,
   originalFileRequired,
   photoBusy,
+  photoStatus,
 }: Step1IdentityProps) {
 
 
@@ -795,6 +797,7 @@ export default function Step1Identity({
             originalFileRequired={originalFileRequired}
 
             photoBusy={photoBusy}
+            photoStatus={photoStatus}
 
             imageUrl={
               state.photoUrl

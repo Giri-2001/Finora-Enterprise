@@ -294,9 +294,8 @@ function Field({
             placeholder
           }
 
-          inputMode={
-            inputMode
-          }
+          inputMode={inputMode}
+          maxLength={label === "PIN Code" ? 6 : undefined}
 
           onChange={(
             event,

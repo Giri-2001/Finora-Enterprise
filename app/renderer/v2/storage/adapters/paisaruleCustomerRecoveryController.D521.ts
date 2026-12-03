@@ -1,4 +1,7 @@
 import {
+    cancelCloudCustomerDraft
+} from "./paisaruleCloudCustomerWriteTransport.D521";
+import {
     createCustomerWriteTransport
 } from "./paisaruleCloudCustomerWriteTransport.D521";
 
@@ -251,6 +254,12 @@ export function createCustomerRecoveryController({
 
     let disposed=false;
 
+    let cancellationRequested=false;
+
+    let cancelRevision:number|null=null;
+
+    let cancellation:Promise<boolean>|null=null;
+
     let externalRevision:number|null=null;
 
     let flushing:Promise<boolean>|null=null;
@@ -295,7 +304,7 @@ export function createCustomerRecoveryController({
         return (
 
             !disposed &&
-
+            !cancellationRequested &&
             externalRevision===null &&
 
             scheduleAutosave &&
@@ -486,7 +495,7 @@ export function createCustomerRecoveryController({
         if (
 
             disposed ||
-
+            cancellationRequested ||
             !scheduleAutosave ||
 
             intent!==null ||
@@ -542,11 +551,9 @@ export function createCustomerRecoveryController({
         if (
 
             disposed ||
-
+            cancellationRequested ||
             saving!==null ||
-
             intent!==null ||
-
             committedCustomerId!==null
 
         ) {
@@ -1103,6 +1110,10 @@ export function createCustomerRecoveryController({
 
     function save():Promise<string|null> {
 
+        if (cancellationRequested) {
+            return Promise.resolve(null);
+        }
+
         if (externalRevision!==null) {
 
             return Promise.resolve(null);
@@ -1270,6 +1281,98 @@ export function createCustomerRecoveryController({
         });
     }
 
+    async function performCancel():Promise<boolean> {
+
+        if (
+            disposed ||
+            saving!==null ||
+            intent!==null ||
+            committedCustomerId!==null ||
+            externalRevision!==null
+        ) {
+            return false;
+        }
+
+        cancellationRequested=true;
+
+        clearTimer();
+        clearRetryTimer();
+
+        if (cancelRevision===null) {
+
+            // Discard unsent fields.
+            // Never create a new draft just to cancel it.
+            pending={};
+
+            // Allow a previously dispatched write to settle.
+            if (flushing) {
+                await flushing;
+            }
+
+            if (
+                disposed ||
+                saving!==null ||
+                intent!==null ||
+                committedCustomerId!==null ||
+                externalRevision!==null
+            ) {
+                return false;
+            }
+
+            // Reconcile an uncertain autosave before
+            // deciding which revision can be cancelled.
+            if (uncertainPatch) {
+
+                if (!(await reconcilePatch())) {
+                    return false;
+                }
+
+                pending={};
+            }
+
+            if (revision===0) {
+
+                dispose();
+
+                return true;
+            }
+
+            cancelRevision=revision;
+        }
+
+        // Preserve the same cancellation revision if
+        // the server committed but the response was lost.
+
+        const confirmed=await cancelCloudCustomerDraft(
+            draftId,
+            cancelRevision,
+            sessionBinding
+        );
+
+        if (!confirmed) {
+            return false;
+        }
+
+        dispose();
+
+        return true;
+    }
+
+    function cancel():Promise<boolean> {
+
+        if (cancellation) {
+            return cancellation;
+        }
+
+        cancellation=performCancel()
+            .catch(()=>false)
+            .finally(()=>{
+                cancellation=null;
+            });
+
+        return cancellation;
+    }
+
     function dispose() {
 
         disposed=true;
@@ -1319,6 +1422,8 @@ export function createCustomerRecoveryController({
         beginExternalDraftRevision,
 
         adoptVerifiedExternalDraftRevision,
+
+        cancel,
 
         dispose
 

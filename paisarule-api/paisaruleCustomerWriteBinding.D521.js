@@ -74,6 +74,7 @@ const CUSTOMER_ROUTES = new Set([
     "/owner/storage/customers/draft/patch",
     "/owner/storage/customers/draft/recover",
     "/owner/storage/customers/draft/discover",
+    "/owner/storage/customers/draft/cancel",
     "/owner/storage/customers/draft/edit/start",
     "/owner/storage/customers/draft/edit/recover",
     "/owner/storage/customers/draft/edit/discover"

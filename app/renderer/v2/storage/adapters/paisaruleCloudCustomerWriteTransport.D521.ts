@@ -458,3 +458,77 @@ export function createCustomerWriteTransport({
 
     });
 }
+
+export async function cancelCloudCustomerDraft(
+    draftId: string,
+    revision: number,
+    sessionBinding: string
+): Promise<boolean> {
+
+    if (
+        window.location.origin !== ORIGIN ||
+        !UUID.test(draftId) ||
+        !Number.isSafeInteger(revision) ||
+        revision < 1 ||
+        !/^[a-f0-9]{64}$/.test(sessionBinding)
+    ) {
+        return false;
+    }
+
+    const controller = new AbortController();
+
+    const timeout = setTimeout(
+        () => controller.abort(),
+        45000
+    );
+
+    try {
+
+        const result = await globalThis.fetch(
+            ORIGIN + "/owner/storage/customers/draft/cancel",
+            {
+                method: "POST",
+                credentials: "same-origin",
+                cache: "no-store",
+                redirect: "error",
+                referrerPolicy: "no-referrer",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Paisarule-Session-Binding":
+                        sessionBinding
+                },
+                body: JSON.stringify({
+                    draftId,
+                    revision
+                }),
+                signal: controller.signal
+            }
+        );
+
+        if (
+            result.status !== 200 ||
+            !result.headers.get("content-type")
+                ?.toLowerCase()
+                .startsWith("application/json")
+        ) {
+            return false;
+        }
+
+        const data = await result.json();
+
+        return (
+            data.success === true &&
+            data.status === "DRAFT_CANCELLED" &&
+            data.draftId === draftId.toLowerCase() &&
+            data.revision === revision + 1
+        );
+
+    } catch {
+
+        return false;
+
+    } finally {
+
+        clearTimeout(timeout);
+    }
+}

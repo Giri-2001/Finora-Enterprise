@@ -7,6 +7,7 @@ const ROUTES = new Map([
     ["/owner/storage/customers/draft/recover","recoverDraft"],
 
     ["/owner/storage/customers/draft/discover","discoverDrafts"],
+    ["/owner/storage/customers/draft/cancel","cancelDraft"],
     ["/owner/storage/customers/draft/edit/start","startEditDraft"],
     ["/owner/storage/customers/draft/edit/recover","recoverEditDraft"],
     ["/owner/storage/customers/draft/edit/discover","discoverEditDrafts"]
@@ -49,6 +50,7 @@ function createCustomerDraftHttp({
         typeof repository.savePatch !== "function" ||
         typeof repository.recoverDraft !== "function" ||
         typeof repository.discoverDrafts !== "function" ||
+        typeof repository.cancelDraft !== "function" ||
         typeof repository.startEditDraft !== "function" ||
         typeof repository.recoverEditDraft !== "function" ||
         typeof repository.discoverEditDrafts !== "function" ||
@@ -270,7 +272,13 @@ function createCustomerDraftHttp({
 
             let result;
 
-            if (operation==="savePatch") {
+            if (operation==="cancelDraft") {
+
+                result=await repository.cancelDraft(
+                    authority,input
+                );
+
+            } else if (operation==="savePatch") {
 
                 result=await repository.savePatch(
                     authority,input
@@ -316,6 +324,7 @@ function createCustomerDraftHttp({
                 respond(res,200,result);
 
             } else if (
+                result?.status==="DRAFT_ALREADY_COMMITTED" ||
                 result?.status==="REVISION_CONFLICT" ||
                 result?.status==="EDIT_DRAFT_EXPIRED"
             ) {

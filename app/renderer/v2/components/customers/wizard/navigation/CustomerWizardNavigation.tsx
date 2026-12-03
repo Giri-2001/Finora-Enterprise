@@ -209,9 +209,8 @@ export default function CustomerWizardNavigation({
             styles.primaryButton
           }
 
-          onClick={
-            onNext
-          }
+          disabled={isLastStep}
+          onClick={isLastStep ? undefined : onNext}
         >
 
           {

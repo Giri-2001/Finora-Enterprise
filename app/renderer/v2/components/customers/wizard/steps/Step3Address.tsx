@@ -351,6 +351,10 @@ export default function Step3Address({
       string,
   ):
     void {
+    if (field === "pinCode") {
+      value = value.replace(/[^0-9]/g, "").slice(0, 6);
+    }
+
 
     setAddress(
       (

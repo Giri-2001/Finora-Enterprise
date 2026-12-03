@@ -250,6 +250,16 @@ export default function CustomerDepartment({
 
   const [showCustomerWizard, setShowCustomerWizard] = useState(false);
 
+  const [savedCustomerSelection, setSavedCustomerSelection] =
+    useState<{
+      scopeKey: string;
+      customerId: string;
+    } | null>(null);
+
+  const clearSavedCustomerSelection = useCallback(() => {
+    setSavedCustomerSelection(null);
+  }, []);
+
   // ==========================================================
   // EDITING CUSTOMER
   // ==========================================================
@@ -762,7 +772,13 @@ export default function CustomerDepartment({
   //
   // ==========================================================
 
-  const handleBackToCustomersHub = useCallback(() => {
+  const handleBackToCustomersHub = useCallback((customerId?: string) => {
+
+    setSavedCustomerSelection(
+      customerId
+        ? {scopeKey: cardScopeKey, customerId}
+        : null
+    );
     setEditingCustomer(undefined);
 
     setShowCustomerWizard(false);
@@ -779,7 +795,7 @@ export default function CustomerDepartment({
     // ------------------------------------------------------
 
     window.dispatchEvent(new CustomEvent(CUSTOMER_WIZARD_CLOSE_EVENT));
-  }, []);
+  }, [cardScopeKey]);
 
   // ==========================================================
   // RENDER
@@ -812,6 +828,12 @@ export default function CustomerDepartment({
                 companyName={resolvedCardCompanyName}
                 branchName={branchName}
                 financialDataAvailable={false}
+                initialCustomerId={
+                  savedCustomerSelection?.scopeKey === cardScopeKey
+                    ? savedCustomerSelection.customerId
+                    : undefined
+                }
+                onInitialCustomerSelected={clearSavedCustomerSelection}
                 addCustomerDisabled={false}
                 addCustomerTitle="Add Customer"
                 onOpenCustomerWizard={handleOpenCustomerWizard}

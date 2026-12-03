@@ -102,6 +102,10 @@ function validateCustomerDraft(input) {
 
     const d = normalizeDraft(input);
 
+    if (d.pinCode && !/^[0-9]{6}$/.test(d.pinCode)) {
+        fail("CUSTOMER_PIN_CODE_INVALID");
+    }
+
     if (!d.fullName) {
 
         fail("CUSTOMER_NAME_REQUIRED");

@@ -276,7 +276,7 @@ interface CustomerWizardProps {
 
   editCustomer?: OfficeCustomer;
 
-  onBackToCustomersHub?: () => void;
+  onBackToCustomersHub?: (customerId?: string) => void;
 }
 
 
@@ -2420,6 +2420,7 @@ export default function CustomerWizard({
       originalPhotoReadyRef.current = false;
 
       setOriginalPhotoBusy(true);
+      setOriginalPhotoMessage("Uploading: 0%");
 
       function assertCurrent(): void {
 
@@ -2932,7 +2933,7 @@ export default function CustomerWizard({
         }));
 
         setOriginalPhotoMessage(
-          "Preparing original photo..."
+          "Uploading: 0%"
         );
 
         if (!recovering) {
@@ -3027,9 +3028,7 @@ export default function CustomerWizard({
             part.end - part.start;
 
           setOriginalPhotoMessage(
-            "Original photo upload: " +
-            Math.min(
-              100,
+            "Uploading: " + Math.min(99,
               Math.round(
                 completedBytes / file.size * 100
               )
@@ -3089,7 +3088,7 @@ export default function CustomerWizard({
         originalPhotoReadyRef.current = true;
 
         setOriginalPhotoMessage(
-          "Original photo verified"
+          "Uploaded: 100%"
         );
 
       } catch {
@@ -3102,7 +3101,7 @@ export default function CustomerWizard({
           originalPhotoReadyRef.current = false;
 
           setOriginalPhotoMessage(
-            "Photo not yet verified. Customer Save is protected."
+            "Upload failed. Select the same photo to retry."
           );
 
           setCloudDraftMessage(
@@ -3430,6 +3429,66 @@ export default function CustomerWizard({
      CURRENT STEP COMPONENT
   ========================================================= */
 
+  const cancelAuthenticatedCustomer =
+    useCallback(async (): Promise<boolean> => {
+
+      const controller = cloudControllerRef.current;
+
+      if (
+        !authenticatedCloud ||
+        !controller ||
+        originalPhotoBusyRef.current ||
+        cloudSaveBusyRef.current
+      ) {
+        return false;
+      }
+
+      const generation = cloudLifecycleRef.current;
+      const before = getPaisaruleVerifiedNumberingScope();
+
+      if (!before) return false;
+
+      cloudSaveBusyRef.current = true;
+
+      try {
+
+        const confirmed = await controller.cancel();
+
+        const after = getPaisaruleVerifiedNumberingScope();
+
+        if (
+          !confirmed ||
+          generation !== cloudLifecycleRef.current ||
+          cloudControllerRef.current !== controller ||
+          !after ||
+          before.ownerId !== after.ownerId ||
+          before.businessId !== after.businessId ||
+          before.branchId !== after.branchId ||
+          before.binding !== after.binding
+        ) {
+          return false;
+        }
+
+        resetCloudOriginalPhotoRuntime();
+
+        cloudHydrationRef.current = {};
+
+        cloudControllerRef.current = null;
+
+        setOriginalPhotoMessage("");
+        setCloudDraftMessage("");
+
+        resetWizard();
+
+        return true;
+
+      } finally {
+
+        cloudSaveBusyRef.current = false;
+      }
+
+    }, [authenticatedCloud, resetWizard]);
+
   const currentStepComponent =
     useMemo(() => {
 
@@ -3450,9 +3509,8 @@ export default function CustomerWizard({
               originalFileRequired={
                 authenticatedCloud
               }
-              photoBusy={
-                originalPhotoBusy
-              }
+              photoBusy={originalPhotoBusy}
+              photoStatus={originalPhotoMessage}
               onOriginalFileChange={
                 authenticatedCloud
                   ? handleOriginalPhoto
@@ -3468,11 +3526,7 @@ export default function CustomerWizard({
               }
 
             />
-              {authenticatedCloud && originalPhotoMessage && (
-                <p role="status" aria-live="polite">
-                  {originalPhotoMessage}
-                </p>
-              )}
+
             </>
 
           );
@@ -3767,9 +3821,19 @@ case 3:
           cloudSaveApproved={
             authenticatedCloud &&
             cloudSaveReleaseApproved &&
-            cloudDraftStatus === "READY"
+            cloudDraftStatus === "READY" &&
+            !originalPhotoBusy &&
+            !pendingPhotoReplacementRef.current &&
+            (
+              (!originalPhotoIdRef.current &&
+                (!wizardData.photo ||
+                 (isEditMode &&
+                  wizardData.photo === originalCustomerProfile?.photo))) ||
+              originalPhotoReadyRef.current
+            )
           }
           onCloudSave={saveAuthenticatedCustomer}
+          onCloudCancel={cancelAuthenticatedCustomer}
           authenticatedCloud={authenticatedCloud} onEditDetails={()=>goToStep(1)} wizardData={
             wizardData
           }
@@ -3813,6 +3877,8 @@ case 3:
       cloudSaveReleaseApproved,
       cloudDraftStatus,
       saveAuthenticatedCustomer,
+      cancelAuthenticatedCustomer,
+      onBackToCustomersHub,
       handleOriginalPhoto,
       originalPhotoBusy,
       originalPhotoMessage,

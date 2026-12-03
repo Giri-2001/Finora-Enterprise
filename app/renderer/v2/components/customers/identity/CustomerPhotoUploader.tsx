@@ -43,6 +43,7 @@ interface CustomerPhotoUploaderProps {
   originalFileRequired?: boolean;
 
   photoBusy?: boolean;
+  photoStatus?: string;
 
   imageUrl: string;
 
@@ -65,6 +66,7 @@ export default function CustomerPhotoUploader({
   onOriginalFileChange,
   originalFileRequired = false,
   photoBusy = false,
+  photoStatus = "",
 }: CustomerPhotoUploaderProps) {
 
   /* =========================================================
@@ -164,7 +166,11 @@ export default function CustomerPhotoUploader({
       =================================================== */}
 
       <div
-        style={previewStyle}
+        style={{
+          ...previewStyle,
+          position: "relative",
+          overflow: "hidden"
+        }}
       >
 
         {imageUrl ? (
@@ -190,6 +196,83 @@ export default function CustomerPhotoUploader({
           </span>
 
         )}
+        {originalFileRequired && photoBusy && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              background: "rgba(8,15,26,.82)",
+              color: "#FFFFFF",
+              fontFamily: "Inter, sans-serif",
+              fontWeight: 700,
+              pointerEvents: "none"
+            }}
+          >
+            <span style={{fontSize: 19}}>
+              {photoStatus.match(/\d+%/)?.[0] ?? "0%"}
+            </span>
+            <span style={{fontSize: 10}}>
+              {photoStatus.includes("99%")
+                ? "Verifying"
+                : "Uploading"}
+            </span>
+            <div style={{
+              width: "74%",
+              height: 3,
+              background: "rgba(255,255,255,.24)",
+              borderRadius: 4,
+              overflow: "hidden"
+            }}>
+              <div style={{
+                height: "100%",
+                width: photoStatus.match(/\d+%/)?.[0] ?? "0%",
+                background: "var(--finora-theme-brand-accent, #D4AF37)",
+                transition: "width .2s ease"
+              }}/>
+            </div>
+          </div>
+        )}
+
+        {originalFileRequired &&
+         !photoBusy &&
+         photoStatus.startsWith("Upload failed") && (
+          <div
+            role="alert"
+            title="Upload failed. Select the same photo to retry."
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "rgba(8,15,26,.65)",
+              pointerEvents: "none"
+            }}
+          >
+            <span style={{
+              display: "grid",
+              placeItems: "center",
+              width: 34,
+              height: 34,
+              borderRadius: "50%",
+              background: "var(--finora-theme-danger, #DC2626)",
+              color: "#FFFFFF",
+              fontSize: 27,
+              fontWeight: 700,
+              lineHeight: 1
+            }}>
+              {"\u00D7"}
+            </span>
+          </div>
+        )}
+
 
       </div>
 

@@ -19,6 +19,7 @@ const ROUTES = new Map([
     ["/owner/storage/customers/draft/recover",1024],
 
     ["/owner/storage/customers/draft/discover",1024],
+    ["/owner/storage/customers/draft/cancel",1024],
     ["/owner/storage/customers/update",1024],
     ["/owner/storage/customers/draft/edit/start",1024],
     ["/owner/storage/customers/draft/edit/recover",1024],

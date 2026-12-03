@@ -69,7 +69,7 @@ export function createMediaGatewayRuntime({
 
     existingFetch,
 
-    fetchUpstream=globalThis.fetch,
+    fetchUpstream=(input,init)=>globalThis.fetch(input,init),
 
     cryptoProvider=globalThis.crypto,
 
@@ -291,7 +291,7 @@ export function createMediaGatewayRuntime({
 
                             },
 
-                            redirect:"error",
+                            redirect:"manual",
 
                             cache:"no-store"
 

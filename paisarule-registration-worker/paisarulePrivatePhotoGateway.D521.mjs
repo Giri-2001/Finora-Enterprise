@@ -39,7 +39,7 @@ export function createPrivatePhotoGateway({
 
     existingFetch,
 
-    fetchUpstream=globalThis.fetch,
+    fetchUpstream=(input,init)=>globalThis.fetch(input,init),
 
     cryptoProvider=globalThis.crypto
 
@@ -167,7 +167,7 @@ export function createPrivatePhotoGateway({
 
                             body:signed.body,
 
-                            redirect:"error",
+                            redirect:"manual",
 
                             credentials:"omit",
 

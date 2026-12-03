@@ -55,15 +55,40 @@ export default function CustomerOfficeController({
   onEditCustomer,
 
   financialDataAvailable = true,
+  initialCustomerId,
+  onInitialCustomerSelected,
 
 }: CustomerOfficeControllerProps & {
   financialDataAvailable?: boolean;
+  initialCustomerId?: string;
+  onInitialCustomerSelected?: () => void;
 }) {
   /* =========================================================
      CUSTOMER OFFICE CONTROLLER
   ========================================================= */
 
   const controller = useCustomerOfficeController(customers);
+
+  useEffect(() => {
+
+    if (!initialCustomerId) return;
+
+    const customer = customers.find(
+      item => item.id === initialCustomerId
+    );
+
+    if (!customer) return;
+
+    controller.selectCustomer(customer);
+
+    onInitialCustomerSelected?.();
+
+  }, [
+    initialCustomerId,
+    customers,
+    controller.selectCustomer,
+    onInitialCustomerSelected
+  ]);
 
   const [activeCustomers, setActiveCustomers] =
     useState(0);

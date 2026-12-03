@@ -208,6 +208,7 @@ import {
 interface Step6ReviewProps {
   cloudSaveApproved?: boolean;
   onCloudSave?: () => Promise<string | null>;
+  onCloudCancel?: () => Promise<boolean>;
   onEditDetails?: () => void;
   authenticatedCloud?: boolean;
 
@@ -217,8 +218,7 @@ interface Step6ReviewProps {
   resetWizard:
     () => void;
 
-  onBackToCustomersHub?:
-    () => void;
+  onBackToCustomersHub?: (customerId?: string) => void;
 
   originalCustomerProfile?:
     CustomerProfile;
@@ -472,6 +472,7 @@ export default function Step6Review({
   authenticatedCloud = false,
   cloudSaveApproved = false,
   onCloudSave,
+  onCloudCancel,
 
   wizardData,
 
@@ -1242,7 +1243,7 @@ Customer ID: ${customerId}`,
               )
             );
 
-            onBackToCustomersHub?.();
+            onBackToCustomersHub?.(customerId);
 
           } catch {
 
@@ -2929,13 +2930,42 @@ Customer ID: ${finalCustomerId}`,
      CANCEL
   ======================================================== */
 
-  const handleCancel = (): void => {
-    resetWizard();
+  const handleCancel = async (): Promise<void> => {
 
-    if (authenticatedCloud) {
-      onBackToCustomersHub?.();
+    if (isSaving) return;
+
+    if (!authenticatedCloud) {
+      resetWizard();
+      return;
     }
 
+    if (!onCloudCancel) return;
+
+    setIsSaving(true);
+
+    try {
+
+      if (!(await onCloudCancel())) {
+
+        setCustomerValidationMessage(
+          "Cancellation not confirmed. Please retry Cancel."
+        );
+
+        return;
+      }
+
+      onBackToCustomersHub?.();
+
+    } catch {
+
+      setCustomerValidationMessage(
+        "Cancellation unavailable. Please retry."
+      );
+
+    } finally {
+
+      setIsSaving(false);
+    }
   };
 
 

@@ -74,6 +74,7 @@ interface Step1IdentityAndBasicProps {
   originalFileRequired?: boolean;
 
   photoBusy?: boolean;
+  photoStatus?: string;
 
   wizardData:
     CustomerWizardData;
@@ -122,6 +123,7 @@ export default function Step1IdentityAndBasic({
   onOriginalFileChange,
   originalFileRequired,
   photoBusy,
+  photoStatus,
 }: Step1IdentityAndBasicProps) {
 
 
@@ -277,6 +279,7 @@ const combinedPageStyle:
             originalFileRequired={originalFileRequired}
 
             photoBusy={photoBusy}
+            photoStatus={photoStatus}
 
             initialData={
               wizardData

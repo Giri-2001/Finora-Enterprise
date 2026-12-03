@@ -192,7 +192,7 @@ export function createCustomerMediaGateway({
 
     now=()=>Date.now(),
 
-    fetchUpstream=globalThis.fetch,
+    fetchUpstream=(input,init)=>globalThis.fetch(input,init),
 
     verifyBrowserSession
 
@@ -529,7 +529,7 @@ export function createCustomerMediaGateway({
 
                     body,
 
-                    redirect:"error",
+                    redirect:"manual",
 
                     cache:"no-store",
 
@@ -537,6 +537,12 @@ export function createCustomerMediaGateway({
 
                 }
             );
+
+            if (upstream.status >= 300 && upstream.status < 400) {
+                return response(
+                    503,"MEDIA_RECONCILIATION_REQUIRED"
+                );
+            }
 
             const type=upstream.headers.get(
                 "content-type"

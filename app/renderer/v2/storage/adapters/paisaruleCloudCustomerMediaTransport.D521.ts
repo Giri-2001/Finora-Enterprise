@@ -73,7 +73,7 @@ function validateOriginal(
 export function createCloudCustomerMediaTransport({
 
     expectedScope,
-    fetchImpl = fetch,
+    fetchImpl = (input, init) => globalThis.fetch(input, init),
     getOrigin = () => window.location.origin,
     getCurrentScope = getPaisaruleVerifiedNumberingScope
 
