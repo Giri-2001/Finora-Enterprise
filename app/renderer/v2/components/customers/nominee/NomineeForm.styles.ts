@@ -204,16 +204,16 @@ titleStyle: {
     theme.typography.heading,
 
   fontSize:
-    `${typography.heading - 5}px`,
+    tokens.meta.viewport === "laptop" ? "18px" : (`${typography.heading - 5}px`),
 
   lineHeight:
-    lineHeight.heading,
+    tokens.meta.viewport === "laptop" ? 1.15 : (lineHeight.heading),
 
   fontWeight:
-    750,
+    tokens.meta.viewport === "laptop" ? 700 : (750),
 
   letterSpacing:
-    ".1px",
+    tokens.meta.viewport === "laptop" ? ".05px" : (".1px"),
 },
 
     /* =======================================================
@@ -286,7 +286,7 @@ columnGap:
   `${nomineeTokens.form.columnGap}px`,
 
 rowGap:
-  `${nomineeTokens.form.rowGap + (tokens.meta.viewport === "mobile" ? 1 : 0)}px`,
+  tokens.meta.viewport === "laptop" ? "14px" : (`${tokens.meta.viewport === "mobile" ? 14 : nomineeTokens.form.rowGap}px`),
 
       alignContent: "start",
     },
@@ -306,7 +306,7 @@ rowGap:
 
       flexDirection: "column",
 
-      gap: "4px",
+      gap: tokens.meta.viewport === "laptop" ? "6px" : (tokens.meta.viewport === "mobile" ? "5px" : "4px"),
     },
 
 
@@ -315,23 +315,26 @@ rowGap:
     ======================================================= */
 
 labelStyle: {
+    alignItems: tokens.meta.viewport === "laptop" ? "center" : undefined,
+    display: tokens.meta.viewport === "laptop" ? "flex" : undefined,
+  minHeight: tokens.meta.viewport === "laptop" ? "16px" : (tokens.meta.viewport === "mobile" ? "16px" : undefined),
 
 
-  fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+  fontFamily: tokens.meta.viewport === "laptop" ? "var(--finora-theme-font-family, Inter, system-ui, sans-serif)" : ("Inter, ui-sans-serif, system-ui, sans-serif"),
   color:
     theme.typography.label,
 
   fontSize:
-    tokens.meta.viewport === "mobile" ? "12px" : "10px",
+    tokens.meta.viewport === "laptop" ? "11px" : (tokens.meta.viewport === "mobile" ? "12px" : "10px"),
 
   lineHeight:
-    1.1,
+    tokens.meta.viewport === "laptop" ? 1.25 : (tokens.meta.viewport === "mobile" ? 1.25 : 1.1),
 
   fontWeight:
-    700,
+    tokens.meta.viewport === "laptop" ? 650 : (700),
 
   letterSpacing:
-    ".35px",
+    tokens.meta.viewport === "laptop" ? ".45px" : (".35px"),
 
   textTransform:
     "uppercase",

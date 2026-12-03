@@ -212,6 +212,7 @@ export default function NomineePreviewCard({
       theme,
       tokens.meta.viewport === "mobile",
       nomineePreviewResponsiveTokens.meta.viewport === "tablet",
+      tokens.meta.viewport === "laptop",
     );
 
 

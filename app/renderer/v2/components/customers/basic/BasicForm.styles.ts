@@ -206,7 +206,7 @@ export function createBasicFormFieldGridStyle(
       `${tokens.columnGap}px`,
 
     rowGap:
-      `${tokens.basicFieldGap + (tokens.viewport === "mobile" ? 1 : 0)}px`,
+      `${tokens.viewport === "mobile" || tokens.viewport === "laptop" ? 14 : tokens.basicFieldGap}px`,
 
     boxSizing:
       "border-box",
@@ -259,7 +259,7 @@ export function createBasicFormFieldStyle(
       "column",
 
     gap:
-      `${tokens.basicFieldGap}px`,
+      `${tokens.viewport === "mobile" ? 5 : tokens.viewport === "laptop" ? 6 : tokens.basicFieldGap}px`,
 
     boxSizing:
       "border-box",
@@ -308,10 +308,10 @@ export function createBasicFormLabelStyle(
       0,
 
     color:
-  THEME.textPrimary,
+  tokens.viewport === "laptop" ? "var(--finora-theme-text-primary)" : THEME.textPrimary,
 
     fontFamily:
-      "var(--finora-theme-font-family, Segoe UI, Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif)",
+      tokens.viewport === "laptop" ? "var(--finora-theme-font-family, Inter, system-ui, sans-serif)" : "var(--finora-theme-font-family, Segoe UI, Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif)",
 
     fontSize:
       `${tokens.labelFontSize}px`,
@@ -323,7 +323,7 @@ export function createBasicFormLabelStyle(
       `${tokens.labelLetterSpacing}px`,
 
     lineHeight:
-      1.2,
+      tokens.viewport === "mobile" || tokens.viewport === "laptop" ? 1.25 : 1.2,
 
     textTransform:
       "uppercase",

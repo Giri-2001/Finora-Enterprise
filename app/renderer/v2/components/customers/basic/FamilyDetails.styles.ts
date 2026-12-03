@@ -136,7 +136,7 @@ export function createFamilyDetailsGridStyle(
       `${tokens.columnGap}px`,
 
     rowGap:
-  `${tokens.basicFieldGap + (tokens.viewport === "mobile" ? 1 : 0)}px`,
+  `${tokens.viewport === "mobile" || tokens.viewport === "laptop" ? 14 : tokens.basicFieldGap}px`,
 
     boxSizing:
       "border-box",
@@ -189,7 +189,7 @@ export function createFamilyDetailsFieldStyle(
       "column",
 
     gap:
-      `${tokens.labelGap}px`,
+      `${tokens.viewport === "mobile" ? 5 : tokens.viewport === "laptop" ? 6 : tokens.labelGap}px`,
 
     boxSizing:
       "border-box",
@@ -240,10 +240,10 @@ export function createFamilyDetailsLabelStyle(
       0,
 
     color:
-      THEME.textSecondary,
+      tokens.viewport === "laptop" ? "var(--finora-theme-text-primary)" : THEME.textSecondary,
 
     fontFamily:
-  "Segoe UI, Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+  tokens.viewport === "laptop" ? "var(--finora-theme-font-family, Inter, system-ui, sans-serif)" : "Segoe UI, Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
 
     fontSize:
       `${tokens.labelFontSize}px`,
@@ -255,7 +255,7 @@ export function createFamilyDetailsLabelStyle(
       `${tokens.labelLetterSpacing}px`,
 
     lineHeight:
-      1.2,
+      tokens.viewport === "mobile" || tokens.viewport === "laptop" ? 1.25 : 1.2,
 
     textTransform:
       "uppercase",

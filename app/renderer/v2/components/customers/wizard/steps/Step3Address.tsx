@@ -475,7 +475,19 @@ export default function Step3Address({
 
               <h2
                 style={
-                  styles.sectionTitleStyle
+                  {
+                    ...styles.sectionTitleStyle,
+                    ...(addressTokens.viewport === "laptop"
+                      ? {
+                          fontSize: "18px",
+                          fontWeight: 700,
+                          lineHeight: 1.15,
+                          letterSpacing: ".05px",
+                          fontFamily: "var(--finora-theme-font-family, Inter, ui-sans-serif, system-ui, sans-serif)",
+                        }
+                      : {}),
+                  }
+
                 }
               >
                 Address Information

@@ -549,7 +549,7 @@ function clearDate() {
 >
 
 <div className="finora-date-picker-title">
-  FINORA DATE PICKER
+  PAISARULE DATE PICKER
 </div>
           <div className="finora-date-picker-header">
             <button

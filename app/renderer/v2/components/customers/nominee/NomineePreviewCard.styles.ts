@@ -41,6 +41,7 @@ export function createNomineePreviewCardStyles(
   theme: FinoraTheme,
   mobile: boolean,
   tablet: boolean = false,
+  laptop: boolean = false,
 ) {
 
 
@@ -187,11 +188,11 @@ export function createNomineePreviewCardStyles(
     color:
       theme.colors.text.primary,
 
-    fontSize: mobile ? "17px" : "19px",
+    fontSize: laptop ? "15px" : (mobile ? "17px" : "19px"),
 
-    lineHeight: 1.3,
+    lineHeight: laptop ? 1.15 : (1.3),
 
-    fontWeight: 800,
+    fontWeight: laptop ? 700 : (800),
   };
 
 
@@ -204,16 +205,16 @@ export function createNomineePreviewCardStyles(
 
 
     fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-    margin: "5px 0 0",
+    margin: laptop ? "6px 0 0" : ("5px 0 0"),
 
     color:
       theme.colors.text.secondary,
 
-    fontSize: mobile ? "12px" : "13px",
+    fontSize: laptop ? "12px" : (mobile ? "12px" : "13px"),
 
-    lineHeight: 1.3,
+    lineHeight: laptop ? 1.25 : (1.3),
 
-    fontWeight: 500,
+    fontWeight: laptop ? 600 : (500),
   };
 
 
@@ -364,7 +365,7 @@ export function createNomineePreviewCardStyles(
     color:
       theme.colors.text.primary,
 
-    fontSize: mobile ? "9px" : "11px",
+    fontSize: mobile ? "10px" : "11px",
 
     lineHeight: 1.2,
 
@@ -390,7 +391,7 @@ export function createNomineePreviewCardStyles(
     color:
       theme.colors.text.primary,
 
-    fontSize: mobile ? "10px" : "15px",
+    fontSize: mobile ? "11px" : "15px",
 
     lineHeight: 1.2,
 
@@ -416,7 +417,7 @@ export function createNomineePreviewCardStyles(
     color:
       theme.colors.text.disabled,
 
-    fontSize: mobile ? "10px" : "10px",
+    fontSize: mobile ? "11px" : "10px",
 
     fontWeight: 650,
   };

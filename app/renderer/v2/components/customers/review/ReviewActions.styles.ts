@@ -439,10 +439,10 @@ export function createReviewActionsStyles(
       0,
 
     height:
-      `${tokens.button.height}px`,
+      `${(tokens.button.height) + (tokens.meta.viewport === "mobile" ? 3 : 0)}px`,
 
     minHeight:
-      `${tokens.button.minHeight}px`,
+      `${(tokens.button.minHeight) + (tokens.meta.viewport === "mobile" ? 3 : 0)}px`,
 
     boxSizing:
       "border-box",
@@ -512,10 +512,10 @@ export function createReviewActionsStyles(
       0,
 
     height:
-      `${tokens.button.height}px`,
+      `${(tokens.button.height) + (tokens.meta.viewport === "mobile" ? 3 : 0)}px`,
 
     minHeight:
-      `${tokens.button.minHeight}px`,
+      `${(tokens.button.minHeight) + (tokens.meta.viewport === "mobile" ? 3 : 0)}px`,
 
     boxSizing:
       "border-box",
@@ -589,10 +589,10 @@ export function createReviewActionsStyles(
       0,
 
     height:
-      `${tokens.button.height}px`,
+      `${(tokens.button.height) + (tokens.meta.viewport === "mobile" ? 3 : 0)}px`,
 
     minHeight:
-      `${tokens.button.minHeight}px`,
+      `${(tokens.button.minHeight) + (tokens.meta.viewport === "mobile" ? 3 : 0)}px`,
 
     boxSizing:
       "border-box",

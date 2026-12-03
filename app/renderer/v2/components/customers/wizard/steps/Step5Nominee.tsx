@@ -57,6 +57,18 @@ import {
 
 import { getSession } from "../../../../store/authStore";
 
+import {
+  getPaisaruleVerifiedNumberingScope,
+} from "../../../../services/business/businessContextService";
+
+import {
+  readCloudCustomers,
+} from "../../../../storage/adapters/paisaruleCloudCustomerTransport.D521";
+
+import type {
+  CustomerProfile,
+} from "../../../../types/customers";
+
 
 /* ===========================================================
    NOMINEE PRESENTATION
@@ -113,6 +125,8 @@ import {
 
 interface Step5NomineeProps {
 
+  authenticatedCloud?: boolean;
+
   wizardData:
     CustomerWizardData;
 
@@ -160,6 +174,8 @@ export default function Step5Nominee({
 
   updateWizardData,
 
+  authenticatedCloud = false,
+
 }: Step5NomineeProps) {
 
 
@@ -172,6 +188,10 @@ export default function Step5Nominee({
   } =
     useResponsive();
 
+
+  const useCloudNomineeLookup =
+    authenticatedCloud &&
+    tokens.meta.viewport === "mobile";
 
   const nomineeTokens =
     getNomineeResponsiveTokens(
@@ -274,37 +294,40 @@ export default function Step5Nominee({
     }
 
 
-    const session =
-      getSession();
 
-    const activeBusinessId =
-      String(
-        session?.businessId ??
-        "",
-      ).trim();
+    const cloudScope = useCloudNomineeLookup
+      ? getPaisaruleVerifiedNumberingScope()
+      : undefined;
 
-    const activeBranchId =
-      String(
-        session?.branchId ??
-        "",
-      ).trim();
+    const session = useCloudNomineeLookup
+      ? undefined
+      : getSession();
 
+    const activeBusinessId = String(
+      useCloudNomineeLookup
+        ? cloudScope?.businessId ?? ""
+        : session?.businessId ?? ""
+    ).trim();
+
+    const activeBranchId = String(
+      useCloudNomineeLookup
+        ? cloudScope?.branchId ?? ""
+        : session?.branchId ?? ""
+    ).trim();
 
     if (
       !activeBusinessId ||
-      !activeBranchId
+      !activeBranchId ||
+      (useCloudNomineeLookup && !cloudScope)
     ) {
-
-      setIsCustomerLinked(
-        false,
-      );
-
+      setIsCustomerLinked(false);
       return;
     }
 
+    const expectedCustomerId =
+      "PAISA-CUS-" + customerNumber;
 
-    let cancelled =
-      false;
+    let cancelled = false;
 
 
     async function findExistingCustomer():
@@ -312,30 +335,59 @@ export default function Step5Nominee({
 
       try {
 
-        const result =
-          await customerService.getAll();
+let candidates: CustomerProfile[];
 
+        if (useCloudNomineeLookup) {
 
-        if (cancelled) {
-          return;
+          if (!cloudScope) return;
+
+          const scope = {
+            ownerId: cloudScope.ownerId,
+            businessId: cloudScope.businessId,
+            branchId: cloudScope.branchId,
+            binding: cloudScope.binding,
+          };
+
+          candidates = await readCloudCustomers<
+            CustomerProfile
+          >(scope, { id: expectedCustomerId });
+
+          if (cancelled) return;
+
+          const current =
+            getPaisaruleVerifiedNumberingScope();
+
+          if (
+            !current ||
+            current.ownerId !== scope.ownerId ||
+            current.businessId !== scope.businessId ||
+            current.branchId !== scope.branchId ||
+            current.binding !== scope.binding
+          ) {
+            setIsCustomerLinked(false);
+            return;
+          }
+
+          if (candidates.length !== 1) {
+            setIsCustomerLinked(false);
+            return;
+          }
+
+        } else {
+
+          const result = await customerService.getAll();
+
+          if (cancelled) return;
+
+          if (!result.success || !result.data) {
+            setIsCustomerLinked(false);
+            return;
+          }
+
+          candidates = result.data;
         }
 
-
-        if (
-          !result.success ||
-          !result.data
-        ) {
-
-          setIsCustomerLinked(
-            false,
-          );
-
-          return;
-        }
-
-
-        const customer =
-          result.data.find(
+        const customer = candidates.find(
             (candidate) => {
 
               const identity =
@@ -353,6 +405,13 @@ export default function Step5Nominee({
                 return false;
               }
 
+
+              if (
+                useCloudNomineeLookup &&
+                identity.customerId !== expectedCustomerId
+              ) {
+                return false;
+              }
 
               const candidateNumber =
                 resolveNomineeCustomerNumber(
@@ -498,6 +557,7 @@ export default function Step5Nominee({
   }, [
     nominee.nomineeCustomerId,
     wizardData.customerId,
+    useCloudNomineeLookup,
   ]);
 
 
@@ -541,8 +601,11 @@ export default function Step5Nominee({
 
           ...previous,
 
-          relationship:
-            "",
+          relationship: "",
+
+          ...(useCloudNomineeLookup
+            ? { nomineeName: "", phoneNumber: "" }
+            : {}),
 
         }),
       );
@@ -553,8 +616,14 @@ export default function Step5Nominee({
         nomineeCustomerId:
           "",
 
-        nomineeRelationship:
-          "",
+        nomineeRelationship: "",
+
+        ...(useCloudNomineeLookup
+          ? {
+              nomineeName: "",
+              nomineePhoneNumber: "",
+            }
+          : {}),
 
       });
 

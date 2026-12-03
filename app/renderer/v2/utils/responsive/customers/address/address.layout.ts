@@ -404,7 +404,7 @@ export function createAddressGridStyle(
       `${tokens.addressColumnGap}px`,
 
     rowGap:
-      `${tokens.addressRowGap + (tokens.viewport === "mobile" ? 1 : 0)}px`,
+      `${tokens.viewport === "mobile" || tokens.viewport === "laptop" ? 14 : tokens.addressRowGap}px`,
 
     boxSizing:
       "border-box",
@@ -471,7 +471,7 @@ export function createAddressFieldStyle(
       "column",
 
     gap:
-      `${tokens.fieldGap}px`,
+      `${tokens.viewport === "mobile" ? 5 : tokens.viewport === "laptop" ? 6 : tokens.fieldGap}px`,
 
     boxSizing:
       "border-box",
@@ -503,7 +503,7 @@ export function createAddressLabelStyle(
       "center",
 
     minHeight:
-      `${tokens.labelFontSize + 4}px`,
+      `${tokens.viewport === "mobile" || tokens.viewport === "laptop" ? 16 : tokens.labelFontSize + 4}px`,
 
     color:
       "var(--finora-theme-text-primary, #171A21)",
@@ -512,16 +512,16 @@ export function createAddressLabelStyle(
       "var(--finora-theme-font-family, Inter, system-ui, sans-serif)",
 
     fontSize:
-      `${tokens.viewport === "mobile" ? 12 : tokens.labelFontSize}px`,
+      `${tokens.viewport === "mobile" ? 12 : tokens.viewport === "laptop" ? 11 : tokens.labelFontSize}px`,
 
     fontWeight:
       tokens.labelFontWeight,
 
     letterSpacing:
-      `${tokens.labelLetterSpacing}px`,
+      `${tokens.viewport === "laptop" ? 0.45 : tokens.labelLetterSpacing}px`,
 
     lineHeight:
-      1.15,
+      tokens.viewport === "mobile" || tokens.viewport === "laptop" ? 1.25 : 1.15,
 
     textTransform:
       "uppercase",

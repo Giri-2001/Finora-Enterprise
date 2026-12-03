@@ -262,7 +262,7 @@ const nomineeTokens =
       <div style={styles.gridStyle}>
 
         <Field
-          label="Customer Number"
+          label={viewport === "mobile" ? "Existing Nominee Customer ID" : "Customer Number"}
           value={
             value.nomineeCustomerId
           }

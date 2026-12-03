@@ -3839,7 +3839,7 @@ case 3:
         }}
       >
 
-        <Step5Nominee
+        <Step5Nominee authenticatedCloud={authenticatedCloud}
 
           key={
             `nominee-${editHydrationRevision}`

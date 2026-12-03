@@ -194,7 +194,7 @@ export function createStep4KycStyles(
           ? "minmax(0, 1fr)"
           : "minmax(0, 1fr) minmax(0, 1fr)",
       columnGap: `${tokens.fieldColumnGap}px`,
-      rowGap: `${tokens.fieldRowGap}px`,
+      rowGap: tokens.viewport === "laptop" ? "14px" : (`${tokens.viewport === "mobile" ? 14 : tokens.fieldRowGap}px`),
       alignContent: "start",
     },
 
@@ -203,18 +203,21 @@ export function createStep4KycStyles(
       width: "100%",
       display: "flex",
       flexDirection: "column",
-      gap: `${tokens.labelGap}px`,
+      gap: tokens.viewport === "laptop" ? "6px" : (`${tokens.viewport === "mobile" ? 5 : tokens.labelGap}px`),
     },
 
     labelStyle: {
+    alignItems: tokens.viewport === "laptop" ? "center" : undefined,
+    display: tokens.viewport === "laptop" ? "flex" : undefined,
+      minHeight: tokens.viewport === "laptop" ? "16px" : (tokens.viewport === "mobile" ? "16px" : undefined),
       minWidth: 0,
       color: THEME.text,
       fontFamily:
-  "var(--finora-theme-font-family, Inter, system-ui, sans-serif)",
-      fontSize: `${tokens.labelFontSize}px`,
-      fontWeight: tokens.labelFontWeight,
-      lineHeight: 1.2,
-      letterSpacing: `${tokens.labelLetterSpacing}px`,
+  tokens.viewport === "laptop" ? "var(--finora-theme-font-family, Inter, system-ui, sans-serif)" : ("var(--finora-theme-font-family, Inter, system-ui, sans-serif)"),
+      fontSize: tokens.viewport === "laptop" ? "11px" : (`${tokens.labelFontSize}px`),
+      fontWeight: tokens.viewport === "laptop" ? 650 : (tokens.labelFontWeight),
+      lineHeight: tokens.viewport === "laptop" ? 1.25 : (tokens.viewport === "mobile" ? 1.25 : 1.2),
+      letterSpacing: tokens.viewport === "laptop" ? ".45px" : (`${tokens.labelLetterSpacing}px`),
       textTransform: "uppercase",
     },
 
@@ -300,21 +303,23 @@ export function createStep4KycStyles(
   boxSizing: "border-box",
 },
     previewTitleStyle: {
+    fontFamily: tokens.viewport === "laptop" ? "Inter, ui-sans-serif, system-ui, sans-serif" : undefined,
       margin: 0,
       color: THEME.text,
-      fontSize: `${tokens.viewport === "mobile" ? 17 : tokens.previewTitleSize}px`,
-      lineHeight: 1.15,
-      fontWeight: tokens.viewport === "mobile" ? 750 : 850,
+      fontSize: tokens.viewport === "laptop" ? "15px" : (`${tokens.viewport === "mobile" ? 17 : tokens.previewTitleSize}px`),
+      lineHeight: tokens.viewport === "laptop" ? 1.15 : (1.15),
+      fontWeight: tokens.viewport === "laptop" ? 700 : (tokens.viewport === "mobile" ? 750 : 850),
       letterSpacing: tokens.viewport === "mobile" ? ".05px" : undefined,
 
     },
 
     previewSubtitleStyle: {
+    fontFamily: tokens.viewport === "laptop" ? "Inter, ui-sans-serif, system-ui, sans-serif" : undefined,
       margin: "6px 0 0",
       color: THEME.textSecondary,
-      fontSize: `${tokens.previewSubtitleSize + 2}px`,
-      lineHeight: 1.25,
-      fontWeight: 550,
+      fontSize: tokens.viewport === "laptop" ? "12px" : (`${tokens.previewSubtitleSize + 2}px`),
+      lineHeight: tokens.viewport === "laptop" ? 1.25 : (1.25),
+      fontWeight: tokens.viewport === "laptop" ? 600 : (550),
     },
 
     previewRowsStyle: {
@@ -325,7 +330,7 @@ export function createStep4KycStyles(
         tokens.previewColumns === 1
           ? "minmax(0, 1fr)"
           : "repeat(2,minmax(0,1fr))",
-      gap: `${tokens.previewRowGap}px`,
+      gap: tokens.viewport === "laptop" ? "12px" : (`${tokens.previewRowGap}px`),
     },
 
     previewRowStyle: {
@@ -334,30 +339,32 @@ export function createStep4KycStyles(
       display: "flex",
       flexDirection: "column",
       justifyContent: "center",
-      gap: tokens.viewport === "mobile" ? "4px" : "2px",
-      padding: `${tokens.viewport === "mobile" ? tokens.previewRowPaddingY + 2 : tokens.previewRowPaddingY}px ${tokens.previewPaddingX}px`,
+      gap: tokens.viewport === "laptop" ? "6px" : (tokens.viewport === "mobile" ? "4px" : "2px"),
+      padding: tokens.viewport === "laptop" ? "12px 12px" : (`${tokens.viewport === "mobile" ? tokens.previewRowPaddingY + 2 : tokens.previewRowPaddingY}px ${tokens.previewPaddingX}px`),
       borderRadius: `${Math.max(tokens.previewRadius - 2, 8)}px`,
       border: `1px solid ${THEME.borderSubtle}`,
       background:
-  "var(--finora-theme-surface-muted, #F1F3F6)",
+  tokens.viewport === "laptop" ? "var(--finora-theme-background-surface-muted, #F3F5F8)" : ("var(--finora-theme-surface-muted, #F1F3F6)"),
     },
 
     previewLabelStyle: {
+    fontFamily: tokens.viewport === "laptop" ? "Inter, ui-sans-serif, system-ui, sans-serif" : undefined,
       minWidth: 0,
       color: THEME.textMuted,
-      fontSize: `${tokens.previewLabelSize}px`,
-      lineHeight: 1.15,
-      fontWeight: 750,
-      letterSpacing: ".25px",
+      fontSize: tokens.viewport === "laptop" ? "10px" : (`${tokens.previewLabelSize}px`),
+      lineHeight: tokens.viewport === "laptop" ? 1.1 : (1.15),
+      fontWeight: tokens.viewport === "laptop" ? 800 : (750),
+      letterSpacing: tokens.viewport === "laptop" ? ".35px" : (".25px"),
       textTransform: "uppercase",
     },
 
     previewValueStyle: {
+    fontFamily: tokens.viewport === "laptop" ? "Inter, ui-sans-serif, system-ui, sans-serif" : undefined,
       minWidth: 0,
       color: THEME.text,
-      fontSize: `${tokens.previewValueSize}px`,
-      lineHeight: 1.2,
-      fontWeight: 650,
+      fontSize: tokens.viewport === "laptop" ? "13px" : (`${tokens.previewValueSize}px`),
+      lineHeight: tokens.viewport === "laptop" ? 1.15 : (1.2),
+      fontWeight: tokens.viewport === "laptop" ? 650 : (650),
       overflow: "hidden",
       textOverflow: "ellipsis",
       whiteSpace: "nowrap",
