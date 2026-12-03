@@ -1291,7 +1291,7 @@ export default function CustomerWizard({
 
     if (
       baseFields.nomineeCustomerId &&
-      !/^[A-Z0-9]+-[A-Z0-9]+-\d{6}$/.test(
+      !/^PAISA-CUS-(?!000000$)[0-9]{6}$/.test(
         baseFields.nomineeCustomerId
       )
     ) {

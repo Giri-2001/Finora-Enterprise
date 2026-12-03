@@ -118,9 +118,7 @@ function formatCustomerId(business,branch,number) {
         throw Error("INVALID_CUSTOMER_ID_COMPONENTS");
     }
 
-    const id = business + "-" +
-        branch + "-" +
-        String(number).padStart(6,"0");
+    const id = "PAISA-CUS-" + String(number).padStart(6,"0");
 
     if (id.length > 256) {
         throw Error("CUSTOMER_ID_LENGTH_INVALID");

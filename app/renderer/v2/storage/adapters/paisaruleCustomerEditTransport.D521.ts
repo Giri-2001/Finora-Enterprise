@@ -13,7 +13,7 @@ const UUID =
     /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 const CUSTOMER_ID =
-    /^[A-Z0-9]+-[A-Z0-9]+-[0-9]{6}$/;
+    /^PAISA-CUS-(?!000000$)[0-9]{6}$/;
 
 export interface CustomerEditTarget {
     customerId: string;

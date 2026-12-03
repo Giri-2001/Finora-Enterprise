@@ -54,7 +54,7 @@ function validateUpdateIntent(input) {
             "customerId,customerRevision,draftId,requestId,revision" ||
         typeof input.customerId !== "string" ||
         input.customerId.length > 256 ||
-        !/^[A-Z0-9]+-[A-Z0-9]+-[0-9]{6}$/.test(input.customerId) ||
+        !/^PAISA-CUS-(?!000000$)[0-9]{6}$/.test(input.customerId) ||
         !Number.isSafeInteger(input.customerRevision) ||
         input.customerRevision < 1
     ) {

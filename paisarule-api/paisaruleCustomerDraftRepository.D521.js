@@ -287,7 +287,7 @@ function createCustomerDraftRepository({
             !validUuid(input.draftId) ||
             typeof input.customerId !== "string" ||
             input.customerId.length > 256 ||
-            !/^[A-Z0-9]+-[A-Z0-9]+-[0-9]{6}$/
+            !/^PAISA-CUS-(?!000000$)[0-9]{6}$/
                 .test(input.customerId) ||
             !Number.isSafeInteger(input.customerRevision) ||
             input.customerRevision < 1
@@ -417,7 +417,7 @@ function createCustomerDraftRepository({
                 "customerId,draftId" ||
             !validUuid(input.draftId) ||
             typeof input.customerId !== "string" ||
-            !/^[A-Z0-9]+-[A-Z0-9]+-[0-9]{6}$/
+            !/^PAISA-CUS-(?!000000$)[0-9]{6}$/
                 .test(input.customerId) ||
             input.customerId.length > 256
         ) {
@@ -539,7 +539,7 @@ function createCustomerDraftRepository({
             !plainObject(input) ||
             Object.keys(input).join(",") !== "customerId" ||
             typeof input.customerId !== "string" ||
-            !/^[A-Z0-9]+-[A-Z0-9]+-[0-9]{6}$/
+            !/^PAISA-CUS-(?!000000$)[0-9]{6}$/
                 .test(input.customerId) ||
             input.customerId.length > 256
         ) {

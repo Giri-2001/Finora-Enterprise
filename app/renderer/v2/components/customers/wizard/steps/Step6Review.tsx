@@ -1299,9 +1299,7 @@ export default function Step6Review({
 
           savedCustomerRetryLockRef.current = customerId;
 
-          const displayId = /-\d{6}$/.test(customerId)
-            ? "PAISA-CUS-" + customerId.slice(-6)
-            : customerId;
+          const displayId = customerId;
 
           showCloudPopup({
             kind: "success",

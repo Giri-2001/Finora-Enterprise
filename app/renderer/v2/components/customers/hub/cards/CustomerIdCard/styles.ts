@@ -536,7 +536,7 @@ export function createBrandStyle(
       "clip",
 
     marginTop:
-      tokens.spacing.medium - 4,
+      Math.max(0, tokens.spacing.medium - 12),
 
     fontSize:
       `${tokens.customerCards.brandSize + 1}px`,

@@ -86,7 +86,7 @@ function buildCustomerProfileCandidate({
 
     if (
         typeof customerId !== "string" ||
-        !/^[A-Z0-9]+-[A-Z0-9]+-[0-9]{6}$/
+        !/^PAISA-CUS-[0-9]{6}$/
             .test(customerId) ||
         customerId.endsWith("-000000")
     ) {
