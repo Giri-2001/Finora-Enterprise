@@ -190,8 +190,7 @@ export default function Step5Nominee({
 
 
   const useCloudNomineeLookup =
-    authenticatedCloud &&
-    tokens.meta.viewport === "mobile";
+    authenticatedCloud;
 
   const nomineeTokens =
     getNomineeResponsiveTokens(
