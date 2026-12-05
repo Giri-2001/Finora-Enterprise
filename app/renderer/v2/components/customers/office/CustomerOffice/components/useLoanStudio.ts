@@ -2503,6 +2503,23 @@ export function useLoanStudio({
       return;
     }
 
+    // PAISARULE T122 - Mutually exclusive cloud operations.
+    const finalApproval = cloudFinalApprovalRef.current?.snapshot();
+
+    if (
+      cloudFinalBusyRef.current ||
+      cloudFinalRecoveryRequired ||
+      finalApproval?.recoveryRequired ||
+      finalApproval?.completed ||
+      cloudWriteBusyRef.current ||
+      cloudAutosaveRef.current?.snapshot().active
+    ) {
+      await finoraWarning(
+        "Cloud synchronization or Loan approval is in progress. Complete the current operation before uploading documents."
+      );
+      return;
+    }
+
     const coordinator = cloudExplicitSaveRef.current;
     const snapshot = coordinator?.snapshot();
     const scope = getPaisaruleVerifiedNumberingScope();
