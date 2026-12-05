@@ -1,8 +1,5 @@
 import { useLayoutEffect as useLoanLoadingEffect, useState as useLoanLoadingState } from "react";
-import {
-  startFinoraProcessing,
-  stopFinoraProcessing,
-} from "../../../../common/feedback/finoraProcessing.service";
+import GlobalLoadingOverlay from "../../../../common/feedback/GlobalLoadingOverlay";
 // ============================================================
 // FINORA ENTERPRISE OS
 // LOAN STUDIO
@@ -55,21 +52,22 @@ export default function LoanStudio(props: LoanStudioProps) {
 
     if (!loanRecoveryLoading) return;
 
-    const token = startFinoraProcessing("Loading Standard Loan Application...");
 
     const timer = window.setTimeout(() => {
-      stopFinoraProcessing(token);
       setLoanLoadingTimedOut(true);
     }, 10000);
 
     return () => {
       window.clearTimeout(timer);
-      stopFinoraProcessing(token);
     };
   }, [loanRecoveryLoading]);
 
   if (loanRecoveryLoading && !loanLoadingTimedOut) {
-    return null;
+    return (
+      <GlobalLoadingOverlay
+        message="Loading Standard Loan Application..."
+      />
+    );
   }
 
   if (

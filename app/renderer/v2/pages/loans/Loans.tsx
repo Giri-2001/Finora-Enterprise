@@ -2224,6 +2224,10 @@ export default function Loans({
       loadedPortfolioScopeKey !== portfolioScopeKey
     )
   ) {
+    // PAISARULE T137-R5 - Authenticated portfolio loading.
+    if (loading && !cloudPortfolioError && portfolioScopeKey) {
+      return <GlobalLoadingOverlay message="Loading Loans..." />;
+    }
 
     return (
       <StudioLayout department="Loans" allowScroll={true} showHeader={false}>
@@ -2233,9 +2237,7 @@ export default function Loans({
           style={{padding: 16}}
         >
           <p>
-            {loading && !cloudPortfolioError
-              ? "Loading verified PAISARULE Loans..."
-              : !portfolioScopeKey
+            {!portfolioScopeKey
                 ? "Verified Owner session is required."
                 : "Cloud Loan records are unavailable. No financial totals have been assumed."}
           </p>
@@ -5298,9 +5300,6 @@ return (
             <div style={themedEmptyStateStyle}>
               <GlobalLoadingOverlay message="Loading Loans..." />
 
-              <div style={themedEmptyDescriptionStyle}>
-                Preparing your loan records...
-              </div>
             </div>
           ) : filteredLoans.length === 0 ? (
             <div style={themedEmptyStateStyle}>
