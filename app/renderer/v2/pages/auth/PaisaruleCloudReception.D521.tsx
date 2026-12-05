@@ -1098,13 +1098,51 @@ export default function PaisaruleCloudReception({
       background:"rgba(255,255,255,0.06)",
       color:"var(--finora-theme-brand-accent, #D4AF37)"
     }}>
-      <svg width="30" height="30" viewBox="0 0 24 24"
+      {phase === "CHECKING" ? (
+  <svg width="44" height="44"
+    viewBox="0 0 48 48"
+    fill="none"
+    stroke="currentColor"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <circle cx="24" cy="24" r="21"
+      strokeWidth="2"
+      opacity="0.18"
+    />
+    <path d="M24 3 A21 21 0 0 1 45 24"
+      strokeWidth="2.5"
+    >
+      <animateTransform
+        attributeName="transform"
+        type="rotate"
+        from="0 24 24"
+        to="360 24 24"
+        dur="1.1s"
+        repeatCount="indefinite"
+      />
+    </path>
+    <path
+      d="M24 11 L34 16 V24 Q34 33 24 38 Q14 33 14 24 V16 Z"
+      strokeWidth="1.8"
+    />
+    <rect x="20" y="22" width="8"
+      height="8" rx="1.5"
+      strokeWidth="1.5"
+    />
+    <path d="M21.5 22 V19.5 A2.5 2.5 0 0 1 26.5 19.5 V22"
+      strokeWidth="1.5"
+    />
+  </svg>
+) : (
+<svg width="30" height="30" viewBox="0 0 24 24"
         fill="none" stroke="currentColor"
         strokeWidth="1.6" strokeLinecap="round"
         strokeLinejoin="round">
         <path d="M20 16.5a4.5 4.5 0 0 0-2-8.5h-1.1A6 6 0 1 0 5 17h2"/>
         <path d="m10 14 6 6M16 14l-6 6"/>
       </svg>
+)}
     </div>
 
 
@@ -1113,10 +1151,10 @@ export default function PaisaruleCloudReception({
               loggingOut
                 ?"Signing out securely..."
                 :phase==="CHECKING"
-                  ?"Verifying Cloud session..."
+                  ?"Verifying Session..."
                   :phase==="SESSION_LOCK"
-                    ?"Cloud session is no longer valid."
-                    :"Cloud connection unavailable."
+                    ?"Session Verification Failed"
+                    :"Connection unavailable. Please retry."
             }
           </p>
 

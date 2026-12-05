@@ -162,7 +162,8 @@ export function createCloudLoanCustomerLoader(
       );
 
       if (
-        identity.ownerId !== snapshot.ownerId ||
+        (Object.prototype.hasOwnProperty.call(identity, "ownerId") &&
+          identity.ownerId !== snapshot.ownerId) ||
         identity.businessId !== snapshot.businessId ||
         identity.branchId !== snapshot.branchId
       ) {

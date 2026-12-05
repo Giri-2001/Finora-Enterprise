@@ -1,3 +1,8 @@
+import { useEffect as useLoanLoadingEffect, useState as useLoanLoadingState } from "react";
+import {
+  startFinoraProcessing,
+  stopFinoraProcessing,
+} from "../../../../common/feedback/finoraProcessing.service";
 // ============================================================
 // FINORA ENTERPRISE OS
 // LOAN STUDIO
@@ -34,6 +39,39 @@ import LoanStudioView from "./LoanStudio.view";
 export default function LoanStudio(props: LoanStudioProps) {
   const viewModel = useLoanStudio(props);
 
+  // PAISARULE T132-R2 - Reuse existing processing popup.
+  const loanRecoveryLoading =
+    viewModel.cloudRecoveryEnabled &&
+    !viewModel.cloudRecoveryReady &&
+    !["AVAILABLE", "RECONCILIATION_REQUIRED", "ERROR"].includes(
+      viewModel.cloudRecoveryState
+    );
+
+  const [loanLoadingTimedOut, setLoanLoadingTimedOut] =
+    useLoanLoadingState(false);
+
+  useLoanLoadingEffect(() => {
+    setLoanLoadingTimedOut(false);
+
+    if (!loanRecoveryLoading) return;
+
+    const token = startFinoraProcessing("Loading Standard Loan Application...");
+
+    const timer = window.setTimeout(() => {
+      stopFinoraProcessing(token);
+      setLoanLoadingTimedOut(true);
+    }, 10000);
+
+    return () => {
+      window.clearTimeout(timer);
+      stopFinoraProcessing(token);
+    };
+  }, [loanRecoveryLoading, viewModel.cloudRecoveryState]);
+
+  if (loanRecoveryLoading && !loanLoadingTimedOut) {
+    return null;
+  }
+
   if (
     viewModel.cloudRecoveryEnabled &&
     !viewModel.cloudRecoveryReady
@@ -44,7 +82,7 @@ export default function LoanStudio(props: LoanStudioProps) {
 
     return (
       <section
-        aria-label="Cloud Loan Draft Recovery"
+        aria-label="Loan Draft Recovery"
         aria-live="polite"
       >
         <h2>Loan Application</h2>
@@ -69,7 +107,7 @@ export default function LoanStudio(props: LoanStudioProps) {
         ) : recoveryState === "RECONCILIATION_REQUIRED" ? (
           <>
             <p role="alert">
-              The previous Cloud Save could not be
+              The previous Save could not be
               confirmed. A new Loan Application
               will not be created.
             </p>
@@ -92,7 +130,7 @@ export default function LoanStudio(props: LoanStudioProps) {
         ) : recoveryState === "ERROR" ? (
           <>
             <p role="alert">
-              The Cloud Loan Application could not be
+              The Loan Application could not be
               recovered. Your existing draft has not
               been replaced.
             </p>
@@ -111,8 +149,8 @@ export default function LoanStudio(props: LoanStudioProps) {
             {recoveryState === "RESUMING"
               ? "Restoring Loan Application..."
               : recoveryState === "RECONCILING"
-                ? "Confirming Previous Cloud Save..."
-                : "Checking Cloud Loan Application..."}
+                ? "Confirming Previous Save..."
+                : "Unable to complete loading. Return to Loans and try again."}
           </p>
         )}
       </section>
@@ -128,14 +166,14 @@ export default function LoanStudio(props: LoanStudioProps) {
       viewModel.cloudAutosaveDocumentsPending
         ? "Document synchronization is not available yet."
         : status === "SAVING"
-          ? "Saving to Cloud..."
+          ? "Saving..."
           : status === "PENDING"
-            ? "Changes awaiting Cloud Save..."
+            ? "Changes awaiting Save..."
             : status === "SAVED"
-              ? "Last Cloud synchronization confirmed"
+              ? "Last synchronization confirmed"
               : status === "BLOCKED"
                 ? "Automatic Save paused. Check or recover your draft before leaving."
-                : "Cloud Draft ready";
+                : "Draft ready";
 
     return (
       <>

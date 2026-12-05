@@ -1125,6 +1125,9 @@ export function useLoanStudio({
           setCustomers([]);
           setCloudLoanCustomerOptions([]);
           setLoadedCloudCustomerScopeKey("");
+          if (cloudCustomerMode) {
+            setCloudRecoveryState("ERROR");
+          }
         }
       }
     }

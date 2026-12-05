@@ -1,3 +1,8 @@
+import {
+  startFinoraProcessing,
+  stopFinoraProcessing,
+} from "../../components/common/feedback/finoraProcessing.service";
+
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -806,6 +811,14 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
         return;
       }
       void (async () => {
+        const processingToken = startFinoraProcessing("Loading Gold Loan Application...");
+        let processingStopped = false;
+        const finishProcessing = () => {
+          if (!processingStopped) {
+            processingStopped = true;
+            stopFinoraProcessing(processingToken);
+          }
+        };
         try {
           const context =
             requireBusinessContext();
@@ -820,6 +833,7 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
             context.branchId?.trim() ?? "";
 
           if (!ownerId || !businessId || !branchId) {
+            finishProcessing();
             void finoraError(
               "Unable to verify FINORA commercial access.",
             );
@@ -836,6 +850,7 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
           setLoanCreateGate(gateResult);
 
           if (!gateResult.canEnter) {
+            finishProcessing();
             void finoraError(
               gateResult.message ??
                 "An ACTIVE PAISARULE subscription is required.",
@@ -858,9 +873,12 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
             error,
           );
 
+          finishProcessing();
           void finoraError(
             "Unable to verify FINORA commercial access.",
           );
+        } finally {
+          finishProcessing();
         }
       })();
     }
@@ -876,6 +894,14 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
         return;
       }
       void (async () => {
+        const processingToken = startFinoraProcessing("Loading Rejected Loan Application...");
+        let processingStopped = false;
+        const finishProcessing = () => {
+          if (!processingStopped) {
+            processingStopped = true;
+            stopFinoraProcessing(processingToken);
+          }
+        };
         try {
           const context =
             requireBusinessContext();
@@ -890,6 +916,7 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
             context.branchId?.trim() ?? "";
 
           if (!ownerId || !businessId || !branchId) {
+            finishProcessing();
             void finoraError(
               "Unable to verify FINORA commercial access.",
             );
@@ -906,6 +933,7 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
           setLoanCreateGate(gateResult);
 
           if (!gateResult.canEnter) {
+            finishProcessing();
             void finoraError(
               gateResult.message ??
                 "An ACTIVE PAISARULE subscription is required.",
@@ -926,9 +954,12 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
             error,
           );
 
+          finishProcessing();
           void finoraError(
             "Unable to verify FINORA commercial access.",
           );
+        } finally {
+          finishProcessing();
         }
       })();
     }
