@@ -173,13 +173,15 @@ export default function LoanStudio(props: LoanStudioProps) {
               ? "Last synchronization confirmed"
               : status === "BLOCKED"
                 ? "Automatic Save paused. Check or recover your draft before leaving."
-                : "Draft ready";
+                : null;
 
     return (
       <>
+        {message && (
         <div role="status" aria-live="polite">
           {message}
         </div>
+      )}
 
         <LoanStudioView {...viewModel} />
       </>

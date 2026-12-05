@@ -601,7 +601,14 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
               </div>
 
               <div style={step1OverviewStyle}>
-                {cloudStatisticsStatus === "READY" ? (
+                {cloudStatisticsStatus === "NO_CUSTOMER" ? (
+                  <LoanStatistics
+                    singleColumn={isMobile}
+                    totalLoans={0}
+                    activeLoans={0}
+                    totalDisbursed={0}
+                  />
+                ) : cloudStatisticsStatus === "READY" ? (
                   <LoanStatistics
                     singleColumn={isMobile}
                     totalLoans={loanStatistics.totalLoans}
@@ -613,9 +620,7 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
                     role="status"
                     aria-live="polite"
                   >
-                    {cloudStatisticsStatus === "NO_CUSTOMER"
-                      ? "Select a Customer to view Loan Statistics."
-                      : cloudStatisticsStatus === "ERROR"
+                    {cloudStatisticsStatus === "ERROR"
                         ? "Cloud Loan Statistics are unavailable."
                         : "Loading verified Loan Statistics..."}
 

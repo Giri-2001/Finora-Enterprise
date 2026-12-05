@@ -349,7 +349,7 @@ export default function LoanPreviewCard({
             <div style={rowStyle}>
               <span style={labelStyle}>Loan Date</span>
 
-              <strong style={valueStyle}>{loanDate}</strong>
+              <strong style={valueStyle}>{!loanDate.trim() || /NaN|Invalid Date/i.test(loanDate) ? "--" : loanDate}</strong>
             </div>
 
             {/* MATURITY */}

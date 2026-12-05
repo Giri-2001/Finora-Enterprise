@@ -635,7 +635,7 @@ export default function LoanForm({
               inputMode="numeric"
               value={formatCollectionDateInput(collectionDate)}
               onChange={handleCollectionDateChange}
-              placeholder=""
+              placeholder="DD-MM"
               maxLength={5}
               autoComplete="off"
               aria-label="Collection Date DD-MM"
