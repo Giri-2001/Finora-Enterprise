@@ -1,3 +1,8 @@
+import {
+  getLoanDocumentDownloadName,
+  getLoanDocumentDisplayTitle,
+} from "./paisaruleLoanDocumentIdentity.D521";
+
 /* ==========================================================
    FINORA ENTERPRISE OS™
    DOCUMENTS STUDIO™ — PRESENTATION PARTS
@@ -112,7 +117,7 @@ export function DocumentThumb({
     return (
       <img
         src={item.url || item.dataUrl}
-        alt={item.name}
+        alt={getLoanDocumentDownloadName(item)}
         style={
           compact
             ? categoryPreviewThumbStyle
@@ -158,16 +163,16 @@ export function DocumentTile({
         type="button"
         onClick={() => onOpen(item)}
         className="paisarule-document-tile-preview" style={documentTileButtonStyle}
-        aria-label={`View ${item.name}`}
+        aria-label={`View ${getLoanDocumentDownloadName(item)}`}
       >
         <DocumentThumb item={item} />
       </button>
       <div style={documentTileFooterStyle}>
         <div
           className="paisarule-document-name" style={documentTileNameStyle}
-          title={item.name}
+          title={getLoanDocumentDownloadName(item)}
         >
-          {item.name}
+          {getLoanDocumentDownloadName(item)}
         </div>
         <div className="paisarule-document-type" style={documentTileTypeStyle}>
           {item.type === "pdf"
@@ -189,7 +194,7 @@ export function DocumentTile({
             style={itemMenuStyle}
             onClick={() => onDelete(item)}
             title="Remove"
-            aria-label={`Remove ${item.name}`}
+            aria-label={`Remove ${getLoanDocumentDownloadName(item)}`}
           >
             ×
           </button>
@@ -325,7 +330,7 @@ export function CategoryCard({
                 onOpenItem(item)
               }
               style={categoryPreviewButtonStyle}
-              title={item.name}
+              title={getLoanDocumentDownloadName(item)}
             >
               <DocumentThumb
                 item={item}
@@ -600,17 +605,17 @@ export function DocumentViewer({
       </button>
       <div style={viewerContentStyle}>
         <div style={viewerTitleStyle}>
-          {item.name}
+          {getLoanDocumentDownloadName(item)}
         </div>
         {item.type === "image" ? (
           <img
             src={item.url || item.dataUrl}
-            alt={item.name}
+            alt={getLoanDocumentDownloadName(item)}
             style={viewerImageStyle}
           />
         ) : (
           <iframe
-            title={item.name}
+            title={getLoanDocumentDownloadName(item)}
             src={item.url || item.dataUrl}
             style={viewerFrameStyle}
           />

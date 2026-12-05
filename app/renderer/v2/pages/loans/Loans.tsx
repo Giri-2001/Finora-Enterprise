@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import {
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import {
   Eye as FinoraReceiptEye,
   Download as FinoraReceiptDownload,
   Share2 as FinoraReceiptShare,
@@ -59,6 +59,16 @@ import type { CSSProperties } from "react";
 import type { Loan } from "../../components/customers/office/CustomerOffice/types";
 
 import { getLoans } from "../../repositories/loan/loanRepository";
+
+import {
+  createVerifiedLoanDraftTransport,
+} from "../../storage/adapters/paisaruleCloudLoanDraftBinding.D521";
+
+import {
+  getPaisaruleVerifiedNumberingScope,
+} from "../../services/business/businessContextService";
+
+import { useRef } from "react";
 import { getBusinessContext } from "../../services/business/businessContextService";
 import { loadFinoraServerSettingsIdentity } from "../../services/business/finoraServerSettingsIdentity";
 
@@ -426,6 +436,529 @@ function createThemeVisuals(theme: ReturnType<typeof useTheme>["theme"]) {
 interface LoansProps {
   loanCreateDisabled?: boolean;
   loanCreateTitle?: string;
+}
+
+type CloudCommittedLoanSummary = Readonly<{
+
+  draftId: string;
+
+  requestId: string;
+
+  originalRevision: number;
+
+  completedAt: string;
+
+  loanId: string;
+
+  loanNumber: string;
+
+  customerId: string;
+
+  amount: number;
+}>;
+
+function CloudLoanConfirmationPanel({
+  scopeKey,
+  records,
+  onViewLoan,
+  buttonStyle,
+}: {
+
+  scopeKey: string;
+
+  records: Loan[];
+
+  onViewLoan: (loan: Loan) => void;
+
+  buttonStyle: CSSProperties;
+
+}) {
+
+  const [expanded, setExpanded] =
+    useState(false);
+
+  const [attempt, setAttempt] =
+    useState(0);
+
+  const [checking, setChecking] =
+    useState(false);
+
+  const [verificationError, setVerificationError] =
+    useState("");
+
+  const [result, setResult] =
+    useState<{
+      key: string;
+      status: "LOADING" | "READY" | "ERROR";
+      confirmations: CloudCommittedLoanSummary[];
+      hasMore: boolean;
+    } | null>(null);
+
+  const verificationAbort =
+    useRef<AbortController | null>(null);
+
+  const verificationGeneration =
+    useRef(0);
+
+  function currentScopeKey(): string {
+
+    const scope =
+      getPaisaruleVerifiedNumberingScope();
+
+    return scope
+      ? JSON.stringify([
+          scope.ownerId,
+          scope.businessId,
+          scope.branchId,
+          scope.binding,
+          scope.revision,
+        ])
+      : "";
+  }
+
+  useEffect(() => {
+
+    verificationGeneration.current++;
+
+    verificationAbort.current?.abort();
+
+    setChecking(false);
+
+    setVerificationError("");
+
+    return () => {
+
+      verificationGeneration.current++;
+
+      verificationAbort.current?.abort();
+    };
+
+  }, [scopeKey, expanded, attempt]);
+
+  useEffect(() => {
+
+    if (!expanded || !scopeKey) {
+      return;
+    }
+
+    const controller =
+      new AbortController();
+
+    let cancelled = false;
+
+    const isCurrent = () =>
+      !cancelled &&
+      !controller.signal.aborted &&
+      currentScopeKey() === scopeKey;
+
+    setResult({
+      key: scopeKey,
+      status: "LOADING",
+      confirmations: [],
+      hasMore: false,
+    });
+
+    void (async () => {
+
+      try {
+
+        const transport =
+          createVerifiedLoanDraftTransport();
+
+        const response =
+          await transport.listCommittedConfirmations(
+            7,
+            controller.signal
+          );
+
+        if (!isCurrent()) {
+          return;
+        }
+
+        if (
+          response.httpStatus !== 200 ||
+          response.data.success !== true
+        ) {
+
+          throw Error(
+            "COMMITTED_DISCOVERY_UNAVAILABLE"
+          );
+        }
+
+        const discovery =
+          response.data.discovery as
+            Record<string, unknown>;
+
+        if (
+          !discovery ||
+          !Array.isArray(discovery.confirmations) ||
+          typeof discovery.hasMore !== "boolean"
+        ) {
+
+          throw Error(
+            "INVALID_COMMITTED_DISCOVERY"
+          );
+        }
+
+        setResult({
+          key: scopeKey,
+          status: "READY",
+          confirmations:
+            discovery.confirmations as
+              CloudCommittedLoanSummary[],
+          hasMore: discovery.hasMore,
+        });
+
+      } catch {
+
+        if (isCurrent()) {
+
+          setResult({
+            key: scopeKey,
+            status: "ERROR",
+            confirmations: [],
+            hasMore: false,
+          });
+        }
+      }
+    })();
+
+    return () => {
+
+      cancelled = true;
+
+      controller.abort();
+    };
+
+  }, [expanded, scopeKey, attempt]);
+
+  async function verifyAndView(
+    item: CloudCommittedLoanSummary
+  ): Promise<void> {
+
+    if (
+      checking ||
+      !scopeKey ||
+      currentScopeKey() !== scopeKey
+    ) {
+
+      return;
+    }
+
+    verificationAbort.current?.abort();
+
+    const controller =
+      new AbortController();
+
+    verificationAbort.current = controller;
+
+    const generation =
+      ++verificationGeneration.current;
+
+    const isCurrent = () =>
+      !controller.signal.aborted &&
+      verificationGeneration.current === generation &&
+      currentScopeKey() === scopeKey;
+
+    setChecking(true);
+
+    setVerificationError("");
+
+    try {
+
+      const transport =
+        createVerifiedLoanDraftTransport();
+
+      const response =
+        await transport.recover(
+          item.draftId,
+          controller.signal
+        );
+
+      if (!isCurrent()) {
+        return;
+      }
+
+      const confirmation =
+        response.data.confirmation as
+          Record<string, unknown> | undefined;
+
+      if (
+        response.httpStatus !== 200 ||
+        response.data.success !== true ||
+        !confirmation ||
+        confirmation.status !== "COMMITTED" ||
+        confirmation.draftId !== item.draftId ||
+        confirmation.requestId !== item.requestId ||
+        confirmation.originalRevision !==
+          item.originalRevision
+      ) {
+
+        throw Error(
+          "COMMITTED_CONFIRMATION_NOT_VERIFIED"
+        );
+      }
+
+      const verified =
+        confirmation.loan as
+          Record<string, unknown> | undefined;
+
+      if (
+        !verified ||
+        verified.id !== item.loanId ||
+        verified.loanNumber !== item.loanNumber ||
+        verified.customerId !== item.customerId ||
+        verified.amount !== item.amount
+      ) {
+
+        throw Error(
+          "COMMITTED_LOAN_IDENTITY_MISMATCH"
+        );
+      }
+
+      const existing = records.find(
+        loan =>
+          loan.id === item.loanId &&
+          loan.loanNumber === item.loanNumber &&
+          loan.customerId === item.customerId
+      );
+
+      if (!existing) {
+
+        throw Error(
+          "REFRESH_PORTFOLIO_REQUIRED"
+        );
+      }
+
+      if (isCurrent()) {
+
+        // Existing View Loan Details fetches a
+        // fresh authenticated server record.
+        // No Loan creation or commit is invoked.
+
+        onViewLoan(existing);
+      }
+
+    } catch {
+
+      if (isCurrent()) {
+
+        setVerificationError(
+          "Unable to verify this confirmation. Refresh the Loans Office and try again."
+        );
+      }
+
+    } finally {
+
+      if (isCurrent()) {
+
+        setChecking(false);
+      }
+    }
+  }
+
+  if (
+    !scopeKey ||
+    currentScopeKey() !== scopeKey
+  ) {
+
+    return null;
+  }
+
+  const visible =
+    result?.key === scopeKey
+      ? result
+      : null;
+
+  return (
+
+    <section
+      aria-label="Recent Loan Confirmations"
+      style={{
+        width: "100%",
+        minWidth: 0,
+        boxSizing: "border-box",
+        padding: "10px 12px",
+        marginBottom: 10,
+        border: "1px solid currentColor",
+        borderRadius: 8,
+      }}
+    >
+
+      <button
+        type="button"
+        style={buttonStyle}
+        aria-expanded={expanded}
+        onClick={() => {
+
+          setExpanded(value => !value);
+        }}
+      >
+
+        {expanded
+          ? "Hide Loan Confirmations"
+          : "Recent Loan Confirmations"}
+
+      </button>
+
+      {expanded && (
+
+        <div style={{paddingTop: 10}}>
+
+          <p style={{fontSize: 12}}>
+
+            Previously committed Loans.
+            These are not new disbursements.
+            Use View Details to verify an existing Loan.
+
+          </p>
+
+          <div
+            role="status"
+            aria-live="polite"
+          >
+
+            {!visible ||
+             visible.status === "LOADING"
+              ? "Checking server confirmations..."
+              : visible.status === "ERROR"
+                ? "Loan confirmations are unavailable."
+                : visible.confirmations.length === 0
+                  ? "No recent committed Loan confirmations."
+                  : ""}
+
+          </div>
+
+          {visible?.status === "ERROR" && (
+
+            <button
+              type="button"
+              style={buttonStyle}
+              onClick={() => {
+
+                setAttempt(value => value + 1);
+              }}
+            >
+
+              Retry
+
+            </button>
+          )}
+
+          {visible?.status === "READY" && (
+
+            <>
+
+              {visible.confirmations.map(item => (
+
+                <div
+                  key={item.draftId}
+                  style={{
+                    padding: "10px 0",
+                    borderBottom:
+                      "1px solid currentColor",
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                >
+
+                  <div style={{
+                    minWidth: 0,
+                    overflowWrap: "anywhere",
+                  }}>
+
+                    <strong>
+                      {item.loanNumber}
+                    </strong>
+
+                    <div style={{fontSize: 12}}>
+
+                      {item.customerId}
+
+                      {" | "}
+
+                      {formatCurrency(item.amount)}
+
+                    </div>
+
+                    <div style={{fontSize: 12}}>
+
+                      Committed:{" "}
+
+                      {new Date(
+                        item.completedAt
+                      ).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                      })}
+
+                    </div>
+
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={checking}
+                    style={buttonStyle}
+                    onClick={() => {
+
+                      void verifyAndView(item);
+                    }}
+                  >
+
+                    {checking
+                      ? "Verifying..."
+                      : "View Details"}
+
+                  </button>
+
+                </div>
+              ))}
+
+              {visible.hasMore && (
+
+                <p style={{fontSize: 12}}>
+
+                  Showing the latest seven
+                  confirmations. Older Loans
+                  remain in the Loans Office.
+
+                </p>
+              )}
+
+              <button
+                type="button"
+                style={buttonStyle}
+                disabled={checking}
+                onClick={() => {
+
+                  setAttempt(value => value + 1);
+                }}
+              >
+
+                Refresh Confirmations
+
+              </button>
+
+            </>
+          )}
+
+          {verificationError && (
+
+            <p role="alert">
+
+              {verificationError}
+
+            </p>
+          )}
+
+        </div>
+      )}
+
+    </section>
+  );
 }
 
 export default function Loans({
@@ -844,6 +1377,52 @@ export default function Loans({
 
   const [loans, setLoans] = useState<Loan[]>([]);
 
+  const cloudPortfolioMode =
+    getAuthenticatedStorageMode() === StorageMode.CLOUD ||
+    window.location.origin === "https://paisarule.com";
+
+  function readPortfolioScopeKey(): string {
+
+    const scope = getPaisaruleVerifiedNumberingScope();
+
+    return scope
+      ? JSON.stringify([
+          scope.ownerId,
+          scope.businessId,
+          scope.branchId,
+          scope.binding,
+          scope.revision,
+        ])
+      : "";
+  }
+
+  const portfolioScopeKey =
+    cloudPortfolioMode
+      ? readPortfolioScopeKey()
+      : "";
+
+  const [loadedPortfolioScopeKey, setLoadedPortfolioScopeKey] =
+    useState("");
+
+  const [cloudPortfolioError, setCloudPortfolioError] =
+    useState(false);
+
+  const portfolioAbortRef =
+    useRef<AbortController | null>(null);
+
+  const portfolioGenerationRef =
+    useRef(0);
+
+  const portfolioRecords =
+    !cloudPortfolioMode ||
+    (
+      Boolean(portfolioScopeKey) &&
+      loadedPortfolioScopeKey === portfolioScopeKey &&
+      !cloudPortfolioError
+    )
+      ? loans
+      : [];
+
   // ==========================================================
   // VIEW LOAN STATE
   // ==========================================================
@@ -926,6 +1505,188 @@ export default function Loans({
   // ==========================================================
 
   const loadLoans = useCallback(async (isRefresh = false): Promise<void> => {
+    if (cloudPortfolioMode) {
+
+      portfolioAbortRef.current?.abort();
+
+      const controller = new AbortController();
+
+      portfolioAbortRef.current = controller;
+
+      const generation =
+        ++portfolioGenerationRef.current;
+
+      const expectedScope = portfolioScopeKey;
+
+      const isCurrent = (): boolean =>
+        !controller.signal.aborted &&
+        portfolioGenerationRef.current === generation &&
+        readPortfolioScopeKey() === expectedScope;
+
+      setLoans([]);
+      setViewingLoan(null);
+      setLoadedPortfolioScopeKey("");
+      setCloudPortfolioError(false);
+      setLoading(true);
+      setRefreshing(isRefresh);
+
+      try {
+
+        if (!expectedScope) {
+          throw Error("VERIFIED_PORTFOLIO_SCOPE_REQUIRED");
+        }
+
+        const transport =
+          createVerifiedLoanDraftTransport();
+
+        const records: Loan[] = [];
+
+        const seen = new Set<string>();
+
+        const pageSize = 25;
+
+        let expectedCount: number | null = null;
+
+        let expectedPages: number | null = null;
+
+        let complete = false;
+
+        // Bounded client-side compatibility loader.
+        // A larger portfolio requires server-side filters.
+
+        const maximumPages = 400;
+
+        for (
+          let page = 1;
+          page <= maximumPages;
+          page++
+        ) {
+
+          if (!isCurrent()) {
+            return;
+          }
+
+          const response =
+            await transport.listBranchLoans(
+              {page, pageSize},
+              controller.signal
+            );
+
+          if (!isCurrent()) {
+            return;
+          }
+
+          if (
+            response.httpStatus !== 200 ||
+            response.data.success !== true
+          ) {
+            throw Error("CLOUD_PORTFOLIO_UNAVAILABLE");
+          }
+
+          const portfolio =
+            response.data.portfolio as
+              Record<string, unknown>;
+
+          if (
+            !portfolio ||
+            portfolio.page !== page ||
+            portfolio.pageSize !== pageSize ||
+            typeof portfolio.totalCount !== "number" ||
+            typeof portfolio.totalPages !== "number" ||
+            typeof portfolio.hasMore !== "boolean" ||
+            !Array.isArray(portfolio.loans)
+          ) {
+            throw Error("INVALID_PORTFOLIO_RESPONSE");
+          }
+
+          if (expectedCount === null) {
+
+            expectedCount = portfolio.totalCount;
+
+            expectedPages = portfolio.totalPages;
+
+            if (expectedPages > maximumPages) {
+              throw Error("PORTFOLIO_REQUIRES_SERVER_FILTERS");
+            }
+          }
+
+          if (
+            portfolio.totalCount !== expectedCount ||
+            portfolio.totalPages !== expectedPages
+          ) {
+            throw Error("PORTFOLIO_CHANGED_DURING_LOAD");
+          }
+
+          for (const raw of portfolio.loans) {
+
+            const record =
+              raw as Record<string, unknown>;
+
+            if (
+              typeof record.id !== "string" ||
+              seen.has(record.id)
+            ) {
+              throw Error("DUPLICATE_PORTFOLIO_RECORD");
+            }
+
+            seen.add(record.id);
+
+            records.push(
+              raw as unknown as Loan
+            );
+          }
+
+          if (!portfolio.hasMore) {
+
+            complete = true;
+
+            break;
+          }
+        }
+
+        if (
+          !complete ||
+          records.length !== expectedCount
+        ) {
+          throw Error("INCOMPLETE_CLOUD_PORTFOLIO");
+        }
+
+        if (isCurrent()) {
+
+          setLoans(records);
+
+          setLoadedPortfolioScopeKey(expectedScope);
+        }
+
+      } catch {
+
+        if (isCurrent()) {
+
+          setLoans([]);
+
+          setViewingLoan(null);
+
+          setLoadedPortfolioScopeKey("");
+
+          setCloudPortfolioError(true);
+        }
+
+      } finally {
+
+        if (
+          portfolioGenerationRef.current === generation &&
+          !controller.signal.aborted
+        ) {
+
+          setLoading(false);
+
+          setRefreshing(false);
+        }
+      }
+
+      return;
+    }
+
     if (isRefresh) {
       setRefreshing(true);
     } else {
@@ -997,14 +1758,23 @@ export default function Loans({
 
       setRefreshing(false);
     }
-  }, []);
+  }, [cloudPortfolioMode, portfolioScopeKey]);
 
   // ==========================================================
   // INITIAL LOAD
   // ==========================================================
 
   useEffect(() => {
+
     void loadLoans();
+
+    return () => {
+
+      portfolioGenerationRef.current++;
+
+      portfolioAbortRef.current?.abort();
+    };
+
   }, [loadLoans]);
 
   // ==========================================================
@@ -1017,9 +1787,11 @@ export default function Loans({
     };
 
     window.addEventListener("FINORA_LOAN_UPDATED", handleLoanUpdate);
+    window.addEventListener("FINORA_V2_LOAN_WORKFLOW_COMPLETED", handleLoanUpdate);
 
     return () => {
       window.removeEventListener("FINORA_LOAN_UPDATED", handleLoanUpdate);
+      window.removeEventListener("FINORA_V2_LOAN_WORKFLOW_COMPLETED", handleLoanUpdate);
     };
   }, [loadLoans]);
 
@@ -1028,22 +1800,22 @@ export default function Loans({
   // ==========================================================
 
   const statistics = useMemo(() => {
-    const activeLoans = loans.filter(isRunningLoan);
+    const activeLoans = portfolioRecords.filter(isRunningLoan);
 
-    const closedLoans = loans.filter(isClosedLoan);
+    const closedLoans = portfolioRecords.filter(isClosedLoan);
 
-    const outstanding = loans.reduce(
+    const outstanding = portfolioRecords.reduce(
       (total, loan) => total + safeNumber(loan.outstanding),
       0,
     );
 
-    const principal = loans.reduce(
+    const principal = portfolioRecords.reduce(
       (total, loan) => total + safeNumber(loan.amount),
       0,
     );
 
     return {
-      total: loans.length,
+      total: portfolioRecords.length,
 
       active: activeLoans.length,
 
@@ -1053,7 +1825,7 @@ export default function Loans({
 
       principal,
     };
-  }, [loans]);
+  }, [portfolioRecords]);
 
   // ==========================================================
   // APPLY FILTERS
@@ -1100,7 +1872,7 @@ export default function Loans({
   // ==========================================================
 
   const filteredLoans = useMemo(() => {
-    return loans.filter((loan) => {
+    return portfolioRecords.filter((loan) => {
       // ----------------------------------------------
       // STATUS
       // ----------------------------------------------
@@ -1135,7 +1907,7 @@ export default function Loans({
 
       return true;
     });
-  }, [loans, appliedFilterStatus, appliedFilterFromDate, appliedFilterToDate]);
+  }, [portfolioRecords, appliedFilterStatus, appliedFilterFromDate, appliedFilterToDate]);
 
   // ==========================================================
   // PAGINATION
@@ -1299,8 +2071,115 @@ export default function Loans({
   // ==========================================================
 
   const handleViewLoan = useCallback((loan: Loan): void => {
-    setViewingLoan(loan);
-  }, []);
+
+    if (!cloudPortfolioMode) {
+
+      setViewingLoan(loan);
+
+      return;
+    }
+
+    if (
+      !portfolioScopeKey ||
+      loadedPortfolioScopeKey !== portfolioScopeKey
+    ) {
+      return;
+    }
+
+    const expectedScope = portfolioScopeKey;
+
+    portfolioAbortRef.current?.abort();
+
+    const controller = new AbortController();
+
+    portfolioAbortRef.current = controller;
+
+    const generation =
+      ++portfolioGenerationRef.current;
+
+    setViewingLoan(null);
+
+    setLoading(true);
+
+    setRefreshing(false);
+
+    const isCurrent = (): boolean =>
+      !controller.signal.aborted &&
+      portfolioGenerationRef.current === generation &&
+      readPortfolioScopeKey() === expectedScope;
+
+    void (async () => {
+
+      try {
+
+        const transport =
+          createVerifiedLoanDraftTransport();
+
+        const response =
+          await transport.getLoanDetails(
+            loan.id,
+            controller.signal
+          );
+
+        if (!isCurrent()) {
+          return;
+        }
+
+        const details =
+          response.data.details as
+            Record<string, unknown> | undefined;
+
+        if (
+          response.httpStatus !== 200 ||
+          response.data.success !== true ||
+          !details ||
+          details.status !== "FOUND" ||
+          details.loanId !== loan.id
+        ) {
+          throw Error("AUTHORITATIVE_LOAN_UNAVAILABLE");
+        }
+
+        const verified =
+          details.loan as
+            Record<string, unknown>;
+
+        if (
+          !verified ||
+          verified.id !== loan.id ||
+          verified.customerId !== loan.customerId ||
+          verified.loanNumber !== loan.loanNumber
+        ) {
+          throw Error("LOAN_DETAIL_IDENTITY_MISMATCH");
+        }
+
+        setViewingLoan(
+          details.loan as unknown as Loan
+        );
+
+      } catch {
+
+        if (isCurrent()) {
+
+          setViewingLoan(null);
+
+          void finoraWarning(
+            "Unable to verify Loan Details. Please refresh the Loans Office."
+          );
+        }
+
+      } finally {
+
+        if (isCurrent()) {
+          setLoading(false);
+        }
+      }
+    })();
+
+  }, [
+    cloudPortfolioMode,
+    portfolioScopeKey,
+    loadedPortfolioScopeKey
+  ]);
 
   // ==========================================================
   // CLOSE LOAN DETAILS
@@ -1314,7 +2193,17 @@ export default function Loans({
   // VIEW LOAN DETAILS
   // ==========================================================
 
-  if (viewingLoan) {
+  if (
+    viewingLoan &&
+    (
+      !cloudPortfolioMode ||
+      (
+        Boolean(portfolioScopeKey) &&
+        loadedPortfolioScopeKey === portfolioScopeKey &&
+        !cloudPortfolioError
+      )
+    )
+  ) {
     return (
       <StudioLayout department="Loans" allowScroll={true} showHeader={false}>
         <ViewLoanDetails loan={viewingLoan} onBack={handleCloseLoanDetails} />
@@ -1326,6 +2215,43 @@ export default function Loans({
   // RENDER LOANS OFFICE
   // ==========================================================
 
+  if (
+    cloudPortfolioMode &&
+    (
+      cloudPortfolioError ||
+      !portfolioScopeKey ||
+      loadedPortfolioScopeKey !== portfolioScopeKey
+    )
+  ) {
+
+    return (
+      <StudioLayout department="Loans" allowScroll={true} showHeader={false}>
+        <section
+          role="status"
+          aria-live="polite"
+          style={{padding: 16}}
+        >
+          <p>
+            {loading && !cloudPortfolioError
+              ? "Loading verified PAISARULE Loans..."
+              : !portfolioScopeKey
+                ? "Verified Owner session is required."
+                : "Cloud Loan records are unavailable. No financial totals have been assumed."}
+          </p>
+
+          <button
+            type="button"
+            disabled={loading && !cloudPortfolioError && Boolean(portfolioScopeKey)}
+            onClick={() => {
+              void loadLoans(true);
+            }}
+          >
+            Retry
+          </button>
+        </section>
+      </StudioLayout>
+    );
+  }
     if (loanShareOpen) {
     // FINORA_R180_ORIGINAL_SURFACE
     const receiptOriginalCardBackground =
@@ -4341,6 +5267,27 @@ return (
               </span>
             </div>
           </header>
+
+          {cloudPortfolioMode &&
+           !loading &&
+           !cloudPortfolioError &&
+           Boolean(portfolioScopeKey) &&
+           loadedPortfolioScopeKey === portfolioScopeKey && (
+
+            <CloudLoanConfirmationPanel
+
+              key={portfolioScopeKey}
+
+              scopeKey={portfolioScopeKey}
+
+              records={portfolioRecords}
+
+              onViewLoan={handleViewLoan}
+
+              buttonStyle={themedRefreshButtonStyle}
+
+            />
+          )}
 
           {/* =================================================
               CONTENT

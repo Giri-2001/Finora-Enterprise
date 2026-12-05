@@ -478,7 +478,7 @@ export default function LoanForm({
               readOnly={loanAmountReadOnly}
               aria-readonly={loanAmountReadOnly}
               onChange={handleLoanAmountChange}
-              placeholder="Enter Loan Amount"
+              placeholder=""
               autoComplete="off"
               title={
                 loanAmountReadOnly
@@ -528,7 +528,7 @@ export default function LoanForm({
               inputMode="decimal"
               value={interest}
               onChange={handleInterestChange}
-              placeholder="Percentage In Rupees"
+              placeholder=""
               autoComplete="off"
               style={resolvedInputStyle}
             />
@@ -554,7 +554,7 @@ export default function LoanForm({
               inputMode="numeric"
               value={formatIndianInteger(processingFee)}
               onChange={handleProcessingFeeChange}
-              placeholder="Enter Processing Fee"
+              placeholder=""
               autoComplete="off"
               style={resolvedInputStyle}
             />
@@ -574,7 +574,7 @@ export default function LoanForm({
                   : formatIndianInteger(advanceDeduction)
               }
               onChange={handleAdvanceDeductionChange}
-              placeholder="Enter Deduction Amount"
+              placeholder=""
               autoComplete="off"
               disabled={emiCalculation === "reducing"}
               style={resolvedInputStyle}
@@ -591,7 +591,7 @@ export default function LoanForm({
               inputMode="numeric"
               value={formatIndianInteger(lateFee)}
               onChange={handleLateFeeChange}
-              placeholder="Enter Late Fee"
+              placeholder=""
               autoComplete="off"
               style={resolvedInputStyle}
             />
@@ -635,7 +635,7 @@ export default function LoanForm({
               inputMode="numeric"
               value={formatCollectionDateInput(collectionDate)}
               onChange={handleCollectionDateChange}
-              placeholder="Starts: DD-MM"
+              placeholder=""
               maxLength={5}
               autoComplete="off"
               aria-label="Collection Date DD-MM"
@@ -659,7 +659,7 @@ export default function LoanForm({
                 inputMode="numeric"
                 value={duration}
                 onChange={handleDurationChange}
-                placeholder="Duration"
+                placeholder=""
                 autoComplete="off"
                 style={{
                   ...resolvedInputStyle,
@@ -703,7 +703,7 @@ export default function LoanForm({
               type="text"
               value={purpose}
               onChange={handlePurposeChange}
-              placeholder="Enter Loan Purpose"
+              placeholder=""
               autoComplete="off"
               style={resolvedInputStyle}
             />
@@ -722,7 +722,7 @@ export default function LoanForm({
 
               onChange={handleRemarksChange}
 
-              placeholder="Enter Remarks"
+              placeholder=""
 
               autoComplete="off"
 

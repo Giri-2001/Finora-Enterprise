@@ -1115,7 +1115,32 @@ async function prPhotoReadHandle(req,res) {
   }
 }
 
+// PAISARULE D521 TASK H LOAN PRODUCTION BINDING
+// Independent source-level release lock.
+// Do not remove until schema, permissions,
+// business validation and release approval pass.
+
+const PR_LOAN_RELEASE_SOURCE_APPROVED=false;
+
+const prLoanDraftRuntime =
+    require("./paisaruleLoanProductionBinding.D521.js")
+        .createLoanProductionBinding({
+
+            pool:dbPool,
+
+            env:PR_LOAN_RELEASE_SOURCE_APPROVED
+                ?process.env
+                :Object.create(null)
+        });
+
+const prLoanDraftHttp =
+    prLoanDraftRuntime.handle;
+
 const server = http.createServer(async (req, res) => {
+
+  if (await prLoanDraftHttp(req,res)) {
+    return;
+  }
 
   if (await prPhotoReadHandle(req,res)) {
 

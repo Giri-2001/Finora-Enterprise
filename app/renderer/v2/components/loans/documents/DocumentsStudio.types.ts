@@ -251,7 +251,7 @@ export const CATEGORIES = [
   },
 
   {
-    id: "other",
+    id: "bonds",
     title: "Promissory Notes",
     shortTitle: "Promissory",
     icon: "files",

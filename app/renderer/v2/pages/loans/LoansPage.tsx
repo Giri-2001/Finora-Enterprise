@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // FINORA ENTERPRISE OS™
 //
 // V2 LOANS OFFICE™
@@ -41,7 +41,23 @@ import {
 } from "../../components/common/dialog/finoraDialog.service";
 
 import { useEffect, useMemo, useState } from "react";
+
+import {
+  createVerifiedLoanCustomerLoader,
+} from "../../storage/adapters/paisaruleCloudLoanCustomerBinding.D521";
+
+import {
+  getPaisaruleVerifiedNumberingScope,
+} from "../../services/business/businessContextService";
+
+import {
+  getAuthenticatedStorageMode,
+} from "../../components/customers/office/CustomerOffice/components/LoanStudio.helpers";
 import Loans from "./Loans";
+
+import { storageManager } from "../../storage/storageManager";
+
+import { StorageMode } from "../../storage/storage.types";
 
 import RejectedLoanApplicationsPage from "./RejectedLoanApplicationsPage";
 
@@ -340,7 +356,43 @@ function createEmptyGoldStorageState(): GoldStorageState {
 // CUSTOMER OPTIONS
 // ============================================================
 
-async function loadGoldLoanCustomers(): Promise<LoanCustomerOption[]> {
+async function loadGoldLoanCustomers(
+  authenticatedCloud = false,
+): Promise<LoanCustomerOption[]> {
+
+  if (
+    authenticatedCloud ||
+    getAuthenticatedStorageMode() === "CLOUD"
+  ) {
+
+    if (!getPaisaruleVerifiedNumberingScope()) {
+      throw Error("GOLD_LOAN_CLOUD_SCOPE_REQUIRED");
+    }
+
+    const loader =
+      createVerifiedLoanCustomerLoader();
+
+    try {
+
+      const options = await loader.load();
+
+      return options.map(option => ({
+        ...option,
+
+        photo:
+          loader.getPhotoReference(
+            option.customerId,
+          ) || undefined,
+      }));
+
+    } finally {
+
+      loader.invalidate();
+    }
+  }
+
+  // Legacy compatibility only.
+  // Never used by the authenticated Cloud branch.
   // ----------------------------------------------------------
   // FORCE AUTHORITATIVE CUSTOMER REFRESH
   // ----------------------------------------------------------
@@ -443,7 +495,53 @@ function buildGoldStepOneServiceInput(
 // COMPONENT
 // ============================================================
 
-export default function LoansPage() {
+export default function LoansPage(_props: { authenticatedCloud?: boolean } = {}) {
+  const cloudStandardLoanMode =
+    _props.authenticatedCloud === true;
+
+  function canEnterCloudStandardLoan(): boolean {
+
+    if (!cloudStandardLoanMode) {
+      return false;
+    }
+
+    try {
+
+      const scope =
+        getPaisaruleVerifiedNumberingScope();
+
+      if (
+        !scope ||
+        !storageManager.isInitialized() ||
+        storageManager.getStorageMode() !== StorageMode.CLOUD
+      ) {
+        return false;
+      }
+
+      const context =
+        requireBusinessContext();
+
+      const configuration =
+        storageManager.getConfiguration();
+
+      return (
+        context.dataContext === "REAL" &&
+        context.ownerId === scope.ownerId &&
+        context.businessId === scope.businessId &&
+        context.branchId === scope.branchId &&
+        configuration.ownerId === scope.ownerId &&
+        configuration.businessId === scope.businessId &&
+        configuration.branchId === scope.branchId
+      );
+
+    } catch {
+      return false;
+    }
+  }
+
+  const cloudStandardLoanEntryAllowed =
+    canEnterCloudStandardLoan();
+
   // ==========================================================
   // ACTIVE WORKSPACE
   // ==========================================================
@@ -451,7 +549,7 @@ export default function LoansPage() {
   const initialActiveLoanDraft =
     useMemo(
       () =>
-        loadActiveLoanWorkspaceDraft(),
+        cloudStandardLoanMode ? null : loadActiveLoanWorkspaceDraft(),
       [],
     );
 
@@ -473,7 +571,7 @@ export default function LoansPage() {
   const [workspace, setWorkspace] =
     useState<LoansWorkspace>(
       () =>
-        resolveInitialLoansWorkspace(
+        cloudStandardLoanMode ? "LOANS_OFFICE" : resolveInitialLoansWorkspace(
           initialActiveLoanDraft,
           initialGoldLoanHandoff,
         ),
@@ -481,6 +579,7 @@ export default function LoansPage() {
 
 
   useEffect(() => {
+    if (cloudStandardLoanMode) return;
     let active = true;
 
     void (async () => {
@@ -538,6 +637,7 @@ export default function LoansPage() {
     };
   }, []);
   useEffect(() => {
+    if (cloudStandardLoanMode) return;
     const unsubscribe =
       subscribeWalletBalanceUpdates(() => {
         void (async () => {
@@ -645,7 +745,66 @@ export default function LoansPage() {
   // ==========================================================
 
   useEffect(() => {
+
+    if (!cloudStandardLoanMode) {
+      return;
+    }
+
+    function openCloudStandardLoan(): void {
+
+      if (!canEnterCloudStandardLoan()) {
+
+        void finoraError(
+          "Verified PAISARULE Owner Cloud session is required."
+        );
+
+        return;
+      }
+
+      if (workspace !== "LOANS_OFFICE") {
+        return;
+      }
+
+      setGoldLoanHandoff(null);
+
+      writeLoansWorkspaceSession(
+        "STANDARD_LOAN"
+      );
+
+      setWorkspace(
+        "STANDARD_LOAN"
+      );
+    }
+
+    window.addEventListener(
+      "FINORA_V2_OPEN_LOAN_STUDIO",
+      openCloudStandardLoan
+    );
+
+    return () => {
+
+      window.removeEventListener(
+        "FINORA_V2_OPEN_LOAN_STUDIO",
+        openCloudStandardLoan
+      );
+    };
+
+  }, [
+    cloudStandardLoanMode,
+    workspace
+  ]);
+
+  useEffect(() => {
     function handleOpenGoldLoanStudio(): void {
+
+      if (cloudStandardLoanMode) {
+
+        void finoraError(
+          "Cloud Gold Loan is not available in this release."
+        );
+
+        return;
+      }
       void (async () => {
         try {
           const context =
@@ -707,6 +866,15 @@ export default function LoansPage() {
     }
 
     function handleOpenRejectedApplications(): void {
+
+      if (cloudStandardLoanMode) {
+
+        void finoraError(
+          "Cloud Rejected Applications are not available in this release."
+        );
+
+        return;
+      }
       void (async () => {
         try {
           const context =
@@ -798,8 +966,7 @@ window.removeEventListener(
 
   useEffect(() => {
     function handleLoanWorkflowCompleted(): void {
-      const completedDraft =
-        loadActiveLoanWorkspaceDraft();
+      const completedDraft = cloudStandardLoanMode ? null : loadActiveLoanWorkspaceDraft();
 
       if (completedDraft) {
         clearLoanWorkspaceDraft(
@@ -904,7 +1071,9 @@ window.removeEventListener(
         // 1. RESTORE STORAGE MODE + LOAD CUSTOMERS
         // ------------------------------------------------------
 
-        const customerOptions = await loadGoldLoanCustomers();
+        const customerOptions = await loadGoldLoanCustomers(
+          _props.authenticatedCloud === true,
+        );
 
         if (cancelled) {
           return;
@@ -1082,6 +1251,23 @@ window.removeEventListener(
   // ==========================================================
 
   function handleGoldStepOneComplete(value: GoldLoanStepOneFormValue): void {
+
+    if (
+      _props.authenticatedCloud === true ||
+      getAuthenticatedStorageMode() === "CLOUD"
+    ) {
+
+      // Gold final Cloud persistence is not released yet.
+      // Prevent the existing legacy handoff from persisting
+      // Cloud Customer data before Cloud draft integration.
+
+      void finoraError(
+        "Cloud Gold Loan draft synchronization is not available yet.",
+      );
+
+      return;
+    }
+
     const serviceInput = buildGoldStepOneServiceInput(value);
 
     const result = prepareGoldLoanStepTwoHandoff(serviceInput);
@@ -1259,6 +1445,18 @@ window.removeEventListener(
   // ==========================================================
 
   if (workspace === "STANDARD_LOAN") {
+
+    if (
+      cloudStandardLoanMode &&
+      !canEnterCloudStandardLoan()
+    ) {
+
+      return (
+        <section role="status">
+          Verified PAISARULE Owner Cloud session is required.
+        </section>
+      );
+    }
     return <LoanStudio />;
   }
 
@@ -1342,9 +1540,9 @@ window.removeEventListener(
 
   if (workspace === "GOLD_LOAN_STUDIO") {
     return <Loans
-      loanCreateDisabled={!loanCreateGate?.canEnter}
+      loanCreateDisabled={cloudStandardLoanMode ? !cloudStandardLoanEntryAllowed : !loanCreateGate?.canEnter}
       loanCreateTitle={
-        loanCreateGate?.canEnter
+        cloudStandardLoanMode ? (cloudStandardLoanEntryAllowed ? undefined : "Verified PAISARULE Owner Cloud session is required.") : loanCreateGate?.canEnter
           ? undefined
           : loanCreateGate?.message ??
             "An ACTIVE PAISARULE subscription is required."
@@ -1357,9 +1555,9 @@ window.removeEventListener(
   // ==========================================================
 
   return <Loans
-      loanCreateDisabled={!loanCreateGate?.canEnter}
+      loanCreateDisabled={cloudStandardLoanMode ? !cloudStandardLoanEntryAllowed : !loanCreateGate?.canEnter}
       loanCreateTitle={
-        loanCreateGate?.canEnter
+        cloudStandardLoanMode ? (cloudStandardLoanEntryAllowed ? undefined : "Verified PAISARULE Owner Cloud session is required.") : loanCreateGate?.canEnter
           ? undefined
           : loanCreateGate?.message ??
             "An ACTIVE PAISARULE subscription is required."

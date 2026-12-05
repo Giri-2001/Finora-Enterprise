@@ -74,8 +74,8 @@ import BusinessSettingsForm from "./business/BusinessSettingsForm";
 import BranchSettingsForm from "./branch/BranchSettingsForm";
 import BusinessOwnerProfileForm from "./owner/BusinessOwnerProfileForm";
 import { PaisaruleCloudNumberingSettings } from "./PaisaruleCloudNumberingSettings.D521";
-import GoldStorageSettingsPage from "./GoldStorageSettingsPage";
-import SubscriptionSettingsSection from "./subscription/SubscriptionSettingsSection";
+
+
 
 type Section =
   | "business"
@@ -419,12 +419,7 @@ export default function PaisaruleSettingsPreview({
 
   return (
     <>
-      {(section === "subscription") && (
-        <p role="status">
-          UI Review Preview - Cloud values and Save
-          integration pending.
-        </p>
-      )}
+
 
       {section === "business" && <BusinessPreview cloudBinding={cloudBinding} />}
 
@@ -435,15 +430,25 @@ export default function PaisaruleSettingsPreview({
       {section === "numbering-series" && <NumberingPreview cloudBinding={cloudBinding} />}
 
       {section === "gold-storage" && (
-        <GoldStorageSettingsPage
-          key={cloudBinding ?? "unavailable"}
-          cloudBinding={cloudBinding}
-          uiReviewPreview={false}
-        />
+        <section className="finora-settings-section">
+          <h2>Gold Storage Settings</h2>
+          <p role="status">
+            Cloud Gold Storage integration is pending.
+            Existing Gold Storage records are preserved.
+            Configuration changes are currently unavailable.
+          </p>
+        </section>
       )}
 
       {section === "subscription" && (
-        <SubscriptionSettingsSection uiReviewPreview={true} />
+        <section className="finora-settings-section">
+          <h2>Subscription</h2>
+          <p role="status">
+            Subscription integration is currently deferred.
+            No payment or subscription changes are available
+            from this page.
+          </p>
+        </section>
       )}
     </>
   );

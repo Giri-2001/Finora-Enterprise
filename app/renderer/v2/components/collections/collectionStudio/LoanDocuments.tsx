@@ -1,3 +1,7 @@
+import {
+  getLoanDocumentDisplayTitle,
+} from "../../loans/documents/paisaruleLoanDocumentIdentity.D521";
+
 /* ===========================================================
    FINORA ENTERPRISE OS™
 
@@ -178,11 +182,7 @@ export default function LoanDocuments({ documents = [] }: LoanDocumentsProps) {
     // PDF
     // --------------------------------------------------------
 
-    if (document.type === "pdf") {
-      window.open(source, "_blank", "noopener,noreferrer");
-
-      return;
-    }
+    // PDF and image documents use the in-app viewer.
 
     // --------------------------------------------------------
     // IMAGE
@@ -254,7 +254,7 @@ export default function LoanDocuments({ documents = [] }: LoanDocumentsProps) {
     return (
       <img
         src={source}
-        alt={document.name}
+        alt={getLoanDocumentDisplayTitle(document)}
         style={
           mode === "viewer"
             ? loanDocumentsStyles.viewerImage
@@ -438,8 +438,8 @@ export default function LoanDocuments({ documents = [] }: LoanDocumentsProps) {
               >
                 <button
                   type="button"
-                  aria-label={`View ${document.name}`}
-                  title={`View ${document.name}`}
+                  aria-label={`View ${getLoanDocumentDisplayTitle(document)}`}
+                  title={`View ${getLoanDocumentDisplayTitle(document)}`}
                   style={{
                     ...loanDocumentsStyles.documentButton,
                     ...(isAndroidMobile
@@ -474,15 +474,15 @@ export default function LoanDocuments({ documents = [] }: LoanDocumentsProps) {
                   >
                     <span
                       style={loanDocumentsStyles.allDocumentName}
-                      title={document.name}
+                      title={getLoanDocumentDisplayTitle(document)}
                     >
-                      {document.name}
+                      {getLoanDocumentDisplayTitle(document)}
                     </span>
 
                     <button
                       type="button"
-                      aria-label={`View ${document.name}`}
-                      title={`View ${document.name}`}
+                      aria-label={`View ${getLoanDocumentDisplayTitle(document)}`}
+                      title={`View ${getLoanDocumentDisplayTitle(document)}`}
                       style={{
                         ...loanDocumentsStyles.viewAllButton,
                         ...(isAndroidMobile
@@ -556,8 +556,8 @@ export default function LoanDocuments({ documents = [] }: LoanDocumentsProps) {
                 >
                   <button
                     type="button"
-                    aria-label={`View ${document.name}`}
-                    title={`View ${document.name}`}
+                    aria-label={`View ${getLoanDocumentDisplayTitle(document)}`}
+                    title={`View ${getLoanDocumentDisplayTitle(document)}`}
                     style={loanDocumentsStyles.allDocumentPreview}
                     onClick={() => openDocument(document)}
                   >
@@ -576,15 +576,15 @@ export default function LoanDocuments({ documents = [] }: LoanDocumentsProps) {
                     >
                       <span
                         style={loanDocumentsStyles.allDocumentName}
-                        title={document.name}
+                        title={getLoanDocumentDisplayTitle(document)}
                       >
-                        {document.name}
+                        {getLoanDocumentDisplayTitle(document)}
                       </span>
 
                       <button
                         type="button"
-                        aria-label={`View ${document.name}`}
-                        title={`View ${document.name}`}
+                        aria-label={`View ${getLoanDocumentDisplayTitle(document)}`}
+                        title={`View ${getLoanDocumentDisplayTitle(document)}`}
                         style={loanDocumentsStyles.viewAllButton}
                         onClick={() => openDocument(document)}
                       >
@@ -611,7 +611,7 @@ export default function LoanDocuments({ documents = [] }: LoanDocumentsProps) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={viewerDocument.name}
+          aria-label={getLoanDocumentDisplayTitle(viewerDocument)}
           style={loanDocumentsStyles.imageViewerBackdrop}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
@@ -623,9 +623,9 @@ export default function LoanDocuments({ documents = [] }: LoanDocumentsProps) {
             <div style={loanDocumentsStyles.imageViewerHeader}>
               <span
                 style={loanDocumentsStyles.imageViewerTitle}
-                title={viewerDocument.name}
+                title={getLoanDocumentDisplayTitle(viewerDocument)}
               >
-                {viewerDocument.name}
+                {getLoanDocumentDisplayTitle(viewerDocument)}
               </span>
 
               <button
@@ -639,7 +639,18 @@ export default function LoanDocuments({ documents = [] }: LoanDocumentsProps) {
             </div>
 
             <div style={loanDocumentsStyles.imageViewerBody}>
-              {renderImagePreview(viewerDocument, "viewer")}
+              {viewerDocument.type === "pdf" ? (
+                <iframe
+                  title={getLoanDocumentDisplayTitle(viewerDocument)}
+                  src={getDocumentSource(viewerDocument)}
+                  style={{
+                    width: "100%",
+                    height: "min(75vh, 900px)",
+                    border: 0,
+                    background: "white",
+                  }}
+                />
+              ) : renderImagePreview(viewerDocument, "viewer")}
             </div>
           </div>
         </div>

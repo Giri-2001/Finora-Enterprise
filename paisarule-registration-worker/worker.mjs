@@ -13,6 +13,14 @@ import {
 
 const customerWriteFetch = createCustomerWriteGateway();
 
+// PAISARULE D521 TASK H LOAN DRAFT GATEWAY
+import {
+    createLoanDraftGateway,
+    isLoanDraftRoute
+} from "./paisaruleLoanDraftGateway.D521.mjs";
+
+const loanDraftFetch = createLoanDraftGateway();
+
 import previousWorker from "./existing-worker.R53.mjs";
 
 import {
@@ -109,6 +117,11 @@ export default {
     ...previousPhotoFallback,
 
     fetch(request,env,ctx) {
+
+        if(isLoanDraftRoute(new URL(request.url).pathname)){
+
+            return loanDraftFetch(request,env);
+        }
 
         return privatePhotoFetch(request,env,ctx);
     }

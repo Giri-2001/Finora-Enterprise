@@ -106,7 +106,7 @@ export default function GuarantorForm({
                     event.target.value
                   )
                 }
-                placeholder="Enter guarantor name"
+                placeholder=""
                 className="paisarule-guarantor-input" style={inputStyle}
               />
             </FormField>
@@ -137,7 +137,7 @@ export default function GuarantorForm({
                     numericValue
                   );
                 }}
-                placeholder="Enter 10-digit mobile number"
+                placeholder=""
                 className="paisarule-guarantor-input" style={inputStyle}
                 maxLength={10}
                 inputMode="numeric"
@@ -161,7 +161,7 @@ export default function GuarantorForm({
                     event.target.value
                   )
                 }
-                placeholder="Enter occupation"
+                placeholder=""
                 className="paisarule-guarantor-input" style={inputStyle}
               />
             </FormField>
@@ -182,7 +182,7 @@ export default function GuarantorForm({
                     event.target.value
                   )
                 }
-                placeholder="Enter address"
+                placeholder=""
                 className="paisarule-guarantor-input" style={inputStyle}
               />
             </FormField>

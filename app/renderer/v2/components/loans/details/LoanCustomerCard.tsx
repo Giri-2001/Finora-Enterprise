@@ -66,6 +66,37 @@ import finoraLogo
    TYPES
 =========================================================== */
 
+function LoanCustomerPhotoFallback({
+
+  photo,
+  customerId,
+  customerName,
+  renderPhoto,
+  renderBrand,
+
+}: {
+
+  photo?: string;
+  customerId?: string;
+  customerName?: string;
+
+  renderPhoto: (
+    onError: () => void
+  ) => import("react").ReactNode;
+
+  renderBrand: () => import("react").ReactNode;
+
+}) {
+
+  const [failed, setFailed] = useState(false);
+
+  if (!photo || failed) {
+    return <>{renderBrand()}</>;
+  }
+
+  return <>{renderPhoto(() => setFailed(true))}</>;
+}
+
 export interface LoanCustomerOption {
 
   customerId: string;
@@ -920,9 +951,15 @@ onMouseLeave={() =>
         }}
       >
 
-        {photo ? (
+        <LoanCustomerPhotoFallback
+          key={JSON.stringify([customerId, photo])}
+          photo={photo}
+          customerId={customerId}
+          customerName={customerName}
+          renderPhoto={(onError) => (
 
           <img
+            onError={onError}
             src={
               photo
             }
@@ -953,7 +990,8 @@ onMouseLeave={() =>
             }}
           />
 
-        ) : (
+        )}
+        renderBrand={() => (
 
           /* =================================================
              DEFAULT FINORA IDENTITY
@@ -1019,6 +1057,7 @@ onMouseLeave={() =>
           </div>
 
         )}
+        />
 
       </div>
 

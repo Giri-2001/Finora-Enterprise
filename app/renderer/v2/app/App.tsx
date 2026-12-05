@@ -2873,7 +2873,37 @@ function AuthenticatedV2Application({
 
   const [pageRefreshKey, setPageRefreshKey] = useState<number>(0);
 
+  function allowCloudLoanNavigation(): boolean {
+    try {
+      const query = new Event(
+        "PAISARULE_CLOUD_LOAN_EXIT_QUERY_D521",
+        { cancelable: true },
+      );
+
+      if (window.dispatchEvent(query)) {
+        return true;
+      }
+
+      return window.confirm(
+        "Your latest Loan Application changes have not been confirmed by Cloud Save. Leaving now may lose unsaved changes. Your last confirmed Cloud Draft remains available. Leave this page?",
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function handleGuardedOwnerLogout(): void {
+    if (!allowCloudLoanNavigation()) {
+      return;
+    }
+
+    onLogout();
+  }
+
   function handleRefreshCurrentPage(): void {
+    if (!allowCloudLoanNavigation()) {
+      return;
+    }
     if (page === "customerDepartment") {
       window.dispatchEvent(
         new CustomEvent(
@@ -3443,6 +3473,10 @@ function AuthenticatedV2Application({
       return;
     }
 
+    if (!allowCloudLoanNavigation()) {
+      return;
+    }
+
     // FINORA_R190_C_NAVIGATION_CLEANUP
     // Clear temporary receipt workspace selection on department change.
     window.sessionStorage.removeItem("finora:receipt-page:loans");
@@ -3484,6 +3518,9 @@ function AuthenticatedV2Application({
   // ==========================================================
 
   function handleBack(): void {
+    if (!allowCloudLoanNavigation()) {
+      return;
+    }
     // FINORA_R191_B_RECEIPT_BACK
     // Receipt workspaces are subpages of their Office.
     // Handle them BEFORE generic navigation history.
@@ -3664,7 +3701,7 @@ function AuthenticatedV2Application({
           navigation.stack.length > 0
         }
           onRefreshCurrentPage={handleRefreshCurrentPage}
-        onLogout={onLogout}
+        onLogout={handleGuardedOwnerLogout}
         notificationUnreadCount={notificationUnreadCount}
         onNotificationsClick={() => {
           handleNavigate("notifications");

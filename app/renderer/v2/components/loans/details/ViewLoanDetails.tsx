@@ -1,3 +1,9 @@
+import {
+  getLoanDocumentCategoryTitle,
+  getLoanDocumentDownloadName,
+  getLoanDocumentDisplayTitle,
+} from "../documents/paisaruleLoanDocumentIdentity.D521";
+
 import { formatFinoraDateTime } from "../../../../shared/finoraDateTimeDisplay";
 import {
   infoItemStyle as collectionInfoItemStyle,
@@ -619,11 +625,7 @@ export default function ViewLoanDetails({
       return;
     }
 
-    if (document.type === "pdf") {
-      window.open(source, "_blank", "noopener,noreferrer");
-
-      return;
-    }
+    // PDF and image documents use the in-app viewer.
 
     setViewerDocument(document);
   }
@@ -1203,13 +1205,13 @@ export default function ViewLoanDetails({
                         type="button"
                         onClick={() => handleDocumentOpen(document)}
                         style={documentPreviewStyle}
-                        aria-label={`Open ${document.name}`}
+                        aria-label={`Open ${getLoanDocumentDownloadName(document)}`}
                       >
                         {document.type === "image" ? (
                           source ? (
                             <img
                               src={source}
-                              alt={document.name}
+                              alt={getLoanDocumentDownloadName(document)}
                               style={documentImageStyle}
                             />
                           ) : (
@@ -1225,11 +1227,11 @@ export default function ViewLoanDetails({
                       </button>
 
                       <div style={documentInfoStyle}>
-                        <div style={documentNameStyle} title={document.name}>
-                          {document.name}
+                        <div style={documentNameStyle} title={getLoanDocumentDownloadName(document)}>
+                          {getLoanDocumentDownloadName(document)}
                         </div>
 
-                        <div style={documentTypeStyle}>{typeLabel}</div>
+                        <div style={documentTypeStyle}>{getLoanDocumentCategoryTitle(document.categoryId)} - {typeLabel}</div>
 
                         <button
                           type="button"
@@ -1626,7 +1628,7 @@ export default function ViewLoanDetails({
           style={documentViewerBackdropStyle}
           role="dialog"
           aria-modal="true"
-          aria-label={viewerDocument.name}
+          aria-label={getLoanDocumentDisplayTitle(viewerDocument)}
           onClick={closeDocumentViewer}
         >
           <div
@@ -1635,8 +1637,8 @@ export default function ViewLoanDetails({
             onClick={(event) => event.stopPropagation()}
           >
             <div style={documentViewerHeaderStyle}>
-              <div style={documentViewerTitleStyle} title={viewerDocument.name}>
-                {viewerDocument.name}
+              <div style={documentViewerTitleStyle} title={getLoanDocumentDisplayTitle(viewerDocument)}>
+                {getLoanDocumentDisplayTitle(viewerDocument)}
               </div>
 
               <button
@@ -1653,10 +1655,21 @@ export default function ViewLoanDetails({
               className="finora-view-loan-document-viewer-body"
               style={documentViewerBodyStyle}
             >
-              {getDocumentSource(viewerDocument) ? (
+              {viewerDocument.type === "pdf" ? (
+                <iframe
+                  title={getLoanDocumentDisplayTitle(viewerDocument)}
+                  src={getDocumentSource(viewerDocument)}
+                  style={{
+                    width: "100%",
+                    height: "min(75vh, 900px)",
+                    border: 0,
+                    background: "white",
+                  }}
+                />
+              ) : getDocumentSource(viewerDocument) ? (
                 <img
                   src={getDocumentSource(viewerDocument)}
-                  alt={viewerDocument.name}
+                  alt={getLoanDocumentDisplayTitle(viewerDocument)}
                   style={documentViewerImageStyle}
                 />
               ) : (

@@ -304,10 +304,13 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
   ========================================================== */
 
   const {
+    cloudFinalRecoveryRequired,
+    cloudFinalEditingLocked,
     isGoldLoan,
     customerName,
     selectedCustomer,
     setSelectedCustomer,
+    selectedCustomerPhoto,
     documents,
     setDocuments,
     loanCustomerOptions,
@@ -375,6 +378,7 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
     disbursementReceiptNumber,
 
     loanStatistics,
+    cloudStatisticsStatus,
     refreshLoanStatistics,
 
     principal,
@@ -395,6 +399,7 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
     handleSaveDraft,
     handleRejectLoan,
     handleApproveLoan,
+    checkCloudFinalConfirmation,
 
     isLoanProcessing,
     resetLoanWorkspace,
@@ -481,6 +486,10 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
   }, [step]);
 
   const handleStepSelection = (current: number): void => {
+
+    if (cloudFinalEditingLocked) {
+      return;
+    }
     if (isGoldLoan && current === 1) {
       props.onGoldStepOneDetails?.();
 
@@ -584,7 +593,7 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
                   customerName={activeCustomerName}
                   customerId={activeCustomerId}
                   phoneNumber={activeCustomerPhone}
-                  photo={selectedCustomer?.photo}
+                  photo={selectedCustomerPhoto}
                   customers={loanCustomerOptions}
                   onCustomerSelect={setSelectedCustomer}
                   onCustomerClear={() => setSelectedCustomer(undefined)}
@@ -592,12 +601,37 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
               </div>
 
               <div style={step1OverviewStyle}>
-                <LoanStatistics
-                  singleColumn={isMobile}
-                  totalLoans={loanStatistics.totalLoans}
-                  activeLoans={loanStatistics.activeLoans}
-                  totalDisbursed={loanStatistics.totalDisbursed}
-                />
+                {cloudStatisticsStatus === "READY" ? (
+                  <LoanStatistics
+                    singleColumn={isMobile}
+                    totalLoans={loanStatistics.totalLoans}
+                    activeLoans={loanStatistics.activeLoans}
+                    totalDisbursed={loanStatistics.totalDisbursed}
+                  />
+                ) : (
+                  <section
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {cloudStatisticsStatus === "NO_CUSTOMER"
+                      ? "Select a Customer to view Loan Statistics."
+                      : cloudStatisticsStatus === "ERROR"
+                        ? "Cloud Loan Statistics are unavailable."
+                        : "Loading verified Loan Statistics..."}
+
+                    {cloudStatisticsStatus === "ERROR" && (
+                      <button
+                        type="button"
+                        style={navigationButtonStyle}
+                        onClick={() => {
+                          void refreshLoanStatistics();
+                        }}
+                      >
+                        Retry
+                      </button>
+                    )}
+                  </section>
+                )}
               </div>
             </div>
 
@@ -926,9 +960,15 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
                   <PaymentModeCard
                     paymentMode={paymentMode}
                     transactionStatus={transactionStatus}
-                    onPaymentModeChange={setPaymentMode}
+                    onPaymentModeChange={(value) => {
+                      if (!cloudFinalEditingLocked) {
+                        setPaymentMode(value);
+                      }
+                    }}
                     onTransactionStatusChange={(value) => {
-                      setTransactionStatus(value);
+                      if (!cloudFinalEditingLocked) {
+                        setTransactionStatus(value);
+                      }
                     }}
                   />
                 </div>
@@ -938,6 +978,29 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
                 ================================================= */}
 
                 <div style={step6ApprovalActionsWrapperStyle}>
+
+                  {cloudFinalRecoveryRequired ? (
+                    <section role="alert">
+
+                      <p>
+                        Final Loan confirmation is pending.
+                        Do not create another Loan.
+                      </p>
+
+                      <button
+                        type="button"
+                        disabled={isLoanProcessing}
+                        style={primaryNavigationButtonStyle}
+                        onClick={() => {
+                          void checkCloudFinalConfirmation();
+                        }}
+                      >
+                        Check Loan Confirmation
+                      </button>
+
+                    </section>
+                  ) : cloudFinalEditingLocked ? null : (
+
                   <ApprovalActions
                     onSaveDraft={handleSaveDraft}
                     onApproveLoan={handleApproveLoan}
@@ -947,6 +1010,7 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
                       }
                       onRejectLoan={handleRejectLoan}
                   />
+                  )}
                 </div>
               </div>
 
@@ -1193,9 +1257,9 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
         <div style={navigationStyle}>
           <button
             type="button"
-            disabled={previousNavigationDisabled}
+            disabled={previousNavigationDisabled || cloudFinalEditingLocked}
             onClick={() => {
-              if (previousNavigationDisabled) {
+              if (previousNavigationDisabled || cloudFinalEditingLocked) {
                 return;
               }
 
@@ -1217,7 +1281,12 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
           <button
             type="button"
             style={primaryNavigationButtonStyle}
+            disabled={cloudFinalEditingLocked}
             onClick={async () => {
+
+              if (cloudFinalEditingLocked) {
+                return;
+              }
               setMobileStepMenuOpen(false);
 
               if (step < 6) {

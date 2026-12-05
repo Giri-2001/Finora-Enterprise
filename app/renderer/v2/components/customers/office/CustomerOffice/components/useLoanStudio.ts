@@ -77,6 +77,39 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  createCloudLoanFinalApproval,
+} from "../../../../../storage/adapters/paisaruleCloudLoanFinalApproval.D521";
+
+import {
+  createVerifiedLoanDraftTransport,
+} from "../../../../../storage/adapters/paisaruleCloudLoanDraftBinding.D521";
+
+import {
+  createCloudLoanAutosave,
+} from "../../../../../storage/adapters/paisaruleCloudLoanAutosave.D521";
+
+import {
+  createAuthenticatedLoanDraftController,
+} from "../../../../../storage/adapters/paisaruleAuthenticatedLoanDraftController.D521";
+
+import {
+  createCloudLoanExplicitSave,
+  sameLoanDraftPayload,
+} from "../../../../../storage/adapters/paisaruleCloudLoanExplicitSave.D521";
+
+import type {
+  LoanDraftStep,
+} from "../../../../../storage/adapters/paisaruleCloudLoanDraftTransport.D521";
+
+import {
+  createVerifiedLoanCustomerLoader,
+} from "../../../../../storage/adapters/paisaruleCloudLoanCustomerBinding.D521";
+
+import {
+  getPaisaruleVerifiedNumberingScope,
+} from "../../../../../services/business/businessContextService";
+
 import type { LoanCustomerOption } from "../../../../loans/details/LoanCustomerCard";
 
 import type { DocumentsStudioItem } from "../../../../loans/documents/DocumentsStudio";
@@ -548,6 +581,155 @@ async function prepareLoanDocuments(
    HOOK
 ============================================================ */
 
+const CLOUD_LOAN_RECOVERY_STRING_FIELDS = [
+  "loanAmount",
+  "interest",
+  "processingFee",
+  "advanceDeduction",
+  "penaltyType",
+  "penaltyValue",
+  "lateFee",
+  "emiCalculation",
+  "firstInstallmentDate",
+  "repaymentType",
+  "duration",
+  "durationType",
+  "guarantorName",
+  "guarantorPhone",
+  "guarantorOccupation",
+  "guarantorAddress",
+  "guarantorRelationship",
+  "guarantorVerificationStatus",
+  "guarantorIdentityVerification",
+  "purpose",
+  "remarks",
+  "paymentMode",
+  "transactionStatus",
+  "disbursementSavedAt",
+] as const;
+
+type CloudLoanRecoveryStringField =
+  typeof CLOUD_LOAN_RECOVERY_STRING_FIELDS[number];
+
+type CloudLoanRecoveryFields =
+  Record<CloudLoanRecoveryStringField, string>;
+
+function validateCloudLoanRecoveryPayload(
+  raw: unknown,
+  today: string,
+  isValidDate: (value: string) => boolean,
+): CloudLoanRecoveryFields & {
+  customerId: string;
+  loanBusinessDate: string;
+} {
+
+  if (
+    typeof raw !== "object" ||
+    raw === null ||
+    Array.isArray(raw)
+  ) {
+    throw Error("INVALID_CLOUD_RECOVERY_PAYLOAD");
+  }
+
+  const payload = raw as Record<string, unknown>;
+
+  const allowedKeys = new Set<string>([
+    ...CLOUD_LOAN_RECOVERY_STRING_FIELDS,
+    "schemaVersion",
+    "customerId",
+    "loanBusinessDate",
+    "documents",
+    "disbursementDraftStatus",
+  ]);
+
+  if (
+    Object.keys(payload).length !== allowedKeys.size ||
+    Object.keys(payload).some(
+      key => !allowedKeys.has(key)
+    )
+  ) {
+    throw Error("UNSUPPORTED_CLOUD_RECOVERY_FIELDS");
+  }
+
+  if (payload.schemaVersion !== 1) {
+    throw Error("UNSUPPORTED_CLOUD_DRAFT_VERSION");
+  }
+
+  if (
+    typeof payload.customerId !== "string" ||
+    !/^PAISA-CUS-(?!000000$)[0-9]{6}$/
+      .test(payload.customerId)
+  ) {
+    throw Error("INVALID_RECOVERY_CUSTOMER_ID");
+  }
+
+  if (
+    typeof payload.loanBusinessDate !== "string" ||
+    !isValidDate(payload.loanBusinessDate) ||
+    payload.loanBusinessDate > today
+  ) {
+    throw Error("INVALID_RECOVERED_LOAN_DATE");
+  }
+
+  if (
+    !Array.isArray(payload.documents) ||
+    payload.documents.length !== 0
+  ) {
+    throw Error("CLOUD_DOCUMENT_RECOVERY_NOT_CONNECTED");
+  }
+
+  if (payload.disbursementDraftStatus !== "Draft") {
+    throw Error("INVALID_RECOVERED_DRAFT_STATUS");
+  }
+
+  const fields = {} as CloudLoanRecoveryFields;
+
+  for (
+    const key of CLOUD_LOAN_RECOVERY_STRING_FIELDS
+  ) {
+
+    const value = payload[key];
+
+    if (typeof value !== "string") {
+      throw Error("INVALID_RECOVERED_FIELD:"+key);
+    }
+
+    fields[key] = value;
+  }
+
+  // Reuse the original repayment synchronization rule.
+
+  const expectedRepaymentType =
+    fields.durationType === "months"
+      ? "MONTHLY"
+      : fields.durationType === "years"
+        ? "YEARLY"
+        : "";
+
+  if (
+    !["","months","years"].includes(
+      fields.durationType
+    ) ||
+    fields.repaymentType !== expectedRepaymentType
+  ) {
+    throw Error("INVALID_RECOVERED_REPAYMENT");
+  }
+
+  if (
+    !["cash","cheque","bank","upi"].includes(
+      fields.paymentMode
+    )
+  ) {
+    throw Error("INVALID_RECOVERED_PAYMENT_MODE");
+  }
+
+  return {
+    ...fields,
+    customerId: payload.customerId,
+    loanBusinessDate: payload.loanBusinessDate,
+  };
+}
+
 export function useLoanStudio({
   customerName,
   customerId,
@@ -633,9 +815,24 @@ export function useLoanStudio({
       ? "GOLD"
       : "STANDARD";
 
+  function requiresCloudLoanWorkspace(): boolean {
+
+    return (
+      getAuthenticatedStorageMode() === "CLOUD" ||
+      (
+        typeof window !== "undefined" &&
+        window.location.origin === "https://paisarule.com"
+      )
+    );
+  }
+
   const initialWorkspaceDraft =
     useMemo(
       () => {
+        if (requiresCloudLoanWorkspace()) {
+          return null;
+        }
+
         const activeDraft =
           loadActiveLoanWorkspaceDraft();
 
@@ -804,11 +1001,70 @@ export function useLoanStudio({
     [],
   );
 
+  const [cloudLoanCustomerOptions, setCloudLoanCustomerOptions] =
+    useState<LoanCustomerOption[]>([]);
+
+  const cloudLoanCustomerLoader = useMemo(
+    () => createVerifiedLoanCustomerLoader(),
+    [],
+  );
+
+  const cloudCustomerScope =
+    getPaisaruleVerifiedNumberingScope();
+
+  const cloudCustomerScopeKey = cloudCustomerScope
+    ? JSON.stringify([
+        cloudCustomerScope.ownerId,
+        cloudCustomerScope.businessId,
+        cloudCustomerScope.branchId,
+        cloudCustomerScope.binding,
+        cloudCustomerScope.revision,
+      ])
+    : "";
+
+  const [loadedCloudCustomerScopeKey, setLoadedCloudCustomerScopeKey] =
+    useState("");
+
+  const cloudCustomerMode =
+    requiresCloudLoanWorkspace();
+
   useEffect(() => {
     let cancelled = false;
 
+    setCloudLoanCustomerOptions([]);
+    setLoadedCloudCustomerScopeKey("");
+
     async function loadLoanCustomers(): Promise<void> {
       try {
+
+        if (cloudCustomerMode) {
+
+          setCustomers([]);
+
+          if (!cloudCustomerScopeKey) {
+            cloudLoanCustomerLoader.invalidate();
+            return;
+          }
+
+          const options =
+            await cloudLoanCustomerLoader.load();
+
+          if (cancelled) {
+            return;
+          }
+
+          setCloudLoanCustomerOptions(
+            options.map(option => ({
+              ...option,
+            })),
+          );
+
+          setLoadedCloudCustomerScopeKey(
+            cloudCustomerScopeKey,
+          );
+
+          return;
+        }
         if (!storageManager.isInitialized()) {
           const storageMode = getAuthenticatedStorageMode();
 
@@ -841,6 +1097,8 @@ export function useLoanStudio({
 
         if (!cancelled) {
           setCustomers([]);
+          setCloudLoanCustomerOptions([]);
+          setLoadedCloudCustomerScopeKey("");
         }
       }
     }
@@ -849,8 +1107,13 @@ export function useLoanStudio({
 
     return () => {
       cancelled = true;
+      cloudLoanCustomerLoader.invalidate();
     };
-  }, []);
+  }, [
+    cloudCustomerMode,
+    cloudCustomerScopeKey,
+    cloudLoanCustomerLoader,
+  ]);
 
   /* ==========================================================
      CUSTOMER SELECTION
@@ -872,6 +1135,29 @@ export function useLoanStudio({
   );
 
   useEffect(() => {
+    if (cloudCustomerMode) {
+
+      if (
+        !cloudCustomerScopeKey ||
+        cloudCustomerScopeKey !== loadedCloudCustomerScopeKey
+      ) {
+        return;
+      }
+
+      const requestedId =
+        initialDraftCustomer?.customerId ?? customerId;
+
+      if (requestedId) {
+        setSelectedCustomer(
+          cloudLoanCustomerOptions.find(
+            option => option.customerId === requestedId,
+          ),
+        );
+      }
+
+      return;
+    }
+
     if (initialDraftCustomer) {
       return;
     }
@@ -897,6 +1183,10 @@ export function useLoanStudio({
     phoneNumber,
     customers,
     initialDraftCustomer,
+    cloudCustomerMode,
+    cloudCustomerScopeKey,
+    loadedCloudCustomerScopeKey,
+    cloudLoanCustomerOptions,
   ]);
 
   /* ==========================================================
@@ -932,6 +1222,10 @@ export function useLoanStudio({
    * Large image / PDF content is restored from IndexedDB.
    */
   useEffect(() => {
+    if (requiresCloudLoanWorkspace()) {
+      return;
+    }
+
     const draftDocuments =
       initialDraftDocumentsRef.current;
 
@@ -1002,8 +1296,15 @@ export function useLoanStudio({
   ========================================================== */
 
   const loanCustomerOptions = useMemo<LoanCustomerOption[]>(
-    () =>
-      customers
+    () => {
+      if (cloudCustomerMode) {
+        return cloudCustomerScopeKey &&
+          cloudCustomerScopeKey === loadedCloudCustomerScopeKey
+          ? cloudLoanCustomerOptions
+          : [];
+      }
+
+      return customers
         .filter(
           (customer) =>
             customer.identity.isDeleted !== true &&
@@ -1017,19 +1318,49 @@ export function useLoanStudio({
           phoneNumber: customer.basic.mobileNumber,
 
           photo: customer.photo,
-        })),
-    [customers],
+        }));
+    },
+    [
+      customers,
+      cloudCustomerMode,
+      cloudCustomerScopeKey,
+      loadedCloudCustomerScopeKey,
+      cloudLoanCustomerOptions,
+    ],
   );
 
   /* ==========================================================
      ACTIVE CUSTOMER
   ========================================================== */
 
-  const activeCustomerId = selectedCustomer?.customerId ?? "";
+  const verifiedCloudSelectedCustomer =
+    cloudCustomerMode &&
+    cloudCustomerScopeKey &&
+    cloudCustomerScopeKey === loadedCloudCustomerScopeKey
+      ? cloudLoanCustomerOptions.find(
+          option =>
+            option.customerId === selectedCustomer?.customerId,
+        )
+      : undefined;
 
-  const activeCustomerName = selectedCustomer?.customerName ?? "";
+  const selectedCustomerPhoto = cloudCustomerMode
+    ? verifiedCloudSelectedCustomer
+      ? cloudLoanCustomerLoader.getPhotoReference(
+          verifiedCloudSelectedCustomer.customerId,
+        )
+      : ""
+    : selectedCustomer?.photo;
 
-  const activeCustomerPhone = selectedCustomer?.phoneNumber ?? "";
+  const effectiveSelectedCustomer = cloudCustomerMode
+    ? verifiedCloudSelectedCustomer
+    : selectedCustomer;
+
+  const activeCustomerId =
+    effectiveSelectedCustomer?.customerId ?? "";
+
+  const activeCustomerName = effectiveSelectedCustomer?.customerName ?? "";
+
+  const activeCustomerPhone = effectiveSelectedCustomer?.phoneNumber ?? "";
 
   /* ==========================================================
      LOAN NUMBER PREVIEW
@@ -1051,6 +1382,11 @@ export function useLoanStudio({
     let cancelled = false;
 
     async function loadLoanNumberPreview(): Promise<void> {
+
+      if (requiresCloudLoanWorkspace()) {
+        setLoanNumberPreview("");
+        return;
+      }
       if (!activeCustomerId) {
         setLoanNumberPreview("");
 
@@ -1328,7 +1664,272 @@ export function useLoanStudio({
     totalDisbursed: 0,
   });
 
+  // PAISARULE G9-T7:
+  // Authoritative Cloud statistics, scoped to the
+  // verified Owner session and selected Customer.
+
+  const cloudStatisticsEnabled =
+    requiresCloudLoanWorkspace();
+
+  const cloudStatisticsKey =
+    cloudStatisticsEnabled &&
+    cloudCustomerScopeKey &&
+    activeCustomerId
+      ? JSON.stringify([
+          cloudCustomerScopeKey,
+          activeCustomerId
+        ])
+      : "";
+
+  const [
+    cloudStatisticsRefresh,
+    setCloudStatisticsRefresh
+  ] = useState(0);
+
+  const [
+    cloudStatisticsResult,
+    setCloudStatisticsResult
+  ] = useState<{
+    key: string;
+    state: "LOADING" | "READY" | "ERROR";
+    values: {
+      totalLoans: number;
+      activeLoans: number;
+      totalDisbursed: number;
+    };
+  } | null>(null);
+
+  const cloudStatisticsStatus =
+    !cloudStatisticsEnabled
+      ? "READY"
+      : !activeCustomerId
+        ? "NO_CUSTOMER"
+        : !cloudStatisticsKey ||
+          cloudStatisticsResult?.key !== cloudStatisticsKey
+          ? "LOADING"
+          : cloudStatisticsResult.state;
+
+  useEffect(() => {
+
+    if (!cloudStatisticsEnabled || !cloudStatisticsKey) {
+
+      setCloudStatisticsResult(null);
+
+      return;
+    }
+
+    const controller = new AbortController();
+
+    let cancelled = false;
+
+    const requestKey = cloudStatisticsKey;
+
+    const selectedId = activeCustomerId;
+
+    const expectedScope = cloudCustomerScopeKey;
+
+    const empty = {
+      totalLoans: 0,
+      activeLoans: 0,
+      totalDisbursed: 0
+    };
+
+    const isCurrent = (): boolean => {
+
+      const scope =
+        getPaisaruleVerifiedNumberingScope();
+
+      return !cancelled &&
+        !controller.signal.aborted &&
+        Boolean(scope) &&
+        JSON.stringify([
+          scope?.ownerId,
+          scope?.businessId,
+          scope?.branchId,
+          scope?.binding,
+          scope?.revision
+        ]) === expectedScope;
+    };
+
+    setCloudStatisticsResult({
+      key: requestKey,
+      state: "LOADING",
+      values: empty
+    });
+
+    async function loadCloudStatistics(): Promise<void> {
+
+      try {
+
+        const transport =
+          createVerifiedLoanDraftTransport();
+
+        const seen = new Set<string>();
+
+        let activeLoans = 0;
+
+        let totalDisbursed = 0;
+
+        const pageSize = 7;
+
+        let complete = false;
+
+        // A Customer sequence supports at most
+        // 999 issued Loan Numbers.
+
+        const maximumPages =
+          Math.ceil(999 / pageSize);
+
+        for (
+          let page = 1;
+          page <= maximumPages;
+          page++
+        ) {
+
+          if (!isCurrent()) {
+            return;
+          }
+
+          const response =
+            await transport.listCustomerLoans(
+              {
+                customerId: selectedId,
+                page,
+                pageSize
+              },
+              controller.signal
+            );
+
+          if (!isCurrent()) {
+            return;
+          }
+
+          if (
+            response.httpStatus !== 200 ||
+            response.data.success !== true
+          ) {
+            throw Error("CLOUD_LOAN_STATISTICS_UNAVAILABLE");
+          }
+
+          const history =
+            response.data.history as
+              Record<string, unknown>;
+
+          if (
+            !history ||
+            history.customerId !== selectedId ||
+            history.page !== page ||
+            history.pageSize !== pageSize ||
+            typeof history.hasMore !== "boolean" ||
+            !Array.isArray(history.loans)
+          ) {
+            throw Error("INVALID_STATISTICS_HISTORY");
+          }
+
+          for (const raw of history.loans) {
+
+            const loan =
+              raw as Record<string, unknown>;
+
+            if (
+              typeof loan.id !== "string" ||
+              loan.customerId !== selectedId ||
+              seen.has(loan.id) ||
+              typeof loan.status !== "string" ||
+              typeof loan.outstanding !== "number" ||
+              !Number.isFinite(loan.outstanding) ||
+              typeof loan.netDisbursement !== "number" ||
+              !Number.isFinite(loan.netDisbursement) ||
+              loan.netDisbursement < 0
+            ) {
+              throw Error("INVALID_STATISTICS_LOAN");
+            }
+
+            seen.add(loan.id);
+
+            const status =
+              loan.status.trim().toUpperCase();
+
+            if (
+              (status === "ACTIVE" ||
+                status === "RUNNING") &&
+              loan.outstanding > 0
+            ) {
+
+              activeLoans++;
+            }
+
+            totalDisbursed += loan.netDisbursement;
+
+            if (
+              !Number.isFinite(totalDisbursed) ||
+              seen.size > 999
+            ) {
+              throw Error("STATISTICS_LIMIT_EXCEEDED");
+            }
+          }
+
+          if (!history.hasMore) {
+
+            complete = true;
+
+            break;
+          }
+        }
+
+        if (!complete) {
+
+          throw Error("STATISTICS_HISTORY_INCOMPLETE");
+        }
+
+        if (isCurrent()) {
+
+          setCloudStatisticsResult({
+            key: requestKey,
+            state: "READY",
+            values: {
+              totalLoans: seen.size,
+              activeLoans,
+              totalDisbursed
+            }
+          });
+        }
+
+      } catch {
+
+        if (isCurrent()) {
+
+          setCloudStatisticsResult({
+            key: requestKey,
+            state: "ERROR",
+            values: empty
+          });
+        }
+      }
+    }
+
+    void loadCloudStatistics();
+
+    return () => {
+
+      cancelled = true;
+
+      controller.abort();
+    };
+
+  }, [
+    cloudStatisticsEnabled,
+    cloudStatisticsKey,
+    cloudCustomerScopeKey,
+    activeCustomerId,
+    cloudStatisticsRefresh
+  ]);
   async function refreshLoanStatistics(): Promise<void> {
+
+    if (requiresCloudLoanWorkspace()) {
+      setCloudStatisticsRefresh(value => value + 1);
+      return;
+    }
     try {
       const normalizedCustomerId = activeCustomerId.trim();
 
@@ -1402,6 +2003,10 @@ export function useLoanStudio({
     let cancelled = false;
 
     async function loadInitialLoanStatistics(): Promise<void> {
+
+      if (requiresCloudLoanWorkspace()) {
+        return;
+      }
       try {
         if (!storageManager.isInitialized()) {
           const storageMode = getAuthenticatedStorageMode();
@@ -1695,12 +2300,1091 @@ export function useLoanStudio({
      - successful Loan creation
   ========================================================== */
 
+  function buildCurrentCloudLoanDraftPayload(
+    overrides: {
+      disbursementSavedAt?: string;
+      disbursementDraftStatus?: "Draft" | "Completed";
+    } = {},
+  ): Record<string, unknown> {
+
+    if (
+      !requiresCloudLoanWorkspace() ||
+      !cloudCustomerMode ||
+      !getPaisaruleVerifiedNumberingScope() ||
+      !verifiedCloudSelectedCustomer
+    ) {
+      throw Error("VERIFIED_LOAN_CUSTOMER_REQUIRED");
+    }
+
+    // Gold Step-1 requires its own explicit,
+    // validated Cloud custody snapshot contract.
+
+    if (draftMode !== "STANDARD") {
+      throw Error("GOLD_CLOUD_DRAFT_NOT_CONNECTED");
+    }
+
+    // Do not silently discard documents or report
+    // a successful save before media upload exists.
+
+    if (documents.length !== 0) {
+      throw Error("LOAN_PRIVATE_MEDIA_NOT_CONNECTED");
+    }
+
+    const validLoanDate =
+      resolveBusinessDate(loanBusinessDate);
+
+    if (
+      !validLoanDate ||
+      validLoanDate !== loanBusinessDate ||
+      validLoanDate > getCurrentLocalBusinessDate()
+    ) {
+      throw Error("INVALID_CLOUD_LOAN_BUSINESS_DATE");
+    }
+
+    return {
+
+      schemaVersion: 1,
+
+      customerId:
+        verifiedCloudSelectedCustomer.customerId,
+
+      loanBusinessDate,
+
+      documents: [],
+
+      loanAmount,
+
+      interest,
+
+      processingFee,
+
+      advanceDeduction,
+
+      penaltyType,
+
+      penaltyValue,
+
+      lateFee,
+
+      emiCalculation,
+
+      firstInstallmentDate,
+
+      repaymentType,
+
+      duration,
+
+      durationType,
+
+      guarantorName,
+
+      guarantorPhone,
+
+      guarantorOccupation,
+
+      guarantorAddress,
+
+      guarantorRelationship,
+
+      guarantorVerificationStatus,
+
+      guarantorIdentityVerification,
+
+      purpose,
+
+      remarks,
+
+      paymentMode,
+
+      transactionStatus,
+
+      disbursementSavedAt:
+        overrides.disbursementSavedAt ??
+        disbursementSavedAt,
+
+      // Draft synchronization is not disbursement.
+
+      disbursementDraftStatus: "Draft",
+    };
+  }
+  const cloudExplicitSaveRef = useRef<
+    ReturnType<typeof createCloudLoanExplicitSave> | null
+  >(null);
+
+  const cloudSaveMountedRef = useRef(false);
+
+  useEffect(() => {
+
+    cloudSaveMountedRef.current = true;
+
+    return () => {
+
+      cloudSaveMountedRef.current = false;
+
+      cloudExplicitSaveRef.current?.close();
+
+      cloudExplicitSaveRef.current = null;
+    };
+
+  }, [cloudCustomerScopeKey, draftMode]);
+
+  const latestCloudWorkspaceRef = useRef({
+    step,
+    build: buildCurrentCloudLoanDraftPayload,
+  });
+
+  useEffect(() => {
+
+    latestCloudWorkspaceRef.current = {
+      step,
+      build: buildCurrentCloudLoanDraftPayload,
+    };
+  });
+
+  /*
+   * D521: Apply a confirmed server draft only.
+   * No create/save, localStorage or IndexedDB fallback.
+   */
+
+  function applyConfirmedCloudLoanDraft(): void {
+
+    if (
+      !requiresCloudLoanWorkspace() ||
+      !cloudCustomerMode ||
+      draftMode !== "STANDARD" ||
+      !cloudSaveMountedRef.current ||
+      !cloudCustomerScopeKey ||
+      cloudCustomerScopeKey !== loadedCloudCustomerScopeKey
+    ) {
+      throw Error("CLOUD_RECOVERY_CONTEXT_NOT_READY");
+    }
+
+    const coordinator = cloudExplicitSaveRef.current;
+
+    if (!coordinator) {
+      throw Error("CLOUD_RECOVERY_COORDINATOR_REQUIRED");
+    }
+
+    const snapshot = coordinator.snapshot();
+
+    if (
+      snapshot.state !== "SYNCED" ||
+      snapshot.recoveryRequired ||
+      !snapshot.draft ||
+      snapshot.draft.mode !== "STANDARD" ||
+      snapshot.draft.status !== "UNFINISHED"
+    ) {
+      throw Error("SERVER_DRAFT_NOT_CONFIRMED");
+    }
+
+    const draft = snapshot.draft;
+
+    if (
+      !Number.isInteger(draft.currentStep) ||
+      draft.currentStep < 1 ||
+      draft.currentStep > 6
+    ) {
+      throw Error("INVALID_RECOVERED_STEP");
+    }
+
+    const fields = validateCloudLoanRecoveryPayload(
+      draft.payload,
+      getCurrentLocalBusinessDate(),
+      value => resolveBusinessDate(value) === value,
+    );
+
+    const currentScope =
+      getPaisaruleVerifiedNumberingScope();
+
+    if (
+      !currentScope ||
+      JSON.stringify([
+        currentScope.ownerId,
+        currentScope.businessId,
+        currentScope.branchId,
+        currentScope.binding,
+        currentScope.revision,
+      ]) !== cloudCustomerScopeKey
+    ) {
+      throw Error("CLOUD_RECOVERY_SCOPE_CHANGED");
+    }
+
+    const customer = cloudLoanCustomerOptions.find(
+      option => option.customerId === fields.customerId,
+    );
+
+    if (!customer) {
+      throw Error("RECOVERED_CUSTOMER_NOT_AVAILABLE");
+    }
+
+    // Validate all fields before mutating UI state.
+    // Restore current customer authority, not saved PII.
+
+    suppressNextDraftAutosaveRef.current = true;
+
+    setSelectedCustomer(customer);
+    setDocuments([]);
+    setLoanBusinessDate(fields.loanBusinessDate);
+
+    setLoanAmount(fields.loanAmount);
+    setInterest(fields.interest);
+    setProcessingFee(fields.processingFee);
+    setAdvanceDeduction(fields.advanceDeduction);
+    setPenaltyType(fields.penaltyType);
+    setPenaltyValue(fields.penaltyValue);
+    setLateFee(fields.lateFee);
+    setEMICalculation(fields.emiCalculation as EMICalculationMode);
+    setFirstInstallmentDate(fields.firstInstallmentDate);
+    setRepaymentType(fields.repaymentType);
+    setDuration(fields.duration);
+    setDurationType(fields.durationType);
+    setGuarantorName(fields.guarantorName);
+    setGuarantorPhone(fields.guarantorPhone);
+    setGuarantorOccupation(fields.guarantorOccupation);
+    setGuarantorAddress(fields.guarantorAddress);
+    setGuarantorRelationship(fields.guarantorRelationship);
+    setGuarantorVerificationStatus(fields.guarantorVerificationStatus);
+    setGuarantorIdentityVerification(fields.guarantorIdentityVerification);
+    setPurpose(fields.purpose);
+    setRemarks(fields.remarks);
+    setPaymentMode(fields.paymentMode);
+    setTransactionStatus(fields.transactionStatus);
+    setDisbursementSavedAt(fields.disbursementSavedAt);
+
+    setLoanApproved(false);
+    setDisbursementDraftStatus("Draft");
+
+    // Never reuse an unverified disbursement receipt.
+    setDisbursementReceiptNumber("");
+
+    setStep(draft.currentStep);
+  }
+  const [cloudRecoveryState, setCloudRecoveryState] =
+    useState<
+      "CHECKING" |
+      "EMPTY" |
+      "AVAILABLE" |
+      "RESUMING" |
+      "RESUMED" |
+      "RECONCILIATION_REQUIRED" |
+      "RECONCILING" |
+      "ERROR"
+    >("CHECKING");
+
+  const [cloudRecoveryDraftId, setCloudRecoveryDraftId] =
+    useState("");
+
+  const [cloudRecoveryScopeKey, setCloudRecoveryScopeKey] =
+    useState("");
+
+  const cloudRecoveryOperationRef = useRef(false);
+
+  const cloudRecoveryGenerationRef = useRef(0);
+
+  function beginCloudRecoveryOperation(): number {
+
+    cloudRecoveryOperationRef.current = true;
+
+    cloudRecoveryGenerationRef.current += 1;
+
+    return cloudRecoveryGenerationRef.current;
+  }
+
+  function isCurrentCloudRecoveryOperation(
+    generation: number,
+  ): boolean {
+
+    return (
+      cloudRecoveryOperationRef.current &&
+      cloudRecoveryGenerationRef.current === generation
+    );
+  }
+
+  function finishCloudRecoveryOperation(
+    generation: number,
+  ): void {
+
+    if (
+      cloudRecoveryGenerationRef.current === generation
+    ) {
+      cloudRecoveryOperationRef.current = false;
+    }
+  }
+
+  function invalidateCloudRecoveryOperations(): void {
+
+    cloudRecoveryGenerationRef.current += 1;
+
+    cloudRecoveryOperationRef.current = false;
+  }
+
+  const cloudRecoveryEnabled =
+    requiresCloudLoanWorkspace() &&
+    draftMode === "STANDARD";
+
+  function isCurrentCloudRecoveryScope(): boolean {
+
+    const scope =
+      getPaisaruleVerifiedNumberingScope();
+
+    return Boolean(
+      cloudSaveMountedRef.current &&
+      scope &&
+      cloudCustomerScopeKey &&
+      JSON.stringify([
+        scope.ownerId,
+        scope.businessId,
+        scope.branchId,
+        scope.binding,
+        scope.revision,
+      ]) === cloudCustomerScopeKey
+    );
+  }
+
+  async function discoverCloudLoanDraft(): Promise<void> {
+
+    if (
+      !cloudRecoveryEnabled ||
+      !isCurrentCloudRecoveryScope() ||
+      cloudRecoveryOperationRef.current
+    ) {
+      return;
+    }
+
+    const operationGeneration =
+      beginCloudRecoveryOperation();
+
+    setCloudRecoveryState("CHECKING");
+    setCloudRecoveryDraftId("");
+    setCloudRecoveryScopeKey("");
+
+    let coordinator:
+      ReturnType<typeof createCloudLoanExplicitSave> | null =
+      null;
+
+    try {
+
+      if (!cloudExplicitSaveRef.current) {
+
+        cloudExplicitSaveRef.current =
+          createCloudLoanExplicitSave(
+            createAuthenticatedLoanDraftController(),
+          );
+      }
+
+      coordinator =
+        cloudExplicitSaveRef.current;
+
+      const drafts =
+        await coordinator.discover();
+
+      if (
+        !isCurrentCloudRecoveryOperation(
+          operationGeneration
+        ) ||
+        !isCurrentCloudRecoveryScope() ||
+        cloudExplicitSaveRef.current !== coordinator
+      ) {
+        return;
+      }
+
+      if (drafts.length > 1) {
+        throw Error("MULTIPLE_UNFINISHED_STANDARD_DRAFTS");
+      }
+
+      setCloudRecoveryDraftId(
+        drafts[0]?.draftId ?? "",
+      );
+
+      setCloudRecoveryScopeKey(
+        cloudCustomerScopeKey,
+      );
+
+      setCloudRecoveryState(
+        drafts.length === 1
+          ? "AVAILABLE"
+          : "EMPTY",
+      );
+
+    } catch {
+
+      if (
+        isCurrentCloudRecoveryOperation(
+          operationGeneration
+        ) &&
+        isCurrentCloudRecoveryScope() &&
+        (
+          !coordinator ||
+          cloudExplicitSaveRef.current === coordinator
+        )
+      ) {
+
+        setCloudRecoveryScopeKey(
+          cloudCustomerScopeKey,
+        );
+
+        setCloudRecoveryState("ERROR");
+      }
+
+    } finally {
+
+      finishCloudRecoveryOperation(
+        operationGeneration
+      );
+    }
+  }
+
+  useEffect(() => {
+
+    invalidateCloudRecoveryOperations();
+
+    setCloudRecoveryState("CHECKING");
+    setCloudRecoveryDraftId("");
+    setCloudRecoveryScopeKey("");
+
+    if (
+      cloudRecoveryEnabled &&
+      cloudCustomerScopeKey
+    ) {
+
+      // Never transfer the previous account's
+      // draft fields to the new session.
+
+      resetLoanWorkspace();
+      setLoanBusinessDate(activeBusinessDate);
+      setDisbursementReceiptNumber("");
+
+      void discoverCloudLoanDraft();
+    }
+
+    return () => {
+
+      invalidateCloudRecoveryOperations();
+    };
+
+  }, [
+    cloudRecoveryEnabled,
+    cloudCustomerScopeKey,
+    draftMode,
+  ]);
+
+  async function resumeCloudLoanDraft(): Promise<void> {
+
+    if (
+      !cloudRecoveryEnabled ||
+      !isCurrentCloudRecoveryScope() ||
+      cloudRecoveryOperationRef.current ||
+      cloudRecoveryState !== "AVAILABLE" ||
+      cloudRecoveryScopeKey !== cloudCustomerScopeKey ||
+      loadedCloudCustomerScopeKey !== cloudCustomerScopeKey ||
+      !cloudRecoveryDraftId
+    ) {
+      return;
+    }
+
+    const coordinator =
+      cloudExplicitSaveRef.current;
+
+    if (!coordinator) {
+      return;
+    }
+
+    const operationGeneration =
+      beginCloudRecoveryOperation();
+
+    setCloudRecoveryState("RESUMING");
+
+    try {
+
+      await coordinator.resume(
+        cloudRecoveryDraftId,
+      );
+
+      if (
+        !isCurrentCloudRecoveryOperation(
+          operationGeneration
+        ) ||
+        !isCurrentCloudRecoveryScope() ||
+        cloudExplicitSaveRef.current !== coordinator
+      ) {
+        return;
+      }
+
+      applyConfirmedCloudLoanDraft();
+
+      setCloudRecoveryState("RESUMED");
+
+    } catch {
+
+      if (
+        isCurrentCloudRecoveryOperation(
+          operationGeneration
+        ) &&
+        isCurrentCloudRecoveryScope() &&
+        cloudExplicitSaveRef.current === coordinator
+      ) {
+
+        coordinator.close();
+
+        cloudExplicitSaveRef.current = null;
+
+        setCloudRecoveryState("ERROR");
+      }
+
+    } finally {
+
+      finishCloudRecoveryOperation(
+        operationGeneration
+      );
+    }
+  }
+
+  function markCloudSaveRecoveryRequired(
+    coordinator:
+      ReturnType<typeof createCloudLoanExplicitSave>,
+  ): void {
+
+    if (
+      !isCurrentCloudRecoveryScope() ||
+      cloudExplicitSaveRef.current !== coordinator
+    ) {
+      return;
+    }
+
+    try {
+
+      const snapshot = coordinator.snapshot();
+
+      if (
+        snapshot.recoveryRequired ||
+        snapshot.state === "CONFLICT" ||
+        snapshot.state === "RECOVERY_REQUIRED"
+      ) {
+
+        setCloudRecoveryScopeKey(
+          cloudCustomerScopeKey
+        );
+
+        setCloudRecoveryState(
+          "RECONCILIATION_REQUIRED"
+        );
+      }
+
+    } catch {
+
+      if (
+        isCurrentCloudRecoveryScope() &&
+        cloudExplicitSaveRef.current === coordinator
+      ) {
+        setCloudRecoveryState(
+          "RECONCILIATION_REQUIRED"
+        );
+      }
+    }
+  }
+
+  async function reconcileCloudLoanDraft(): Promise<void> {
+
+    if (
+      !cloudRecoveryEnabled ||
+      !isCurrentCloudRecoveryScope() ||
+      cloudRecoveryOperationRef.current ||
+      cloudRecoveryState !== "RECONCILIATION_REQUIRED" ||
+      cloudRecoveryScopeKey !== cloudCustomerScopeKey ||
+      loadedCloudCustomerScopeKey !== cloudCustomerScopeKey
+    ) {
+      return;
+    }
+
+    const coordinator =
+      cloudExplicitSaveRef.current;
+
+    if (!coordinator) {
+      return;
+    }
+
+    const operationGeneration =
+      beginCloudRecoveryOperation();
+
+    setCloudRecoveryState("RECONCILING");
+
+    try {
+
+      const result =
+        await coordinator.reconcile();
+
+      if (
+        !isCurrentCloudRecoveryOperation(
+          operationGeneration
+        ) ||
+        !isCurrentCloudRecoveryScope() ||
+        cloudExplicitSaveRef.current !== coordinator
+      ) {
+        return;
+      }
+
+      if (
+        result.state !== "SYNCED" ||
+        result.recoveryRequired ||
+        !result.draft
+      ) {
+
+        setCloudRecoveryState(
+          "RECONCILIATION_REQUIRED"
+        );
+
+        return;
+      }
+
+      // User explicitly requested reconciliation
+      // and accepted the confirmed server version.
+
+      applyConfirmedCloudLoanDraft();
+
+      setCloudRecoveryState("RESUMED");
+
+    } catch {
+
+      if (
+        isCurrentCloudRecoveryOperation(
+          operationGeneration
+        ) &&
+        isCurrentCloudRecoveryScope() &&
+        cloudExplicitSaveRef.current === coordinator
+      ) {
+
+        setCloudRecoveryState(
+          "RECONCILIATION_REQUIRED"
+        );
+      }
+
+    } finally {
+
+      finishCloudRecoveryOperation(
+        operationGeneration
+      );
+    }
+  }
+
+  const cloudRecoveryReady =
+    !cloudRecoveryEnabled ||
+    (
+      Boolean(cloudCustomerScopeKey) &&
+      cloudRecoveryScopeKey === cloudCustomerScopeKey &&
+      loadedCloudCustomerScopeKey === cloudCustomerScopeKey &&
+      (
+        cloudRecoveryState === "EMPTY" ||
+        cloudRecoveryState === "RESUMED"
+      )
+    );
+
+  const cloudRecoveryCanResume =
+    cloudRecoveryEnabled &&
+    cloudRecoveryState === "AVAILABLE" &&
+    Boolean(cloudCustomerScopeKey) &&
+    cloudRecoveryScopeKey === cloudCustomerScopeKey &&
+    loadedCloudCustomerScopeKey === cloudCustomerScopeKey;
+
+  const cloudAutosaveRef = useRef<
+    ReturnType<typeof createCloudLoanAutosave> | null
+  >(null);
+
+  const [cloudAutosaveStatus, setCloudAutosaveStatus] =
+    useState<
+      "IDLE" |
+      "PENDING" |
+      "SAVING" |
+      "SAVED" |
+      "BLOCKED" |
+      "CLOSED"
+    >("IDLE");
+
+  const cloudWriteBusyRef = useRef(false);
+
+  const cloudFinalApprovalRef = useRef<
+    ReturnType<typeof createCloudLoanFinalApproval> | null
+  >(null);
+
+  const cloudFinalBusyRef = useRef(false);
+
+  const [
+    cloudFinalRecoveryRequired,
+    setCloudFinalRecoveryRequired
+  ] = useState(false);
+
+  function hasPendingFinalLoan(): boolean {
+
+    const state =
+      cloudFinalApprovalRef.current?.snapshot();
+
+    return Boolean(
+      state?.busy ||
+      state?.recoveryRequired ||
+      state?.completed
+    );
+  }
+
+  useEffect(() => {
+
+    return () => {
+
+      cloudFinalApprovalRef.current?.close();
+
+      cloudFinalApprovalRef.current = null;
+
+      cloudFinalBusyRef.current = false;
+
+      setCloudFinalRecoveryRequired(false);
+    };
+
+  }, [cloudCustomerScopeKey, draftMode]);
+
+  const cloudWriteGenerationRef = useRef(0);
+
+  useEffect(() => {
+
+    cloudWriteGenerationRef.current += 1;
+
+    cloudWriteBusyRef.current = false;
+
+    if (
+      cloudRecoveryEnabled &&
+      cloudCustomerScopeKey
+    ) {
+
+      setCloudAutosaveStatus("IDLE");
+
+      const scheduler = createCloudLoanAutosave(
+        800,
+        next => {
+
+          if (
+            cloudAutosaveRef.current === scheduler &&
+            isCurrentCloudRecoveryScope()
+          ) {
+            setCloudAutosaveStatus(next);
+          }
+        },
+      );
+
+      cloudAutosaveRef.current = scheduler;
+    }
+
+    return () => {
+
+      cloudWriteGenerationRef.current += 1;
+
+      cloudWriteBusyRef.current = false;
+
+      const previousScheduler =
+        cloudAutosaveRef.current;
+
+      cloudAutosaveRef.current = null;
+
+      previousScheduler?.close();
+    };
+
+  }, [
+    cloudRecoveryEnabled,
+    cloudCustomerScopeKey,
+    draftMode,
+  ]);
+
+  function shouldWarnCloudLoanExit(): boolean {
+
+    const finalState =
+      cloudFinalApprovalRef.current?.snapshot();
+
+    if (
+      cloudFinalBusyRef.current ||
+      finalState?.busy ||
+      finalState?.recoveryRequired
+    ) {
+      return true;
+    }
+
+    if (finalState?.completed) {
+      return false;
+    }
+
+    if (!cloudRecoveryEnabled) {
+      return false;
+    }
+
+    // Any in-flight write is not yet confirmed.
+    if (
+      cloudWriteBusyRef.current ||
+      cloudAutosaveRef.current?.snapshot().active
+    ) {
+      return true;
+    }
+
+    if (
+      cloudRecoveryState === "RECONCILIATION_REQUIRED" ||
+      cloudRecoveryState === "RECONCILING"
+    ) {
+      return true;
+    }
+
+    // Local documents are not yet connected
+    // to authoritative Cloud document storage.
+    if (documents.length > 0) {
+      return true;
+    }
+
+    // A recovery-only screen contains no new form edits.
+    if (!cloudRecoveryReady) {
+      return false;
+    }
+
+    // A selected customer is treated conservatively
+    // as potentially unsaved workspace input.
+    if (!verifiedCloudSelectedCustomer) {
+      return false;
+    }
+
+    try {
+
+      const snapshot =
+        cloudExplicitSaveRef.current?.snapshot();
+
+      if (
+        !snapshot ||
+        !snapshot.synchronized ||
+        snapshot.recoveryRequired ||
+        !snapshot.draft ||
+        snapshot.draft.currentStep !== step
+      ) {
+        return true;
+      }
+
+      const payload =
+        buildCurrentCloudLoanDraftPayload();
+
+      return !sameLoanDraftPayload(
+        snapshot.draft.payload,
+        payload,
+      );
+
+    } catch {
+
+      // Unknown confirmation must not appear safe.
+      return true;
+    }
+  }
+
+  function protectCloudLoanExit(
+    event: BeforeUnloadEvent,
+  ): void {
+
+    if (!shouldWarnCloudLoanExit()) {
+      return;
+    }
+
+    event.preventDefault();
+
+    event.returnValue = "";
+  }
+
+  useEffect(() => {
+
+    if (
+      !cloudRecoveryEnabled ||
+      typeof window === "undefined"
+    ) {
+      return;
+    }
+
+    // Both exit paths reuse the same live Cloud Draft decision.
+    function queryCloudLoanExit(event: Event): void {
+      try {
+        if (shouldWarnCloudLoanExit()) {
+          event.preventDefault();
+        }
+      } catch {
+        event.preventDefault();
+      }
+    }
+
+    window.addEventListener(
+      "PAISARULE_CLOUD_LOAN_EXIT_QUERY_D521",
+      queryCloudLoanExit,
+    );
+
+    window.addEventListener(
+      "beforeunload",
+      protectCloudLoanExit,
+    );
+
+    return () => {
+
+      window.removeEventListener(
+        "PAISARULE_CLOUD_LOAN_EXIT_QUERY_D521",
+        queryCloudLoanExit,
+      );
+
+      window.removeEventListener(
+        "beforeunload",
+        protectCloudLoanExit,
+      );
+    };
+
+  });
+
+  async function persistSerializedCloudLoanDraft(
+    overrides: {
+      disbursementSavedAt?: string;
+      disbursementDraftStatus?: "Draft" | "Completed";
+    } = {},
+  ): Promise<boolean> {
+
+    if (
+      hasPendingFinalLoan() ||
+      cloudFinalBusyRef.current ||
+      cloudWriteBusyRef.current ||
+      !isCurrentCloudRecoveryScope() ||
+      !cloudRecoveryReady
+    ) {
+      return false;
+    }
+
+    const generation =
+      cloudWriteGenerationRef.current;
+
+    cloudWriteBusyRef.current = true;
+
+    try {
+
+      return await persistExplicitCloudLoanDraft(
+        overrides,
+        overrides.disbursementSavedAt === undefined,
+      );
+
+    } finally {
+
+      if (
+        cloudWriteGenerationRef.current === generation
+      ) {
+        cloudWriteBusyRef.current = false;
+      }
+    }
+  }
+
+  async function persistExplicitCloudLoanDraft(
+    overrides: {
+      disbursementSavedAt?: string;
+      disbursementDraftStatus?: "Draft" | "Completed";
+    },
+    allowNewerEdits = false,
+  ): Promise<boolean> {
+
+    if (
+      !cloudRecoveryReady ||
+      !isCurrentCloudRecoveryScope() ||
+      loadedCloudCustomerScopeKey !== cloudCustomerScopeKey ||
+      cloudRecoveryOperationRef.current ||
+      !cloudSaveMountedRef.current ||
+      !cloudCustomerScopeKey ||
+      draftMode !== "STANDARD" ||
+      !Number.isInteger(step) ||
+      step < 1 ||
+      step > 6
+    ) {
+      return false;
+    }
+
+    try {
+
+      const payload =
+        buildCurrentCloudLoanDraftPayload(overrides);
+
+      if (!cloudExplicitSaveRef.current) {
+
+        cloudExplicitSaveRef.current =
+          createCloudLoanExplicitSave(
+            createAuthenticatedLoanDraftController(),
+          );
+      }
+
+      const coordinator =
+        cloudExplicitSaveRef.current;
+
+      const confirmed = await coordinator.save(
+        step as LoanDraftStep,
+        payload,
+      );
+
+      if (!confirmed) {
+
+        markCloudSaveRecoveryRequired(
+          coordinator
+        );
+
+        return false;
+      }
+
+      if (
+        !cloudSaveMountedRef.current ||
+        cloudExplicitSaveRef.current !== coordinator
+      ) {
+        return false;
+      }
+
+      const currentScope =
+        getPaisaruleVerifiedNumberingScope();
+
+      if (
+        !currentScope ||
+        JSON.stringify([
+          currentScope.ownerId,
+          currentScope.businessId,
+          currentScope.branchId,
+          currentScope.binding,
+          currentScope.revision,
+        ]) !== cloudCustomerScopeKey
+      ) {
+        return false;
+      }
+
+      // Automatic persistence confirms the exact submitted
+      // snapshot, even if the Owner has since edited the form.
+      // The scheduler remains responsible for newer inputs.
+      if (allowNewerEdits) {
+        return true;
+      }
+
+      const latest =
+        latestCloudWorkspaceRef.current;
+
+      return latest.step === step &&
+        sameLoanDraftPayload(
+          latest.build(overrides),
+          payload,
+        );
+
+    } catch {
+
+      return false;
+    }
+  }
+
   async function persistCurrentLoanWorkspaceDraft(
     overrides: {
       disbursementSavedAt?: string;
       disbursementDraftStatus?: "Draft" | "Completed";
     } = {},
   ): Promise<boolean> {
+
+    // D521: Cloud workspace writes must use the
+    // authenticated Cloud Loan Draft Controller.
+    // Until connected, report persistence failure.
+    if (
+      cloudCustomerMode ||
+      requiresCloudLoanWorkspace()
+    ) {
+      return false;
+    }
+
     const existingDraft =
       loadLoanWorkspaceDraft(
         draftMode,
@@ -1911,7 +3595,191 @@ export function useLoanStudio({
     });
   }
 
+  /*
+   * Cloud-only draft synchronization.
+   *
+   * Run after committed React renders.
+   * Pending timers are replaced by newer input.
+   * Failed writes stop the scheduler.
+   */
+
   useEffect(() => {
+
+    const scheduler =
+      cloudAutosaveRef.current;
+
+    if (!scheduler) {
+      return;
+    }
+
+    if (
+      !cloudRecoveryEnabled ||
+      !cloudRecoveryReady ||
+      !isCurrentCloudRecoveryScope() ||
+      cloudRecoveryOperationRef.current ||
+      cloudFinalBusyRef.current ||
+      hasPendingFinalLoan() ||
+      suppressLoanWorkspaceAutosaveRef.current ||
+      !verifiedCloudSelectedCustomer
+    ) {
+
+      scheduler.cancelPending();
+
+      return;
+    }
+
+    if (suppressNextDraftAutosaveRef.current) {
+
+      suppressNextDraftAutosaveRef.current =
+        false;
+
+      scheduler.cancelPending();
+
+      try {
+
+        const snapshot =
+          cloudExplicitSaveRef.current?.snapshot();
+
+        if (
+          snapshot?.synchronized &&
+          snapshot.draft &&
+          snapshot.draft.currentStep === step
+        ) {
+
+          const payload =
+            buildCurrentCloudLoanDraftPayload();
+
+          if (
+            sameLoanDraftPayload(
+              snapshot.draft.payload,
+              payload
+            )
+          ) {
+
+            scheduler.acceptConfirmed(
+              JSON.stringify([step,payload])
+            );
+          }
+        }
+
+      } catch {
+
+        // Do not write during recovery hydration.
+      }
+
+      return;
+    }
+
+    let payload: Record<string, unknown>;
+
+    try {
+
+      payload =
+        buildCurrentCloudLoanDraftPayload();
+
+    } catch {
+
+      scheduler.cancelPending();
+
+      return;
+    }
+
+    const meaningfulDraft =
+      step > 1 ||
+      Boolean(loanAmount) ||
+      Boolean(interest) ||
+      Boolean(processingFee) ||
+      Boolean(advanceDeduction) ||
+      Boolean(penaltyValue) ||
+      Boolean(lateFee) ||
+      Boolean(firstInstallmentDate) ||
+      Boolean(duration) ||
+      Boolean(guarantorName) ||
+      Boolean(guarantorPhone) ||
+      Boolean(guarantorOccupation) ||
+      Boolean(guarantorAddress) ||
+      Boolean(guarantorRelationship) ||
+      Boolean(purpose) ||
+      Boolean(remarks) ||
+      disbursementSavedAt !== "Not Saved";
+
+    let existingCloudDraft = false;
+
+    try {
+
+      existingCloudDraft = Boolean(
+        cloudExplicitSaveRef.current?.snapshot().draft
+      );
+
+    } catch {
+
+      scheduler.cancelPending();
+
+      return;
+    }
+
+    if (!meaningfulDraft && !existingCloudDraft) {
+
+      scheduler.cancelPending();
+
+      return;
+    }
+
+    const key =
+      JSON.stringify([step,payload]);
+
+    const generation =
+      cloudWriteGenerationRef.current;
+
+    if (
+      cloudWriteBusyRef.current &&
+      !scheduler.snapshot().active
+    ) {
+      return;
+    }
+
+    scheduler.schedule(key, async () => {
+
+      if (
+        cloudWriteGenerationRef.current !== generation ||
+        cloudAutosaveRef.current !== scheduler ||
+        !isCurrentCloudRecoveryScope() ||
+        cloudRecoveryOperationRef.current
+      ) {
+        return false;
+      }
+
+      const latest =
+        latestCloudWorkspaceRef.current;
+
+      try {
+
+        if (
+          latest.step !== step ||
+          !sameLoanDraftPayload(
+            latest.build(),
+            payload
+          )
+        ) {
+          return false;
+        }
+
+      } catch {
+
+        return false;
+      }
+
+      return persistSerializedCloudLoanDraft();
+    });
+
+  });
+
+  useEffect(() => {
+
+    if (requiresCloudLoanWorkspace()) {
+      return;
+    }
+
     if (
       suppressLoanWorkspaceAutosaveRef.current
     ) {
@@ -1991,17 +3859,73 @@ export function useLoanStudio({
   ]);
   async function handleSaveDraft():
     Promise<void> {
+
+    if (
+      requiresCloudLoanWorkspace() &&
+      (
+        cloudFinalBusyRef.current ||
+        hasPendingFinalLoan()
+      )
+    ) {
+
+      await finoraWarning(
+        "Final Loan confirmation is pending. Do not save another draft."
+      );
+
+      return;
+    }
     const savedAt =
       new Date().toISOString();
 
-    const saved =
-      await persistCurrentLoanWorkspaceDraft({
-        disbursementSavedAt:
-          savedAt,
+    const saveOverrides = {
+      disbursementSavedAt: savedAt,
+      disbursementDraftStatus: "Draft" as const,
+    };
 
-        disbursementDraftStatus:
-          "Draft",
-      });
+    const cloudSaveRequested =
+      requiresCloudLoanWorkspace();
+
+    const saveGeneration =
+      cloudWriteGenerationRef.current;
+
+    if (cloudSaveRequested) {
+
+      if (
+        !isCurrentCloudRecoveryScope() ||
+        !cloudRecoveryReady
+      ) {
+        return;
+      }
+
+      if (
+        cloudWriteBusyRef.current ||
+        cloudAutosaveRef.current?.snapshot().active
+      ) {
+
+        await finoraWarning(
+          "Cloud Save is in progress. Please try Save Draft after the current synchronization finishes.",
+        );
+
+        return;
+      }
+
+      cloudAutosaveRef.current?.cancelPending();
+    }
+
+    const saved = cloudSaveRequested
+      ? await persistSerializedCloudLoanDraft(saveOverrides)
+      : await persistCurrentLoanWorkspaceDraft(saveOverrides);
+
+    if (
+      cloudSaveRequested &&
+      (
+        !cloudSaveMountedRef.current ||
+        !isCurrentCloudRecoveryScope() ||
+        cloudWriteGenerationRef.current !== saveGeneration
+      )
+    ) {
+      return;
+    }
 
     console.log("FINORA LOAN SAVE DRAFT", {
       customerId: activeCustomerId,
@@ -2021,7 +3945,9 @@ export function useLoanStudio({
 
     if (!saved) {
       await finoraError(
-        "Unable to save the Loan Application draft. Please try again.",
+        cloudSaveRequested
+          ? "Cloud draft save could not be confirmed. Existing drafts or an unresolved save must be recovered before another Loan is started."
+          : "Unable to save the Loan Application draft. Please try again.",
         {
           heading:
             "Draft Save Failed",
@@ -2087,6 +4013,25 @@ export function useLoanStudio({
   async function handleRejectLoan(
     rejectionReasonInput: string,
   ): Promise<void> {
+
+    if (
+      requiresCloudLoanWorkspace() &&
+      (
+        cloudFinalBusyRef.current ||
+        hasPendingFinalLoan()
+      )
+    ) {
+      return;
+    }
+
+    if (requiresCloudLoanWorkspace()) {
+
+      await finoraError(
+        "Cloud Loan rejection is not available yet."
+      );
+
+      return;
+    }
     const rejectionReason =
       String(
         rejectionReasonInput ?? "",
@@ -2294,7 +4239,554 @@ export function useLoanStudio({
      APPROVE / CREATE LOAN
   ========================================================== */
 
+  async function checkCloudFinalConfirmation(): Promise<void> {
+
+    if (
+      !requiresCloudLoanWorkspace() ||
+      !isCurrentCloudRecoveryScope() ||
+      cloudFinalBusyRef.current
+    ) {
+      return;
+    }
+
+    const coordinator =
+      cloudFinalApprovalRef.current;
+
+    const draftCoordinator =
+      cloudExplicitSaveRef.current;
+
+    const pending =
+      coordinator?.snapshot();
+
+    const draft =
+      draftCoordinator?.snapshot().draft;
+
+    if (
+      !coordinator ||
+      !pending?.recoveryRequired ||
+      !pending.request ||
+      pending.busy ||
+      !draft ||
+      draft.draftId !== pending.request.draftId ||
+      draft.revision !== pending.request.revision ||
+      draft.mode !== "STANDARD" ||
+      draft.currentStep !== 6
+    ) {
+      return;
+    }
+
+    const originalRequest = pending.request;
+
+    const originalPayload = JSON.parse(
+      JSON.stringify(draft.payload)
+    ) as Record<string, unknown>;
+
+    let retryDispatched = false;
+
+    const generation =
+      cloudWriteGenerationRef.current;
+
+    const current = (): boolean =>
+      cloudWriteGenerationRef.current === generation &&
+      isCurrentCloudRecoveryScope() &&
+      cloudFinalApprovalRef.current === coordinator;
+
+    cloudFinalBusyRef.current = true;
+
+    cloudAutosaveRef.current?.cancelPending();
+
+    setIsLoanProcessing(true);
+
+    try {
+
+      const transport =
+        createVerifiedLoanDraftTransport();
+
+      let response =
+        await transport.recover(draft.draftId);
+
+      if (!current()) {
+        return;
+      }
+
+      let confirmation =
+        response.data.confirmation as
+          Record<string, unknown> | undefined;
+
+      if (
+        response.httpStatus !== 200 ||
+        response.data.success !== true ||
+        !confirmation ||
+        confirmation.draftId !== draft.draftId
+      ) {
+        throw Error("LOAN_CONFIRMATION_UNVERIFIED");
+      }
+
+      if (confirmation.status === "UNFINISHED") {
+
+        if (
+          pending.completed ||
+          pending.confirmationOnly
+        ) {
+
+          throw Error(
+            "COMPLETED_RETRY_READ_ONLY_CONFIRMATION_REQUIRED"
+          );
+        }
+
+        const accepted = window.confirm(
+
+          "The server reports this Loan draft is unfinished.\n\n" +
+
+          "Customer: " +
+          String(originalPayload.customerId) +
+
+          "\nLoan amount: INR " +
+          String(originalPayload.loanAmount) +
+
+          "\n\nRetry the same pending approval request?" +
+
+          "\nNo replacement Loan will be created."
+        );
+
+        if (!accepted || !current()) {
+          return;
+        }
+
+        const latest =
+          coordinator.snapshot();
+
+        const latestDraft =
+          draftCoordinator?.snapshot().draft;
+
+        if (
+          latest.busy ||
+          latest.completed ||
+          latest.confirmationOnly ||
+          !latest.recoveryRequired ||
+          !latest.request ||
+          latest.request.draftId !== originalRequest.draftId ||
+          latest.request.requestId !== originalRequest.requestId ||
+          latest.request.revision !== originalRequest.revision ||
+          !latestDraft ||
+          latestDraft.draftId !== originalRequest.draftId ||
+          latestDraft.revision !== originalRequest.revision ||
+          latestDraft.mode !== "STANDARD" ||
+          latestDraft.currentStep !== 6 ||
+          !sameLoanDraftPayload(
+            latestDraft.payload,
+            originalPayload
+          ) ||
+          !current()
+        ) {
+
+          throw Error(
+            "SAFE_RETRY_IDENTITY_CHANGED"
+          );
+        }
+
+        // Existing coordinator reuses its original
+        // request ID, revision, payload and scope.
+
+        retryDispatched = true;
+
+        await coordinator.reconcile();
+
+        if (!current()) {
+          return;
+        }
+
+        // Even a successful retry response must
+        // match the durable server confirmation.
+
+        response = await transport.recover(
+          originalRequest.draftId
+        );
+
+        if (!current()) {
+          return;
+        }
+
+        confirmation =
+          response.data.confirmation as
+            Record<string, unknown> | undefined;
+
+        if (
+          response.httpStatus !== 200 ||
+          response.data.success !== true ||
+          !confirmation ||
+          confirmation.status !== "COMMITTED" ||
+          confirmation.draftId !== originalRequest.draftId
+        ) {
+
+          throw Error(
+            "RETRY_CONFIRMATION_UNVERIFIED"
+          );
+        }
+      }
+
+      if (confirmation.status !== "COMMITTED") {
+
+        await finoraWarning(
+          "Loan completion is not yet confirmed by the server. " +
+          "Do not create another Loan. " +
+          "Check Loan Confirmation again before continuing."
+        );
+
+        return;
+      }
+
+      const loan =
+        confirmation.loan as
+          Record<string, unknown> | undefined;
+
+      if (
+        !loan ||
+        typeof loan.loanNumber !== "string" ||
+        loan.customerId !== draft.payload.customerId ||
+        loan.amount !== Number(String(originalPayload.loanAmount).replace(/,/g,"").trim()) ||
+        confirmation.originalRevision !== originalRequest.revision ||
+        confirmation.requestId !== originalRequest.requestId
+      ) {
+        throw Error("LOAN_CONFIRMATION_MISMATCH");
+      }
+
+      suppressLoanWorkspaceAutosaveRef.current = true;
+
+      suppressNextDraftAutosaveRef.current = true;
+
+      setLoanApproved(true);
+
+      setDisbursementDraftStatus("Completed");
+
+      setLoanNumberPreview(loan.loanNumber);
+
+      setIsLoanProcessing(false);
+
+      await finoraSuccess(
+        "Loan Confirmed Successfully\n\n" +
+        "Loan Number: " + loan.loanNumber,
+        { heading: "Loan Confirmed Successfully" }
+      );
+
+      if (!current()) {
+        return;
+      }
+
+      coordinator.close();
+
+      cloudFinalApprovalRef.current = null;
+
+      setCloudFinalRecoveryRequired(false);
+
+      resetLoanWorkspace();
+
+      window.dispatchEvent(
+        new CustomEvent(
+          "FINORA_V2_LOAN_WORKFLOW_COMPLETED"
+        )
+      );
+
+    } catch {
+
+      if (current()) {
+
+        setCloudFinalRecoveryRequired(true);
+
+        await finoraError(
+          "Loan confirmation is unavailable. " +
+          (retryDispatched
+            ? "The original approval retry was submitted. "
+            : "No approval retry was submitted. ") +
+          "Keep this Loan pending until confirmation is verified."
+        );
+      }
+
+    } finally {
+
+      if (cloudWriteGenerationRef.current === generation) {
+
+        cloudFinalBusyRef.current = false;
+
+        setIsLoanProcessing(false);
+      }
+    }
+  }
+  async function executeCloudFinalApproval(): Promise<void> {
+
+    const existingFinalRecovery =
+      cloudFinalApprovalRef.current?.snapshot();
+
+    if (existingFinalRecovery?.recoveryRequired) {
+
+      await checkCloudFinalConfirmation();
+
+      return;
+    }
+
+
+
+    if (cloudFinalBusyRef.current) {
+      return;
+    }
+
+    if (
+      draftMode !== "STANDARD" ||
+      !isCurrentCloudRecoveryScope() ||
+      !cloudRecoveryReady ||
+      !verifiedCloudSelectedCustomer ||
+      step !== 6
+    ) {
+
+      await finoraWarning(
+        "A verified Standard Loan at Step 6 is required."
+      );
+
+      return;
+    }
+
+    if (documents.length !== 0) {
+
+      await finoraWarning(
+        "Private Loan document verification is not available yet. Your documents have not been discarded."
+      );
+
+      return;
+    }
+
+    if (
+      cloudWriteBusyRef.current ||
+      cloudAutosaveRef.current?.snapshot().active
+    ) {
+
+      await finoraWarning(
+        "Cloud synchronization is in progress. Approve after synchronization finishes."
+      );
+
+      return;
+    }
+
+    const generation =
+      cloudWriteGenerationRef.current;
+
+    const scopeIsCurrent = (): boolean =>
+
+      cloudWriteGenerationRef.current === generation &&
+      isCurrentCloudRecoveryScope();
+
+    cloudFinalBusyRef.current = true;
+
+    cloudAutosaveRef.current?.cancelPending();
+
+    setIsLoanProcessing(true);
+
+    try {
+
+      if (!cloudExplicitSaveRef.current) {
+
+        cloudExplicitSaveRef.current =
+          createCloudLoanExplicitSave(
+            createAuthenticatedLoanDraftController()
+          );
+      }
+
+      const draftCoordinator =
+        cloudExplicitSaveRef.current;
+
+      if (!cloudFinalApprovalRef.current) {
+
+        const transport =
+          createVerifiedLoanDraftTransport();
+
+        cloudFinalApprovalRef.current =
+          createCloudLoanFinalApproval({
+
+            getScope:
+              getPaisaruleVerifiedNumberingScope,
+
+            isCurrent: () =>
+
+              scopeIsCurrent() &&
+              cloudExplicitSaveRef.current ===
+                draftCoordinator,
+
+            createRequestId: () =>
+
+              globalThis.crypto.randomUUID(),
+
+            saveDraft: async payload => {
+
+              if (!scopeIsCurrent()) {
+                return false;
+              }
+
+              const saved =
+                await draftCoordinator.save(6,payload);
+
+              if (!saved) {
+
+                markCloudSaveRecoveryRequired(
+                  draftCoordinator
+                );
+
+                return false;
+              }
+
+              if (!scopeIsCurrent()) {
+                return false;
+              }
+
+              const latest =
+                latestCloudWorkspaceRef.current;
+
+              return latest.step === 6 &&
+                sameLoanDraftPayload(
+                  latest.build(),
+                  payload
+                );
+            },
+
+            snapshot: () =>
+              draftCoordinator.snapshot(),
+
+            commit: input =>
+              transport.commit(input)
+          });
+      }
+
+      const coordinator =
+        cloudFinalApprovalRef.current;
+
+      const before =
+        coordinator.snapshot();
+
+      if (before.completed) {
+
+        await finoraWarning(
+          "This Loan has already been created."
+        );
+
+        return;
+      }
+
+      const result =
+
+
+      (
+        before.recoveryRequired
+          ? (() => {
+              throw Error(
+                "READ_ONLY_FINAL_CONFIRMATION_REQUIRED"
+              );
+            })()
+          : await coordinator.approve(
+              buildCurrentCloudLoanDraftPayload()
+            )
+      )
+
+;
+
+      if (
+        !scopeIsCurrent() ||
+        cloudFinalApprovalRef.current !== coordinator
+      ) {
+        return;
+      }
+      setCloudFinalRecoveryRequired(false);
+
+      // Only a confirmed server COMMIT can enter here.
+
+      suppressLoanWorkspaceAutosaveRef.current = true;
+
+      suppressNextDraftAutosaveRef.current = true;
+
+      cloudAutosaveRef.current?.cancelPending();
+
+      setLoanApproved(true);
+
+      setDisbursementDraftStatus("Completed");
+
+      setLoanNumberPreview(result.loanNumber);
+
+      setIsLoanProcessing(false);
+
+      const confirmation = finoraSuccess(
+
+        "Loan Created Successfully\n\n" +
+        "Loan Number: " + result.loanNumber,
+
+        { heading: "Loan Created Successfully" }
+      );
+
+      await confirmation;
+
+      if (
+        !scopeIsCurrent() ||
+        cloudFinalApprovalRef.current !== coordinator
+      ) {
+        return;
+      }
+
+      resetLoanWorkspace();
+
+      window.dispatchEvent(
+        new CustomEvent(
+          "FINORA_V2_LOAN_WORKFLOW_COMPLETED"
+        )
+      );
+
+    } catch {
+
+      if (!scopeIsCurrent()) {
+        return;
+      }
+
+      setIsLoanProcessing(false);
+
+      const finalState =
+        cloudFinalApprovalRef.current?.snapshot();
+
+      if (finalState?.recoveryRequired) {
+
+        setCloudFinalRecoveryRequired(true);
+
+        await finoraError(
+
+          "Final Loan confirmation could not be verified. " +
+          "Do not create another Loan or change this draft. " +
+          "Press Check Loan Confirmation to verify the server record."
+        );
+
+      } else {
+
+        await finoraError(
+
+          "Cloud Loan approval could not be confirmed. " +
+          "Verify the current draft and its synchronization status."
+        );
+      }
+
+    } finally {
+
+      if (
+        cloudWriteGenerationRef.current === generation
+      ) {
+
+        cloudFinalBusyRef.current = false;
+
+        setIsLoanProcessing(false);
+      }
+    }
+  }
+
   async function executeApproveLoan(): Promise<void> {
+
+    if (requiresCloudLoanWorkspace()) {
+
+      await executeCloudFinalApproval();
+
+      return;
+    }
     /* ========================================================
        ERP BUSINESS DATE SAFETY
 
@@ -2911,6 +5403,31 @@ Loan Number: ${finalizedLoanNumber}`,
   ========================================================== */
 
   async function handleApproveLoan(): Promise<void> {
+
+    if (requiresCloudLoanWorkspace()) {
+
+      if (cloudFinalBusyRef.current) {
+        return;
+      }
+
+      if (
+        !cloudFinalApprovalRef.current?.snapshot()
+          .recoveryRequired &&
+        transactionStatus.trim().toLowerCase() !==
+          "completed"
+      ) {
+
+        await finoraWarning(
+          "Transaction Status must be Completed before creating the Loan."
+        );
+
+        return;
+      }
+
+      await executeCloudFinalApproval();
+
+      return;
+    }
     /*
      * Validation failures must not enter the global
      * Creating Loan processing state.
@@ -3043,8 +5560,9 @@ Loan Number: ${finalizedLoanNumber}`,
 
     customers,
 
-    selectedCustomer,
+    selectedCustomer: effectiveSelectedCustomer,
     setSelectedCustomer,
+    selectedCustomerPhoto,
 
     documents,
     setDocuments,
@@ -3145,7 +5663,20 @@ Loan Number: ${finalizedLoanNumber}`,
     disbursementReceiptNumber,
     setDisbursementReceiptNumber,
 
-    loanStatistics,
+    loanStatistics:
+      cloudStatisticsEnabled &&
+      cloudStatisticsResult?.key === cloudStatisticsKey &&
+      cloudStatisticsResult.state === "READY"
+        ? cloudStatisticsResult.values
+        : cloudStatisticsEnabled
+          ? {
+              totalLoans: 0,
+              activeLoans: 0,
+              totalDisbursed: 0
+            }
+          : loanStatistics,
+
+    cloudStatisticsStatus,
     refreshLoanStatistics,
 
     principal,
@@ -3193,13 +5724,38 @@ Loan Number: ${finalizedLoanNumber}`,
 
     reviewData,
 
+    applyConfirmedCloudLoanDraft,
+
+    cloudRecoveryEnabled,
+    cloudRecoveryReady,
+    cloudRecoveryState,
+    cloudAutosaveStatus,
+    cloudAutosaveDocumentsPending: documents.length > 0,
+    cloudRecoveryCanResume,
+    discoverCloudLoanDraft,
+    resumeCloudLoanDraft,
+    reconcileCloudLoanDraft,
+
     handleSaveDraft,
 
     handleRejectLoan,
 
     handleApproveLoan,
+    checkCloudFinalConfirmation,
 
     isLoanProcessing,
+
+    cloudFinalRecoveryRequired,
+
+    cloudFinalEditingLocked:
+      cloudFinalRecoveryRequired ||
+      Boolean(
+        cloudFinalApprovalRef.current?.snapshot().completed
+      ) ||
+      (
+        requiresCloudLoanWorkspace() &&
+        isLoanProcessing
+      ),
 
     resetLoanWorkspace,
   };

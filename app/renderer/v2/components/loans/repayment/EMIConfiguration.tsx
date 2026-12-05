@@ -158,7 +158,7 @@ export default function EMIConfiguration({
                     event.target.value,
                   )
                 }
-                placeholder="Auto or Manual"
+                placeholder=""
               />
             </FormField>
           </div>

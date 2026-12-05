@@ -167,7 +167,15 @@ export default function DocumentsStudio({
     return CATEGORIES.reduce(
       (result, category) => {
         result[category.id] = items.filter(
-          (item) => item.categoryId === category.id,
+          (item) =>
+            item.categoryId === category.id ||
+            (
+              category.id === "bonds" &&
+              (
+                item.categoryId === "other" ||
+                item.categoryId === "Bonds"
+              )
+            ),
         );
 
         return result;
@@ -501,7 +509,7 @@ export default function DocumentsStudio({
       <div style={categoryGridStyle}>
         {CATEGORIES.filter((category) =>
             category.id === "loan" ||
-            category.id === "other" ||
+            category.id === "bonds" ||
             category.id === "vehicle" ||
             category.id === "collateral"
           ).map((category) => (

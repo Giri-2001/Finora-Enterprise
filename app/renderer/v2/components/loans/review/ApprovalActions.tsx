@@ -342,7 +342,7 @@ export default function ApprovalActions({
                   setRejectionError("");
                 }
               }}
-              placeholder="Enter rejection reason"
+              placeholder=""
               rows={4}
               autoFocus={true}
               disabled={isRejecting}
