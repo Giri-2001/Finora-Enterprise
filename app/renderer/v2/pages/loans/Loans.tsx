@@ -1,4 +1,5 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import {
+﻿import GlobalLoadingOverlay from "../../components/common/feedback/GlobalLoadingOverlay";
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import {
   Eye as FinoraReceiptEye,
   Download as FinoraReceiptDownload,
   Share2 as FinoraReceiptShare,
@@ -5295,7 +5296,7 @@ return (
 
           {loading ? (
             <div style={themedEmptyStateStyle}>
-              <div style={themedEmptyTitleStyle}>Loading PAISARULE Loans...</div>
+              <GlobalLoadingOverlay message="Loading Loans..." />
 
               <div style={themedEmptyDescriptionStyle}>
                 Preparing your loan records...

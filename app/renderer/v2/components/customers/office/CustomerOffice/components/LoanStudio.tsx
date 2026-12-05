@@ -1,4 +1,4 @@
-import { useEffect as useLoanLoadingEffect, useState as useLoanLoadingState } from "react";
+import { useLayoutEffect as useLoanLoadingEffect, useState as useLoanLoadingState } from "react";
 import {
   startFinoraProcessing,
   stopFinoraProcessing,
@@ -66,7 +66,7 @@ export default function LoanStudio(props: LoanStudioProps) {
       window.clearTimeout(timer);
       stopFinoraProcessing(token);
     };
-  }, [loanRecoveryLoading, viewModel.cloudRecoveryState]);
+  }, [loanRecoveryLoading]);
 
   if (loanRecoveryLoading && !loanLoadingTimedOut) {
     return null;
