@@ -9,11 +9,13 @@ const ROUTES=new Set([
     "/owner/storage/loans/draft/create",
     "/owner/storage/loans/draft/save",
     "/owner/storage/loans/draft/get",
-    "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations"
+    "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations", "/owner/storage/loans/draft/document-upload", "/owner/storage/loans/draft/document-download", "/owner/storage/loans/draft/document-recovery"
 ]);
 
 const MAX_BODY_BYTES=2101248;
 const MAX_RESPONSE_BYTES=2162688;
+
+const MAX_DOCUMENT_DOWNLOAD_RESPONSE_BYTES=11206656;
 
 function singleton(req,name){
 
@@ -42,7 +44,7 @@ function singleton(req,name){
             ?value:null;
 }
 
-function reply(res,status,data){
+function reply(res,status,data,responseLimit=MAX_RESPONSE_BYTES){
 
     if(res.destroyed || res.writableEnded){
 
@@ -51,7 +53,7 @@ function reply(res,status,data){
 
     const body=JSON.stringify(data);
 
-    if(Buffer.byteLength(body)>MAX_RESPONSE_BYTES){
+    if(Buffer.byteLength(body)>responseLimit){
 
         return reply(res,503,{
 
@@ -345,8 +347,8 @@ function createLoanDraftNodeHttp({
 
             const limit=
                 route.endsWith("/get") ||
-                route.endsWith("/list") || route.endsWith("/commit") || route.endsWith("/recover") || route.endsWith("/history") || route.endsWith("/details") || route.endsWith("/portfolio") || route.endsWith("/confirmations")
-                    ?1024:MAX_BODY_BYTES;
+                route.endsWith("/list") || route.endsWith("/commit") || route.endsWith("/recover") || route.endsWith("/history") || route.endsWith("/details") || route.endsWith("/portfolio") || route.endsWith("/confirmations") || route.endsWith("/document-download") || route.endsWith("/document-recovery")
+                    ?1024:(route==="/owner/storage/loans/draft/document-upload"?11206656:MAX_BODY_BYTES);
 
             if(
                 !/^[0-9]+$/.test(length||"") ||
@@ -436,13 +438,27 @@ function createLoanDraftNodeHttp({
                 throw Error("INVALID_LOAN_HANDLER_RESPONSE");
             }
 
+            // PAISARULE T88 - Download response budget.
+            // Only a successful private original download
+            // receives the larger response limit.
+
+            const responseLimit=
+                route==="/owner/storage/loans/draft/document-download" &&
+                result.status===200 &&
+                result.body.success===true
+
+                    ?MAX_DOCUMENT_DOWNLOAD_RESPONSE_BYTES
+                    :MAX_RESPONSE_BYTES;
+
             reply(
 
                 res,
 
                 result.status,
 
-                result.body
+                result.body,
+
+                responseLimit
             );
 
             return true;

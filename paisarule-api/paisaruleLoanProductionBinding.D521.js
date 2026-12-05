@@ -274,7 +274,94 @@ function createLoanProductionBinding({
             env.PAISARULE_LOAN_FINAL_COMMIT_RELEASE_APPROVED==="1"
     });
 
+    // PAISARULE PRIVATE LOAN DOCUMENT COMPOSITION
+    let documentRuntime=null;
+    let documentReadRuntime=null;
+
+    const documentSecret=env.PAISARULE_LOAN_DOCUMENT_STORAGE_SECRET_HEX;
+    const rawDocumentLimit=env.PAISARULE_LOAN_DOCUMENT_MAX_BYTES;
+    const maxFileBytes=Number(rawDocumentLimit);
+
+    const otherSecrets=[
+        configuredSecret,
+        env.PAISARULE_CUSTOMER_GATEWAY_SECRET,
+        env.PAISARULE_CUSTOMER_WRITE_GATEWAY_SECRET,
+        env.PAISARULE_OWNER_AUTH_GATEWAY_SECRET_HEX,
+        env.PAISARULE_OWNER_AUTH_RATE_SECRET_HEX,
+        env.PAISARULE_OWNER_EMAIL_ENCRYPTION_KEY_HEX
+    ];
+
+    const validDocumentConfiguration=
+        typeof documentSecret==="string" &&
+        /^[a-f0-9]{64}$/.test(documentSecret) &&
+        !otherSecrets.some(value=>
+            typeof value==="string" &&
+            value.toLowerCase()===documentSecret
+        ) &&
+        typeof rawDocumentLimit==="string" &&
+        /^[1-9][0-9]*$/.test(rawDocumentLimit) &&
+        Number.isSafeInteger(maxFileBytes) &&
+        maxFileBytes<=8388608;
+
+    const documentReleased=()=>
+        isReleased() &&
+        validDocumentConfiguration &&
+        env.PAISARULE_LOAN_DOCUMENT_STORAGE_RELEASE_APPROVED==="1" &&
+        env.PAISARULE_LOAN_DOCUMENT_STORAGE_SECRET_HEX===documentSecret &&
+        env.PAISARULE_LOAN_DOCUMENT_MAX_BYTES===rawDocumentLimit;
+
+    if(documentReleased()){
+
+        const {createLoanDocumentAuthenticatedTransaction}=require("./paisaruleLoanDocumentAuthenticatedTransaction.D521.cjs");
+        const {createLoanDocumentStorageClient}=require("./paisaruleLoanDocumentStorageClient.D521.cjs");
+        const {createLoanDocumentStorageCoordinator}=require("./paisaruleLoanDocumentStorageCoordinator.D521.cjs");
+
+        const policy=Object.freeze({maxFileBytes});
+
+        const documentTransaction=createLoanDocumentAuthenticatedTransaction({
+            pool,
+            assertDatabaseIdentity,
+            authorizeOperation:createLoanProductionPolicy(env),
+            isReleased:documentReleased,
+            policy,
+            async authorizeDocumentWrite(client,scope,operation){
+                return documentReleased() &&
+                    scope?.role==="OWNER" &&
+                    ["RESERVE_AND_CLAIM",
+                     "MARK_RECONCILIATION",
+                     "CONFIRM_STORED_ORIGINAL"].includes(operation);
+            }
+        });
+
+        const storage=createLoanDocumentStorageClient({
+            origin:"https://paisarule.com",
+            secret:documentSecret,
+            policy,
+            isReleased:documentReleased
+        });
+
+        documentReadRuntime=require(
+            "./paisaruleLoanDocumentReadRuntime.D521.cjs"
+        ).createLoanDocumentReadRuntime({
+            pool,
+            assertDatabaseIdentity,
+            authorizeOperation:createLoanProductionPolicy(env),
+            storage,
+            policy,
+            isReleased:documentReleased
+        });
+
+        documentRuntime=createLoanDocumentStorageCoordinator({
+            transaction:documentTransaction,
+            storage,
+            policy,
+            isReleased:documentReleased
+        });
+    }
+
     const handler=createLoanSignedRequestHandler({
+        documentReadRuntime,
+        documentRuntime,
 
         finalRuntime,
 
@@ -295,7 +382,7 @@ function createLoanProductionBinding({
     return Object.freeze({
 
         enabled:true,
-
+        documentRuntime,
         handle
     });
 }

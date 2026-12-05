@@ -25,7 +25,7 @@ const ROUTES = Object.freeze([
   "/owner/storage/loans/draft/create",
   "/owner/storage/loans/draft/save",
   "/owner/storage/loans/draft/get",
-  "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations"
+  "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations", "/owner/storage/loans/draft/document-upload", "/owner/storage/loans/draft/document-download", "/owner/storage/loans/draft/document-recovery"
 ]);
 
 const MAX_BODY_BYTES = 2101248;
@@ -79,7 +79,7 @@ function validInput(input) {
 
     input.body.length > 0 &&
 
-    input.body.length <= ((input.path.endsWith("/commit") || input.path.endsWith("/recover") || input.path.endsWith("/history") || input.path.endsWith("/details") || input.path.endsWith("/portfolio") || input.path.endsWith("/confirmations")) ? 1024 : MAX_BODY_BYTES) &&
+    input.body.length <= ((input.path.endsWith("/commit") || input.path.endsWith("/recover") || input.path.endsWith("/history") || input.path.endsWith("/details") || input.path.endsWith("/portfolio") || input.path.endsWith("/confirmations") || input.path.endsWith("/document-download") || input.path.endsWith("/document-recovery")) ?1024:(input.path==="/owner/storage/loans/draft/document-upload"?11206656:MAX_BODY_BYTES)) &&
 
     typeof input.authorization === "string" &&
     /^Bearer [a-f0-9]{64}$/.test(input.authorization)

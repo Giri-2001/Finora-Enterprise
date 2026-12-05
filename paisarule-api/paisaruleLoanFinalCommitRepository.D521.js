@@ -232,28 +232,82 @@ function createLoanFinalCommitRepository({
             fail("INVALID_LOAN_CUSTOMER");
         }
 
-        // Fail closed until private document
-        // transport integration is complete.
+        // Validate the complete requested document manifest.
+        if(!Array.isArray(payload.documents)){
+            fail("LOAN_DOCUMENT_VERIFICATION_REQUIRED");
+        }
 
-        if(!Array.isArray(payload.documents) ||
-           payload.documents.length!==0){
+        const requested=payload.documents;
+        const mediaIds=requested.map(item=>item?.mediaId);
 
+        if(mediaIds.some(id=>typeof id!=="string" || !UUID.test(id)) ||
+           new Set(mediaIds).size!==mediaIds.length){
             fail("LOAN_DOCUMENT_VERIFICATION_REQUIRED");
         }
 
         const documents=await client.query(`
-            SELECT media_id
+            SELECT *
             FROM public.paisarule_loan_documents
             WHERE owner_id=$1
               AND business_id=$2
               AND branch_id=$3
               AND draft_id=$4
-            LIMIT 1
+            ORDER BY media_id
+            FOR UPDATE
         `,[...tenant,input.draftId]);
 
-        if(documents.rowCount!==0){
+        if(documents.rowCount!==mediaIds.length){
             fail("LOAN_DOCUMENT_VERIFICATION_REQUIRED");
         }
+
+        const rowsByMedia=new Map(documents.rows.map(row=>[row.media_id,row]));
+
+        const verifiedDocuments=mediaIds.map(mediaId=>{
+            const row=rowsByMedia.get(mediaId);
+
+            if(!row ||
+               row.customer_id!==customerId ||
+               row.loan_id!==null ||
+               row.status!=="VERIFIED" ||
+               !row.request_id ||
+               row.reconciliation_required!==false ||
+               !row.verified_at ||
+               row.stored_sha256!==row.original_sha256 ||
+               String(row.stored_bytes)!==String(row.original_bytes)){
+                fail("LOAN_DOCUMENT_VERIFICATION_REQUIRED");
+            }
+
+            if(!["loan","bonds","vehicle","collateral"].includes(row.category_id) ||
+               !["application/pdf","image/jpeg","image/png","image/webp"].includes(row.mime_type)){
+                fail("LOAN_DOCUMENT_VERIFICATION_REQUIRED");
+            }
+
+            const size=Number(row.original_bytes);
+            const key=["loans",...tenant,mediaId,"original"].join("/");
+
+            if(!Number.isSafeInteger(size) || size<1 ||
+               row.object_key!==key ||
+               !/^[a-f0-9]{64}$/.test(row.original_sha256)){
+                fail("LOAN_DOCUMENT_VERIFICATION_REQUIRED");
+            }
+
+            return {
+                id:row.document_id,
+                mediaId,
+                customerId,
+                categoryId:row.category_id,
+                name:row.file_name,
+                originalName:row.original_name,
+                type:row.mime_type==="application/pdf"?"pdf":"image",
+                mimeType:row.mime_type,
+                size,
+                sha256:row.original_sha256,
+                createdAt:new Date(row.created_at).toISOString(),
+                url:"",
+                persistenceMode:"cloud",
+                persisted:true
+            };
+        });
 
         const customer=await client.query(`
             SELECT customer_id,profile
@@ -273,7 +327,7 @@ function createLoanFinalCommitRepository({
         // object as the financial authority.
 
         const loan=await buildValidatedLoan({
-            draft:payload,
+            draft:{...payload,documents:[]},
             customer:customer.rows[0].profile
         });
 
@@ -427,6 +481,9 @@ function createLoanFinalCommitRepository({
 
         const record={
             ...loan,
+            documents:verifiedDocuments.map(document=>({...document,loanId})),
+            documentCount:verifiedDocuments.length,
+            documentsCustomerId:customerId,
             id:loanId,
             loanNumber
         };
@@ -451,6 +508,30 @@ function createLoanFinalCommitRepository({
 
         if(inserted.rowCount!==1){
             fail("LOAN_INSERT_FAILED");
+        }
+
+        if(mediaIds.length>0){
+            const linked=await client.query(`
+                UPDATE public.paisarule_loan_documents
+                SET loan_id=$6,
+                    revision=revision+1,
+                    updated_at=clock_timestamp()
+                WHERE owner_id=$1
+                  AND business_id=$2
+                  AND branch_id=$3
+                  AND draft_id=$4
+                  AND customer_id=$5
+                  AND media_id=ANY($7::uuid[])
+                  AND loan_id IS NULL
+                  AND status='VERIFIED'
+                  AND reconciliation_required=FALSE
+                  AND stored_bytes=original_bytes
+                  AND stored_sha256=original_sha256
+            `,[...tenant,input.draftId,customerId,loanId,mediaIds]);
+
+            if(linked.rowCount!==mediaIds.length){
+                fail("LOAN_DOCUMENT_LINK_FAILED");
+            }
         }
 
         const completedDraft=await client.query(`

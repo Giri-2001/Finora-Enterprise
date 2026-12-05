@@ -12,7 +12,7 @@ export const ROUTES=Object.freeze([
 
     "/owner/storage/loans/draft/get",
 
-    "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations"
+    "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations", "/owner/storage/loans/draft/document-upload", "/owner/storage/loans/draft/document-download", "/owner/storage/loans/draft/document-recovery"
 ]);
 
 const encoder=new TextEncoder();
@@ -65,7 +65,7 @@ export async function signLoanDraft({
         !ROUTES.includes(route) ||
         !(rawBody instanceof Uint8Array) ||
         rawBody.byteLength<1 ||
-        rawBody.byteLength>((route.endsWith("/commit") || route.endsWith("/recover") || route.endsWith("/history") || route.endsWith("/details") || route.endsWith("/portfolio") || route.endsWith("/confirmations"))?1024:MAX_BODY_BYTES) ||
+        rawBody.byteLength>((route.endsWith("/commit") || route.endsWith("/recover") || route.endsWith("/history") || route.endsWith("/details") || route.endsWith("/portfolio") || route.endsWith("/confirmations") || route.endsWith("/document-download") || route.endsWith("/document-recovery"))?1024:(route==="/owner/storage/loans/draft/document-upload"?11206656:MAX_BODY_BYTES)) ||
         typeof trustedIp!=="string" ||
         trustedIp.length<1 ||
         trustedIp.length>45 ||

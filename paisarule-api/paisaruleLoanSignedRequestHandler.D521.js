@@ -21,7 +21,7 @@ const ROUTES=Object.freeze({
 
     "/owner/storage/loans/draft/get":"GET",
 
-    "/owner/storage/loans/draft/list":"LIST_UNFINISHED", "/owner/storage/loans/draft/commit":"FINAL_COMMIT", "/owner/storage/loans/draft/recover":"RECOVER_FINAL", "/owner/storage/loans/draft/history":"LIST_CUSTOMER_LOANS", "/owner/storage/loans/draft/details":"GET_LOAN_DETAILS", "/owner/storage/loans/draft/portfolio":"LIST_BRANCH_LOANS", "/owner/storage/loans/draft/confirmations":"LIST_COMMITTED_CONFIRMATIONS"
+    "/owner/storage/loans/draft/list":"LIST_UNFINISHED", "/owner/storage/loans/draft/commit":"FINAL_COMMIT", "/owner/storage/loans/draft/recover":"RECOVER_FINAL", "/owner/storage/loans/draft/history":"LIST_CUSTOMER_LOANS", "/owner/storage/loans/draft/details":"GET_LOAN_DETAILS", "/owner/storage/loans/draft/portfolio":"LIST_BRANCH_LOANS", "/owner/storage/loans/draft/confirmations":"LIST_COMMITTED_CONFIRMATIONS", "/owner/storage/loans/draft/document-upload":"UPLOAD_DOCUMENT", "/owner/storage/loans/draft/document-download":"DOWNLOAD_DOCUMENT", "/owner/storage/loans/draft/document-recovery":"RECOVER_DOCUMENTS"
 });
 
 const FIELDS=Object.freeze({
@@ -44,7 +44,7 @@ const FIELDS=Object.freeze({
         "draftId"
     ]),
 
-    LIST_UNFINISHED:Object.freeze([]), FINAL_COMMIT:Object.freeze(["draftId","requestId","revision"]), RECOVER_FINAL:Object.freeze(["draftId"]), LIST_CUSTOMER_LOANS:Object.freeze(["customerId","page","pageSize"]), GET_LOAN_DETAILS:Object.freeze(["loanId"]), LIST_BRANCH_LOANS:Object.freeze(["page","pageSize"]), LIST_COMMITTED_CONFIRMATIONS:Object.freeze(["limit"])
+    LIST_UNFINISHED:Object.freeze([]), FINAL_COMMIT:Object.freeze(["draftId","requestId","revision"]), RECOVER_FINAL:Object.freeze(["draftId"]), LIST_CUSTOMER_LOANS:Object.freeze(["customerId","page","pageSize"]), GET_LOAN_DETAILS:Object.freeze(["loanId"]), LIST_BRANCH_LOANS:Object.freeze(["page","pageSize"]), LIST_COMMITTED_CONFIRMATIONS:Object.freeze(["limit"]), UPLOAD_DOCUMENT:Object.freeze(["metadata","base64","expectedScope"]), DOWNLOAD_DOCUMENT:Object.freeze(["loanId","customerId","mediaId"]), RECOVER_DOCUMENTS:Object.freeze(["draftId","customerId"])
 });
 
 const VALIDATION_ERRORS=new Set([
@@ -273,6 +273,339 @@ function createLoanSignedRequestHandler(options){
             // Scope is derived from the authoritative
             // session lookup inside the transaction.
             // No client-supplied scope is forwarded.
+
+            if(operation==="RECOVER_DOCUMENTS"){
+
+                const runtime=options.documentReadRuntime;
+
+                if(typeof runtime?.recoverDraft!=="function"){
+                    return denied(
+                        503,"DOCUMENT_CLOUD_NOT_RELEASED"
+                    );
+                }
+
+                const uuid=
+                    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+
+                if(
+                    typeof input.draftId!=="string" ||
+                    !uuid.test(input.draftId) ||
+                    typeof input.customerId!=="string" ||
+                    !/^PAISA-CUS-(?!000000$)\d{6}$/.test(input.customerId)
+                ){
+                    return denied(
+                        400,"INVALID_DRAFT_DOCUMENT_RECOVERY_INPUT"
+                    );
+                }
+
+                let result;
+
+                try{
+
+                    result=await runtime.recoverDraft({
+                        authorization:verified.authorization,
+                        input
+                    });
+
+                }catch(error){
+
+                    if(error?.code==="DRAFT_DOCUMENT_RECOVERY_NOT_AVAILABLE"){
+                        return denied(
+                            404,"DRAFT_DOCUMENT_RECOVERY_NOT_AVAILABLE"
+                        );
+                    }
+
+                    if(error?.code==="DRAFT_DOCUMENT_RECOVERY_CONFLICT"){
+                        return denied(
+                            409,"DRAFT_DOCUMENT_RECOVERY_CONFLICT"
+                        );
+                    }
+
+                    if([
+                        "LOAN_SESSION_REQUIRED",
+                        "DOCUMENT_READ_AUTHORITY_REQUIRED",
+                        "DOCUMENT_FINAL_READ_AUTHORITY_DENIED",
+                        "DRAFT_DOCUMENT_RECOVERY_AUTHORITY_REQUIRED"
+                    ].includes(error?.code)){
+                        return denied(
+                            403,"DOCUMENT_ACCESS_DENIED"
+                        );
+                    }
+
+                    return denied(
+                        503,"DOCUMENT_RECOVERY_UNAVAILABLE"
+                    );
+                }
+
+                if(
+                    !result ||
+                    result.draftId!==input.draftId ||
+                    result.customerId!==input.customerId ||
+                    !Number.isSafeInteger(result.revision) ||
+                    result.revision<1 ||
+                    typeof result.manifestSyncRequired!=="boolean" ||
+                    !Array.isArray(result.documents) ||
+                    result.documents.length>1000
+                ){
+                    return denied(
+                        503,"DOCUMENT_RECOVERY_UNAVAILABLE"
+                    );
+                }
+
+                const seen=new Set();
+
+                const documents=[];
+
+                for(const item of result.documents){
+
+                    if(
+                        !item ||
+                        typeof item.id!=="string" ||
+                        !item.id ||
+                        item.id.length>255 ||
+                        typeof item.mediaId!=="string" ||
+                        !uuid.test(item.mediaId) ||
+                        seen.has(item.mediaId) ||
+                        item.customerId!==input.customerId ||
+                        !["loan","bonds","vehicle"].includes(item.categoryId) ||
+                        !["application/pdf","image/jpeg","image/png","image/webp"].includes(item.mimeType) ||
+                        item.type!==(item.mimeType==="application/pdf"?"pdf":"image") ||
+                        typeof item.originalName!=="string" ||
+                        item.originalName.length<1 ||
+                        item.originalName.length>255 ||
+                        typeof item.name!=="string" ||
+                        item.name.length<1 ||
+                        item.name.length>255 ||
+                        typeof item.sha256!=="string" ||
+                        !/^[a-f0-9]{64}$/.test(item.sha256) ||
+                        !Number.isSafeInteger(item.size) ||
+                        item.size<1 ||
+                        item.size>8388608 ||
+                        item.persistenceMode!=="cloud" ||
+                        item.persisted!==true ||
+                        typeof item.createdAt!=="string" ||
+                        !Number.isFinite(Date.parse(item.createdAt))
+                    ){
+                        return denied(
+                            503,"DOCUMENT_RECOVERY_UNAVAILABLE"
+                        );
+                    }
+
+                    seen.add(item.mediaId);
+
+                    // Explicit allowlist. Never forward
+                    // original bytes or storage credentials.
+
+                    documents.push({
+
+                        id:item.id,
+
+                        mediaId:item.mediaId,
+
+                        customerId:item.customerId,
+
+                        categoryId:item.categoryId,
+
+                        originalName:item.originalName,
+
+                        name:item.name,
+
+                        mimeType:item.mimeType,
+
+                        type:item.type,
+
+                        size:item.size,
+
+                        sha256:item.sha256,
+
+                        createdAt:item.createdAt,
+
+                        persistenceMode:"cloud",
+
+                        persisted:true,
+
+                        url:""
+                    });
+                }
+
+                const payload={
+
+                    success:true,
+
+                    recovery:{
+
+                        draftId:result.draftId,
+
+                        customerId:result.customerId,
+
+                        revision:result.revision,
+
+                        manifestSyncRequired:
+                            result.manifestSyncRequired,
+
+                        documents
+                    }
+                };
+
+                if(
+                    Buffer.byteLength(
+                        JSON.stringify(payload),
+                        "utf8"
+                    )>2162688
+                ){
+                    return denied(
+                        503,"DOCUMENT_RECOVERY_RESPONSE_LIMIT"
+                    );
+                }
+
+                return response(200,payload);
+            }
+
+            if(operation==="DOWNLOAD_DOCUMENT"){
+
+                const runtime=options.documentReadRuntime;
+
+                if(typeof runtime?.execute!=="function"){
+                    return denied(
+                        503,"DOCUMENT_CLOUD_NOT_RELEASED"
+                    );
+                }
+
+                const uuid=
+                    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+
+                if(
+                    typeof input.loanId!=="string" ||
+                    !uuid.test(input.loanId) ||
+                    typeof input.mediaId!=="string" ||
+                    !uuid.test(input.mediaId) ||
+                    typeof input.customerId!=="string" ||
+                    !/^PAISA-CUS-(?!000000$)\d{6}$/.test(input.customerId)
+                ){
+                    return denied(
+                        400,"INVALID_DOCUMENT_READ_INPUT"
+                    );
+                }
+
+                let result;
+
+                try{
+
+                    result=await runtime.execute({
+                        authorization:verified.authorization,
+                        input
+                    });
+
+                }catch(error){
+
+                    if(error?.code==="DOCUMENT_NOT_AVAILABLE"){
+                        return denied(
+                            404,"DOCUMENT_NOT_AVAILABLE"
+                        );
+                    }
+
+                    if([
+                        "LOAN_SESSION_REQUIRED",
+                        "DOCUMENT_READ_AUTHORITY_REQUIRED",
+                        "DOCUMENT_FINAL_READ_AUTHORITY_DENIED"
+                    ].includes(error?.code)){
+                        return denied(
+                            403,"DOCUMENT_ACCESS_DENIED"
+                        );
+                    }
+
+                    return denied(
+                        503,"DOCUMENT_READ_UNAVAILABLE"
+                    );
+                }
+
+                if(
+                    !result ||
+                    result.loanId!==input.loanId ||
+                    result.customerId!==input.customerId ||
+                    result.mediaId!==input.mediaId ||
+                    !Number.isSafeInteger(result.size) ||
+                    result.size<1 ||
+                    result.size>8388608 ||
+                    typeof result.base64!=="string" ||
+                    result.base64.length!==Math.ceil(result.size/3)*4 ||
+                    typeof result.sha256!=="string" ||
+                    !/^[a-f0-9]{64}$/.test(result.sha256)
+                ){
+                    return denied(
+                        503,"DOCUMENT_READ_UNAVAILABLE"
+                    );
+                }
+
+                return response(200,{
+                    success:true,
+                    document:{
+                        loanId:result.loanId,
+                        customerId:result.customerId,
+                        mediaId:result.mediaId,
+                        originalName:result.originalName,
+                        mimeType:result.mimeType,
+                        size:result.size,
+                        sha256:result.sha256,
+                        base64:result.base64
+                    }
+                });
+            }
+
+            if(operation==="UPLOAD_DOCUMENT"){
+                const runtime=options.documentRuntime;
+                if(typeof runtime?.upload!=="function"){
+                    return denied(503,"DOCUMENT_CLOUD_NOT_RELEASED");
+                }
+
+                const encoded=input.base64;
+                if(typeof encoded!=="string" ||
+                   encoded.length<4 || encoded.length>11184812 ||
+                   encoded.length%4!==0 ||
+                   !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)){
+                    return denied(400,"INVALID_DOCUMENT_ENCODING");
+                }
+
+                const bytes=Buffer.from(encoded,"base64");
+                if(bytes.length<1 || bytes.length>8388608 ||
+                   bytes.toString("base64")!==encoded){
+                    return denied(400,"INVALID_DOCUMENT_BYTES");
+                }
+
+                const scope=input.expectedScope;
+                const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+                if(!scope || Object.keys(scope).length!==3 ||
+                   !["ownerId","businessId","branchId"].every(k=>
+                       typeof scope[k]==="string" && uuid.test(scope[k]))){
+                    return denied(400,"INVALID_DOCUMENT_SCOPE");
+                }
+
+                const result=await runtime.upload({
+                    authorization:verified.authorization,
+                    metadata:input.metadata,
+                    expectedScope:scope,bytes
+                });
+
+                if(result?.status!=="VERIFIED" || !result.record){
+                    return denied(503,"DOCUMENT_VERIFICATION_REQUIRED");
+                }
+
+                const row=result.record;
+
+                return response(200,{
+                    success:true,status:"VERIFIED",
+                    document:{
+                        mediaId:row.mediaId,
+                        documentId:row.documentId,
+                        requestId:row.requestId,
+                        draftId:row.draftId,
+                        customerId:row.customerId,
+                        revision:row.revision,
+                        size:row.verifiedSize,
+                        sha256:row.verifiedSha256
+                    }
+                });
+            }
 
             if(operation==="FINAL_COMMIT"){
 

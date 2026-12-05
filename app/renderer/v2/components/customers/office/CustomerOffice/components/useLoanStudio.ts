@@ -78,6 +78,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  prepareCloudLoanDocument,
+  uploadPreparedCloudLoanDocument,
+} from "../../../../../storage/adapters/paisaruleCloudLoanDocuments.D521";
+import { recoverCloudLoanDocuments } from "../../../../../storage/adapters/paisaruleCloudLoanDocuments.D521";
+
+import {
   createCloudLoanFinalApproval,
 } from "../../../../../storage/adapters/paisaruleCloudLoanFinalApproval.D521";
 
@@ -673,9 +679,29 @@ function validateCloudLoanRecoveryPayload(
 
   if (
     !Array.isArray(payload.documents) ||
-    payload.documents.length !== 0
+    payload.documents.length > 1000
   ) {
-    throw Error("CLOUD_DOCUMENT_RECOVERY_NOT_CONNECTED");
+    throw Error("INVALID_RECOVERED_DOCUMENT_MANIFEST");
+  }
+
+  const recoveredManifestIds = new Set<string>();
+
+  for (const item of payload.documents) {
+
+    if (
+      !item ||
+      typeof item !== "object" ||
+      Array.isArray(item) ||
+      Object.keys(item).length !== 1 ||
+      typeof item.mediaId !== "string" ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(item.mediaId) ||
+      recoveredManifestIds.has(item.mediaId)
+    ) {
+
+      throw Error("INVALID_RECOVERED_DOCUMENT_IDENTITY");
+    }
+
+    recoveredManifestIds.add(item.mediaId);
   }
 
   if (payload.disbursementDraftStatus !== "Draft") {
@@ -2326,8 +2352,27 @@ export function useLoanStudio({
     // Do not silently discard documents or report
     // a successful save before media upload exists.
 
-    if (documents.length !== 0) {
-      throw Error("LOAN_PRIVATE_MEDIA_NOT_CONNECTED");
+    const verifiedDocumentManifest = documents.map(document => {
+      const item = document as DocumentsStudioItem & {
+        mediaId?: string;
+        sha256?: string;
+      };
+
+      if (item.persisted !== true ||
+          item.persistenceMode !== "cloud" ||
+          typeof item.mediaId !== "string" ||
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(item.mediaId) ||
+          typeof item.sha256 !== "string" ||
+          !/^[a-f0-9]{64}$/.test(item.sha256) ||
+          item.customerId !== verifiedCloudSelectedCustomer.customerId) {
+        throw Error("LOAN_PRIVATE_MEDIA_NOT_VERIFIED");
+      }
+
+      return {mediaId: item.mediaId};
+    });
+
+    if (new Set(verifiedDocumentManifest.map(item => item.mediaId)).size !== verifiedDocumentManifest.length) {
+      throw Error("DUPLICATE_LOAN_DOCUMENT");
     }
 
     const validLoanDate =
@@ -2350,7 +2395,7 @@ export function useLoanStudio({
 
       loanBusinessDate,
 
-      documents: [],
+      documents: verifiedDocumentManifest,
 
       loanAmount,
 
@@ -2413,6 +2458,273 @@ export function useLoanStudio({
 
   const cloudSaveMountedRef = useRef(false);
 
+  const documentUploadBusyRef = useRef(false);
+  const [documentUploadBusy, setDocumentUploadBusy] = useState(false);
+
+  const preparedDocumentRequestsRef = useRef(
+    new Map<string, Awaited<ReturnType<typeof prepareCloudLoanDocument>>>()
+  );
+
+  function isVerifiedCloudDocument(item: DocumentsStudioItem): boolean {
+    const document = item as DocumentsStudioItem & {
+      mediaId?: string;
+      sha256?: string;
+    };
+
+    return document.persisted === true &&
+      document.persistenceMode === "cloud" &&
+      typeof document.mediaId === "string" &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(document.mediaId) &&
+      typeof document.sha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(document.sha256) &&
+      typeof activeCustomerId === "string" &&
+      /^PAISA-CUS-(?!000000$)\d{6}$/.test(activeCustomerId) &&
+      document.customerId === activeCustomerId &&
+      typeof document.size === "number" &&
+      Number.isSafeInteger(document.size) &&
+      document.size >= 1 &&
+      document.size <= 8388608 &&
+      ["loan", "bonds", "vehicle"].includes(document.categoryId) &&
+      ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(
+        document.mimeType ?? "",
+      );
+  }
+
+  async function uploadCloudDocumentSelection(
+    nextItems: DocumentsStudioItem[]
+  ): Promise<void> {
+
+    if (!requiresCloudLoanWorkspace()) {
+      setDocuments(nextItems);
+      return;
+    }
+
+    if (documentUploadBusyRef.current) {
+      return;
+    }
+
+    const coordinator = cloudExplicitSaveRef.current;
+    const snapshot = coordinator?.snapshot();
+    const scope = getPaisaruleVerifiedNumberingScope();
+    const customerId = activeCustomerId;
+
+    if (
+      draftMode !== "STANDARD" ||
+      !coordinator ||
+      !snapshot?.draft ||
+      snapshot.state !== "SYNCED" ||
+      snapshot.recoveryRequired ||
+      snapshot.draft.status !== "UNFINISHED" ||
+      snapshot.draft.payload.customerId !== customerId ||
+      !scope ||
+      !cloudSaveMountedRef.current ||
+      window.location.origin !== "https://paisarule.com"
+    ) {
+      await finoraWarning(
+        "Save the Cloud Loan Draft before uploading documents."
+      );
+      return;
+    }
+
+    const draftId = snapshot.draft.draftId;
+
+    const scopeKey = JSON.stringify([
+      scope.ownerId,
+      scope.businessId,
+      scope.branchId,
+      scope.binding,
+      scope.revision
+    ]);
+
+    function current(): boolean {
+      const latest = getPaisaruleVerifiedNumberingScope();
+
+      return Boolean(
+        cloudSaveMountedRef.current &&
+        cloudExplicitSaveRef.current === coordinator &&
+        coordinator?.snapshot().draft?.draftId === draftId &&
+        latest &&
+        JSON.stringify([
+          latest.ownerId,
+          latest.businessId,
+          latest.branchId,
+          latest.binding,
+          latest.revision
+        ]) === scopeKey
+      );
+    }
+
+    // Do not silently remove already uploaded private evidence.
+    if (
+      documents.some(existing =>
+        !nextItems.some(item => item.id === existing.id)
+      ) ||
+      documents.some(existing =>
+        nextItems.some(item =>
+          item.id === existing.id && item.name !== existing.name
+        )
+      )
+    ) {
+      await finoraWarning(
+        "Cloud document removal and renaming are not available yet."
+      );
+      return;
+    }
+
+    documentUploadBusyRef.current = true;
+    setDocumentUploadBusy(true);
+
+    const progress = startFinoraProcessing(
+      "Uploading Documents..."
+    );
+
+    const result = [...nextItems];
+
+    setDocuments(result);
+
+    try {
+
+      for (let index = 0; index < result.length; index++) {
+
+        if (!current()) {
+          throw Error("DOCUMENT_SESSION_CHANGED");
+        }
+
+        const item = result[index];
+
+        if (isVerifiedCloudDocument(item)) {
+          continue;
+        }
+
+        if (!item.dataUrl) {
+          throw Error("DOCUMENT_ORIGINAL_REQUIRED");
+        }
+
+        const requestKey = JSON.stringify([
+          scopeKey, draftId, customerId, item.id
+        ]);
+
+        let prepared =
+          preparedDocumentRequestsRef.current.get(requestKey);
+
+        if (!prepared) {
+          prepared = await prepareCloudLoanDocument({
+            draftId,
+            customerId,
+            categoryId: item.categoryId,
+            originalName: item.originalName,
+            name: item.name,
+            mimeType: item.mimeType,
+            size: item.size,
+            dataUrl: item.dataUrl
+          });
+
+          preparedDocumentRequestsRef.current.set(
+            requestKey, prepared
+          );
+        }
+
+        if (!current()) {
+          throw Error("DOCUMENT_SESSION_CHANGED");
+        }
+
+        const verified =
+          await uploadPreparedCloudLoanDocument({
+            ...prepared,
+            scope: {
+              ownerId: scope.ownerId,
+              businessId: scope.businessId,
+              branchId: scope.branchId
+            },
+            browserBinding: scope.binding,
+            async send(route, body, binding) {
+
+              if (!current()) {
+                throw Error("DOCUMENT_SESSION_CHANGED");
+              }
+
+              const controller = new AbortController();
+
+              const timer = window.setTimeout(
+                () => controller.abort(),
+                45000
+              );
+
+              try {
+                const response = await fetch(route, {
+                  method: "POST",
+                  credentials: "same-origin",
+                  cache: "no-store",
+                  redirect: "error",
+                  referrerPolicy: "no-referrer",
+                  headers: {
+                    "Content-Type": "application/json",
+                    "X-Paisarule-Session-Binding": binding
+                  },
+                  body,
+                  signal: controller.signal
+                });
+
+                if (!response.ok) {
+                  throw Error("DOCUMENT_UPLOAD_FAILED");
+                }
+
+                const text = await response.text();
+
+                if (text.length > 65536) {
+                  throw Error("DOCUMENT_RESPONSE_TOO_LARGE");
+                }
+
+                return JSON.parse(text);
+
+              } finally {
+                window.clearTimeout(timer);
+              }
+            }
+          });
+
+        if (!current()) {
+          throw Error("DOCUMENT_SESSION_CHANGED");
+        }
+
+        const confirmed: DocumentsStudioItem & {
+          mediaId: string;
+          sha256: string;
+        } = {
+          ...item,
+          mediaId: verified.metadata.mediaId,
+          sha256: verified.metadata.sha256,
+          customerId,
+          persistenceMode: "cloud",
+          persisted: true,
+          storageKey: undefined,
+          dataUrl: undefined
+        };
+
+        result[index] = confirmed;
+
+        preparedDocumentRequestsRef.current.delete(requestKey);
+
+        setDocuments([...result]);
+      }
+
+    } catch {
+
+      if (current()) {
+        await finoraWarning(
+          "Document upload not confirmed. Loan Save remains blocked."
+        );
+      }
+
+    } finally {
+
+      documentUploadBusyRef.current = false;
+      setDocumentUploadBusy(false);
+
+      stopFinoraProcessing(progress);
+    }
+  }
+
   useEffect(() => {
 
     cloudSaveMountedRef.current = true;
@@ -2446,7 +2758,7 @@ export function useLoanStudio({
    * No create/save, localStorage or IndexedDB fallback.
    */
 
-  function applyConfirmedCloudLoanDraft(): void {
+  async function applyConfirmedCloudLoanDraft(): Promise<void> {
 
     if (
       !requiresCloudLoanWorkspace() ||
@@ -2520,10 +2832,95 @@ export function useLoanStudio({
     // Validate all fields before mutating UI state.
     // Restore current customer authority, not saved PII.
 
-    suppressNextDraftAutosaveRef.current = true;
+    // PAISARULE T83 - Recover verified server metadata
+    // before applying any recovered workspace fields.
+
+    const recoveryGeneration =
+      cloudRecoveryGenerationRef.current;
+
+    const recoveryScopeKey =
+      cloudCustomerScopeKey;
+
+    const recoveredDocuments =
+      await recoverCloudLoanDocuments({
+
+        draftId: draft.draftId,
+
+        customerId: fields.customerId,
+
+        browserBinding: currentScope.binding,
+      });
+
+    const confirmedSnapshot =
+      coordinator.snapshot();
+
+    if (
+      !cloudSaveMountedRef.current ||
+      !isCurrentCloudRecoveryScope() ||
+      !isCurrentCloudRecoveryOperation(recoveryGeneration) ||
+      cloudExplicitSaveRef.current !== coordinator ||
+      cloudCustomerScopeKey !== recoveryScopeKey ||
+      confirmedSnapshot.state !== "SYNCED" ||
+      confirmedSnapshot.recoveryRequired ||
+      !confirmedSnapshot.draft ||
+      confirmedSnapshot.draft.draftId !== draft.draftId ||
+      confirmedSnapshot.draft.revision !== draft.revision ||
+      confirmedSnapshot.draft.status !== "UNFINISHED" ||
+      recoveredDocuments.draftId !== draft.draftId ||
+      recoveredDocuments.customerId !== fields.customerId ||
+      recoveredDocuments.revision !== draft.revision
+    ) {
+
+      throw Error("CLOUD_DOCUMENT_RECOVERY_CONTEXT_CHANGED");
+    }
+
+    const manifest =
+      (draft.payload as Record<string, unknown>).documents;
+
+    if (!Array.isArray(manifest)) {
+
+      throw Error("INVALID_RECOVERED_DOCUMENT_MANIFEST");
+    }
+
+    const recoveredMediaIds = new Set(
+      recoveredDocuments.documents.map(
+        item => item.mediaId,
+      ),
+    );
+
+    if (
+      manifest.some(
+        item => !recoveredMediaIds.has(item.mediaId),
+      ) ||
+      recoveredDocuments.manifestSyncRequired !==
+        (recoveredDocuments.documents.length !== manifest.length)
+    ) {
+
+      throw Error("CLOUD_DOCUMENT_RECOVERY_MANIFEST_MISMATCH");
+    }
+
+    // PAISARULE T84 - Protect documents while restoring
+    // the confirmed server customer.
+
+    restoredDocumentsCustomerIdRef.current =
+      selectedCustomer?.customerId !== customer.customerId
+        ? customer.customerId
+        : "";
+
+    // Suppress redundant saves only when the recovered
+    // manifest already matches the server draft.
+    // Unsynced verified uploads require synchronization.
+
+    suppressNextDraftAutosaveRef.current =
+      !recoveredDocuments.manifestSyncRequired;
 
     setSelectedCustomer(customer);
-    setDocuments([]);
+
+    // Metadata hydration must not invoke the upload handler.
+    // The documents already exist in verified cloud storage.
+
+    setDocuments(recoveredDocuments.documents);
+
     setLoanBusinessDate(fields.loanBusinessDate);
 
     setLoanAmount(fields.loanAmount);
@@ -2810,7 +3207,7 @@ export function useLoanStudio({
         return;
       }
 
-      applyConfirmedCloudLoanDraft();
+      await applyConfirmedCloudLoanDraft();
 
       setCloudRecoveryState("RESUMED");
 
@@ -2939,7 +3336,7 @@ export function useLoanStudio({
       // User explicitly requested reconciliation
       // and accepted the confirmed server version.
 
-      applyConfirmedCloudLoanDraft();
+      await applyConfirmedCloudLoanDraft();
 
       setCloudRecoveryState("RESUMED");
 
@@ -3126,9 +3523,13 @@ export function useLoanStudio({
       return true;
     }
 
-    // Local documents are not yet connected
-    // to authoritative Cloud document storage.
-    if (documents.length > 0) {
+    // Pending uploads are unsaved work.
+    // Verified cloud documents are checked by the
+    // existing confirmed draft payload comparison.
+    if (
+      documentUploadBusyRef.current ||
+      documents.some(item => !isVerifiedCloudDocument(item))
+    ) {
       return true;
     }
 
@@ -4545,10 +4946,35 @@ export function useLoanStudio({
       return;
     }
 
-    if (documents.length !== 0) {
+    // PAISARULE T85 - Only verified private cloud
+    // documents may enter the existing final commit.
+
+    if (
+      documentUploadBusyRef.current ||
+      documents.some(item => !isVerifiedCloudDocument(item))
+    ) {
 
       await finoraWarning(
-        "Private Loan document verification is not available yet. Your documents have not been discarded."
+        "Document verification is pending. Complete document synchronization before approving this loan."
+      );
+
+      return;
+    }
+
+    const finalDocumentIds = new Set(
+      documents.map(
+        item => (
+          item as DocumentsStudioItem & {
+            mediaId?: string;
+          }
+        ).mediaId,
+      ),
+    );
+
+    if (finalDocumentIds.size !== documents.length) {
+
+      await finoraWarning(
+        "Duplicate document identities detected. Recover the confirmed draft before approving this loan."
       );
 
       return;
@@ -5565,7 +5991,7 @@ Loan Number: ${finalizedLoanNumber}`,
     selectedCustomerPhoto,
 
     documents,
-    setDocuments,
+    setDocuments: (items: DocumentsStudioItem[]) => { void uploadCloudDocumentSelection(items); },
 
     loanCustomerOptions,
 
@@ -5730,7 +6156,7 @@ Loan Number: ${finalizedLoanNumber}`,
     cloudRecoveryReady,
     cloudRecoveryState,
     cloudAutosaveStatus,
-    cloudAutosaveDocumentsPending: documents.length > 0,
+    cloudAutosaveDocumentsPending: documentUploadBusy || documents.some(item => !isVerifiedCloudDocument(item)),
     cloudRecoveryCanResume,
     discoverCloudLoanDraft,
     resumeCloudLoanDraft,

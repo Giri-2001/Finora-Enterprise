@@ -349,8 +349,8 @@ export function createLoanDraftGateway({
 
             const limit=
                 url.pathname.endsWith("/get") ||
-                url.pathname.endsWith("/list") || url.pathname.endsWith("/commit") || url.pathname.endsWith("/recover") || url.pathname.endsWith("/history") || url.pathname.endsWith("/details") || url.pathname.endsWith("/portfolio") || url.pathname.endsWith("/confirmations")
-                    ?1024:MAX_BODY_BYTES;
+                url.pathname.endsWith("/list") || url.pathname.endsWith("/commit") || url.pathname.endsWith("/recover") || url.pathname.endsWith("/history") || url.pathname.endsWith("/details") || url.pathname.endsWith("/portfolio") || url.pathname.endsWith("/confirmations") || url.pathname.endsWith("/document-download") || url.pathname.endsWith("/document-recovery")
+                    ?1024:(url.pathname==="/owner/storage/loans/draft/document-upload", "/owner/storage/loans/draft/document-download", "/owner/storage/loans/draft/document-recovery"?11206656:MAX_BODY_BYTES);
 
             const declared=
                 request.headers.get("content-length");
@@ -480,9 +480,7 @@ export function createLoanDraftGateway({
 
             const bytes=await readBounded(
 
-                upstream.body,
-
-                MAX_RESPONSE_BYTES,
+                upstream.body, url.pathname.endsWith("/document-download") ? 11206656 : MAX_RESPONSE_BYTES,
 
                 controller.signal
             );

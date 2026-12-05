@@ -1,4 +1,12 @@
 import {
+  downloadCloudLoanOriginal,
+} from "../../../storage/adapters/paisaruleCloudLoanDocuments.D521";
+
+import {
+  getPaisaruleVerifiedNumberingScope,
+} from "../../../services/business/businessContextService";
+
+import {
   getLoanDocumentCategoryTitle,
   getLoanDocumentDownloadName,
   getLoanDocumentDisplayTitle,
@@ -45,7 +53,7 @@ import {
 // IMPORTS
 // ============================================================
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { CSSProperties } from "react";
 
@@ -459,6 +467,14 @@ function getDocumentTypeLabel(document: DocumentsStudioItem): string {
 
 type ThemeStyle = CSSProperties & Record<`--${string}`, string>;
 
+// PAISARULE T77A - Server-persisted cloud identity.
+// Optional fields preserve existing legacy document compatibility.
+
+type CloudAwareLoanDocument = DocumentsStudioItem & {
+  mediaId?: string;
+  sha256?: string;
+};
+
 export default function ViewLoanDetails({
   loan,
   onBack,
@@ -576,6 +592,112 @@ export default function ViewLoanDetails({
   const [viewerDocument, setViewerDocument] =
     useState<DocumentsStudioItem | null>(null);
 
+  // PAISARULE T77 - Private Website document lifecycle.
+
+  const privateRequestRef =
+    useRef<AbortController | null>(null);
+
+  const privatePreviewRef =
+    useRef<string | null>(null);
+
+  const privateScopeRef =
+    useRef<string | null>(null);
+
+  const [documentBusy, setDocumentBusy] =
+    useState(false);
+
+  const [documentError, setDocumentError] =
+    useState("");
+
+  const currentLoanRef = useRef(loan);
+
+  currentLoanRef.current = loan;
+
+  function getPrivateScopeKey(): string | null {
+
+    const scope = getPaisaruleVerifiedNumberingScope();
+
+    return scope ? JSON.stringify(scope) : null;
+  }
+
+  function releasePrivatePreview(): void {
+
+    if (privatePreviewRef.current) {
+
+      URL.revokeObjectURL(
+        privatePreviewRef.current,
+      );
+
+      privatePreviewRef.current = null;
+    }
+
+    privateScopeRef.current = null;
+  }
+
+  useEffect(() => {
+
+    function clearPrivateDocument(): void {
+
+      privateRequestRef.current?.abort();
+
+      privateRequestRef.current = null;
+
+      if (privatePreviewRef.current) {
+
+        URL.revokeObjectURL(
+          privatePreviewRef.current,
+        );
+
+        privatePreviewRef.current = null;
+      }
+
+      privateScopeRef.current = null;
+
+      setViewerDocument(null);
+
+      setDocumentBusy(false);
+
+      setDocumentError("");
+    }
+
+    clearPrivateDocument();
+
+    const timer = window.setInterval(() => {
+
+      const expected = privateScopeRef.current;
+
+      if (
+        expected !== null &&
+        getPrivateScopeKey() !== expected
+      ) {
+
+        clearPrivateDocument();
+      }
+
+    }, 500);
+
+    return () => {
+
+      window.clearInterval(timer);
+
+      privateRequestRef.current?.abort();
+
+      privateRequestRef.current = null;
+
+      if (privatePreviewRef.current) {
+
+        URL.revokeObjectURL(
+          privatePreviewRef.current,
+        );
+
+        privatePreviewRef.current = null;
+      }
+
+      privateScopeRef.current = null;
+    };
+
+  }, [loan.id, loan.customerId]);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -618,14 +740,237 @@ export default function ViewLoanDetails({
   // DOCUMENT OPEN
   // ==========================================================
 
-  function handleDocumentOpen(document: DocumentsStudioItem): void {
-    const source = getDocumentSource(document);
+  function isPrivateCloudDocument(
+    document: CloudAwareLoanDocument,
+  ): boolean {
 
-    if (!source) {
+    return document.persistenceMode === "cloud" ||
+      Boolean(document.mediaId);
+  }
+
+  async function handlePrivateDocument(
+    document: CloudAwareLoanDocument,
+    action: "open" | "download",
+  ): Promise<void> {
+
+    if (privateRequestRef.current) {
+
       return;
     }
 
-    // PDF and image documents use the in-app viewer.
+    const scope =
+      getPaisaruleVerifiedNumberingScope();
+
+    const scopeKey =
+      getPrivateScopeKey();
+
+    if (
+      !scope ||
+      !scopeKey ||
+      !loan.id ||
+      !loan.customerId ||
+      typeof document.mediaId !== "string" ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(document.mediaId) ||
+      typeof document.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(document.sha256) ||
+      !Number.isSafeInteger(document.size) ||
+      typeof document.size !== "number" ||
+      document.size < 1 ||
+      document.customerId !== loan.customerId
+    ) {
+
+      setDocumentError(
+        "Private document identity is unavailable. Reopen this loan.",
+      );
+
+      return;
+    }
+
+    // Read the existing verified scope without exposing it
+    // to logs or persistent browser storage.
+
+    const browserBinding = scope.binding;
+
+    if (
+      typeof browserBinding !== "string" ||
+      !/^[a-f0-9]{64}$/.test(browserBinding)
+    ) {
+
+      setDocumentError(
+        "Session verification is unavailable. Please sign in again.",
+      );
+
+      return;
+    }
+
+    const controller = new AbortController();
+
+    privateRequestRef.current = controller;
+
+    releasePrivatePreview();
+
+    setViewerDocument(null);
+
+    privateScopeRef.current = scopeKey;
+
+    setDocumentBusy(true);
+
+    setDocumentError("");
+
+    const expectedLoanId = loan.id;
+
+    const expectedCustomerId = loan.customerId;
+
+    function isCurrent(): boolean {
+
+      return (
+        !controller.signal.aborted &&
+        privateRequestRef.current === controller &&
+        getPrivateScopeKey() === scopeKey &&
+        currentLoanRef.current.id === expectedLoanId &&
+        currentLoanRef.current.customerId === expectedCustomerId
+      );
+    }
+
+    try {
+
+      const result = await downloadCloudLoanOriginal({
+
+        loanId: expectedLoanId,
+
+        customerId: expectedCustomerId,
+
+        mediaId: document.mediaId,
+
+        expectedSha256: document.sha256,
+
+        expectedSize: document.size,
+
+        browserBinding,
+
+      },{
+
+        signal: controller.signal,
+      });
+
+      if (!isCurrent()) {
+
+        return;
+      }
+
+      if (
+        result.originalName !== document.originalName ||
+        result.mimeType !== document.mimeType
+      ) {
+
+        throw new Error(
+          "PRIVATE_DOCUMENT_METADATA_MISMATCH",
+        );
+      }
+
+      const objectUrl =
+        URL.createObjectURL(result.blob);
+
+      if (action === "download") {
+
+        const anchor =
+          window.document.createElement("a");
+
+        try {
+
+          anchor.href = objectUrl;
+
+          anchor.download =
+            getLoanDocumentDownloadName({
+              originalName: result.originalName,
+              name: result.originalName,
+            });
+
+          anchor.style.display = "none";
+
+          window.document.body.appendChild(anchor);
+
+          anchor.click();
+
+        } finally {
+
+          anchor.remove();
+
+          window.setTimeout(() => {
+
+            URL.revokeObjectURL(objectUrl);
+
+          }, 30000);
+        }
+
+      } else {
+
+        privatePreviewRef.current = objectUrl;
+
+        privateScopeRef.current = scopeKey;
+
+        setViewerDocument({
+
+          ...document,
+
+          url: objectUrl,
+
+          dataUrl: undefined,
+        });
+      }
+
+    } catch {
+
+      if (isCurrent()) {
+
+        setDocumentError(
+          "Unable to open or download the original document. Please try again.",
+        );
+      }
+
+    } finally {
+
+      if (
+        privateRequestRef.current === controller
+      ) {
+
+        privateRequestRef.current = null;
+
+        setDocumentBusy(false);
+
+        if (!privatePreviewRef.current) {
+
+          privateScopeRef.current = null;
+        }
+      }
+    }
+  }
+
+  function handleDocumentOpen(document: DocumentsStudioItem): void {
+
+    if (documentBusy) {
+
+      return;
+    }
+
+    if (isPrivateCloudDocument(document)) {
+
+      void handlePrivateDocument(
+        document,
+        "open",
+      );
+
+      return;
+    }
+
+    const source = getDocumentSource(document);
+
+    if (!source) {
+
+      return;
+    }
+
+    releasePrivatePreview();
 
     setViewerDocument(document);
   }
@@ -635,6 +980,10 @@ export default function ViewLoanDetails({
   // ==========================================================
 
   function closeDocumentViewer(): void {
+    privateRequestRef.current?.abort();
+    privateRequestRef.current = null;
+    releasePrivatePreview();
+    setDocumentBusy(false);
     setViewerDocument(null);
   }
 
@@ -1185,6 +1534,27 @@ export default function ViewLoanDetails({
               </span>
             </div>
 
+            {documentBusy && (
+              <div
+                role="status"
+                style={documentTypeStyle}
+              >
+                Loading original document...
+              </div>
+            )}
+
+            {documentError && (
+              <div
+                role="alert"
+                style={{
+                  ...documentTypeStyle,
+                  color: COLORS.danger,
+                }}
+              >
+                {documentError}
+              </div>
+            )}
+
             {documents.length === 0 ? (
               <div style={documentEmptyStyle}>
                 No loan documents are currently stored for this loan.
@@ -1195,7 +1565,9 @@ export default function ViewLoanDetails({
                 style={documentGalleryGridStyle}
               >
                 {documents.map((document) => {
-                  const source = getDocumentSource(document);
+                  const source = isPrivateCloudDocument(document)
+                    ? ""
+                    : getDocumentSource(document);
 
                   const typeLabel = getDocumentTypeLabel(document);
 
@@ -1203,6 +1575,7 @@ export default function ViewLoanDetails({
                     <article key={document.id} style={documentCardStyle}>
                       <button
                         type="button"
+                        disabled={documentBusy}
                         onClick={() => handleDocumentOpen(document)}
                         style={documentPreviewStyle}
                         aria-label={`Open ${getLoanDocumentDownloadName(document)}`}
@@ -1235,11 +1608,31 @@ export default function ViewLoanDetails({
 
                         <button
                           type="button"
-                          onClick={() => handleDocumentOpen(document)}
+                          disabled={documentBusy}
+                        onClick={() => handleDocumentOpen(document)}
                           style={documentOpenButtonStyle}
                         >
                           {document.type === "pdf" ? "Open PDF" : "View"}
                         </button>
+
+                        {isPrivateCloudDocument(document) && (
+                          <button
+                            type="button"
+                            disabled={documentBusy}
+                            onClick={() => {
+                              void handlePrivateDocument(
+                                document,
+                                "download",
+                              );
+                            }}
+                            style={{
+                              ...documentOpenButtonStyle,
+                              marginTop: "6px",
+                            }}
+                          >
+                            Download Original
+                          </button>
+                        )}
                       </div>
                     </article>
                   );

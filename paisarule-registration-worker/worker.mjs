@@ -1,4 +1,14 @@
 import {
+    createLoanDocumentStorageRuntime,
+    isLoanDocumentStorageRoute
+} from "./paisaruleLoanDocumentStorageRuntime.D521.mjs";
+
+export {LoanDocumentStorageNonceD521}
+    from "./paisaruleLoanDocumentStorageRuntime.D521.mjs";
+
+const PR_LOAN_DOCUMENT_STORAGE_SOURCE_APPROVED=false;
+
+import {
     createPrivatePhotoGateway
 } from "./paisarulePrivatePhotoGateway.D521.mjs";
 
@@ -117,6 +127,14 @@ export default {
     ...previousPhotoFallback,
 
     fetch(request,env,ctx) {
+
+        if(isLoanDocumentStorageRoute(new URL(request.url).pathname)){
+            const runtime=createLoanDocumentStorageRuntime({
+                env,
+                sourceApproved:PR_LOAN_DOCUMENT_STORAGE_SOURCE_APPROVED
+            });
+            return runtime.handle(request);
+        }
 
         if(isLoanDraftRoute(new URL(request.url).pathname)){
 
