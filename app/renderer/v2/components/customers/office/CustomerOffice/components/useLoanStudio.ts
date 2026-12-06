@@ -1720,6 +1720,7 @@ export function useLoanStudio({
     setCloudStatisticsResult
   ] = useState<{
     key: string;
+    nextLoanNumber?: string | null;
     state: "LOADING" | "READY" | "ERROR";
     values: {
       totalLoans: number;
@@ -1802,6 +1803,7 @@ export function useLoanStudio({
         const pageSize = 7;
 
         let complete = false;
+        let nextLoanNumber: string | null | undefined;
 
         // A Customer sequence supports at most
         // 999 issued Loan Numbers.
@@ -1853,6 +1855,16 @@ export function useLoanStudio({
             !Array.isArray(history.loans)
           ) {
             throw Error("INVALID_STATISTICS_HISTORY");
+          }
+
+          if (page === 1) {
+            const preview = history.nextLoanNumber;
+            nextLoanNumber =
+              typeof preview === "string"
+                ? preview
+                : preview === null
+                  ? null
+                  : undefined;
           }
 
           for (const raw of history.loans) {
@@ -1916,6 +1928,7 @@ export function useLoanStudio({
           setCloudStatisticsResult({
             key: requestKey,
             state: "READY",
+            nextLoanNumber,
             values: {
               totalLoans: seen.size,
               activeLoans,
@@ -6019,7 +6032,15 @@ Loan Number: ${finalizedLoanNumber}`,
     activeCustomerName,
     activeCustomerPhone,
 
-    loanNumberPreview,
+    loanNumberPreview: cloudStatisticsEnabled
+      ? (
+          cloudStatisticsKey &&
+          cloudStatisticsResult?.key === cloudStatisticsKey &&
+          cloudStatisticsResult.state === "READY"
+            ? cloudStatisticsResult.nextLoanNumber ?? ""
+            : ""
+        )
+      : loanNumberPreview,
 
     step,
     setStep,

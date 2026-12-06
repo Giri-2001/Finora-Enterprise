@@ -245,9 +245,54 @@ function createLoanReadRepository({
             .slice(0,input.pageSize)
             .map(validateStoredLoan);
 
+
+        // PAISARULE T140 - Read-only numbering preview.
+        const numbering=await client.query(`
+            SELECT GREATEST(
+                COALESCE((
+                    SELECT max(last_issued_number)
+                    FROM public.paisarule_loan_series
+                    WHERE owner_id=$1
+                      AND business_id=$2
+                      AND branch_id=$3
+                      AND customer_id=$4
+                ),0),
+                COALESCE((
+                    SELECT max(right(loan_number,3)::integer)
+                    FROM public.paisarule_loans
+                    WHERE owner_id=$1
+                      AND business_id=$2
+                      AND branch_id=$3
+                      AND customer_id=$4
+                      AND loan_number ~
+                        '^(PAISA|FIN)-LOAN-([A-Z0-9]+-){0,2}[0-9]{6}-[0-9]{3}$'
+                ),0)
+            ) AS highest
+        `,[...tenant,input.customerId]);
+
+        const highestSequence=Number(
+            numbering.rows[0]?.highest
+        );
+
+        if (
+            !Number.isSafeInteger(highestSequence) ||
+            highestSequence<0 ||
+            highestSequence>999
+        ) {
+            fail("INVALID_LOAN_SEQUENCE");
+        }
+
+        const nextLoanNumber=
+            highestSequence===999
+                ? null
+                : "PAISA-LOAN-"+
+                    input.customerId.slice(-6)+"-"+
+                    String(highestSequence+1).padStart(3,"0");
+
         return {
 
             customerId:input.customerId,
+            nextLoanNumber,
 
             page:input.page,
 

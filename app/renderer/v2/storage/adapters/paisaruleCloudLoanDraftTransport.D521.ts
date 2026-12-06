@@ -732,13 +732,41 @@ function validateServerResponse(
 
     const history = object(data.history);
 
-    exactKeys(history, [
+    const historyKeys = [
       "customerId",
       "page",
       "pageSize",
       "hasMore",
       "loans"
-    ]);
+    ];
+
+    if (
+      Object.prototype.hasOwnProperty.call(
+        history, "nextLoanNumber"
+      )
+    ) {
+      historyKeys.push("nextLoanNumber");
+
+      const number = history.nextLoanNumber;
+
+      if (
+        number !== null &&
+        (
+          typeof number !== "string" ||
+          !/^PAISA-LOAN-\d{6}-\d{3}$/.test(number) ||
+          typeof submitted.customerId !== "string" ||
+          !number.startsWith(
+            "PAISA-LOAN-" +
+            submitted.customerId.slice(-6) + "-"
+          ) ||
+          number.endsWith("-000")
+        )
+      ) {
+        throw Error("INVALID_LOAN_NUMBER_PREVIEW");
+      }
+    }
+
+    exactKeys(history, historyKeys);
 
     validateCloudReadCustomerId(history.customerId);
 
