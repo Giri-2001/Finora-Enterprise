@@ -1,4 +1,5 @@
-﻿// ============================================================
+import { subscribePaisaruleBusinessFocusRefresh } from "../../../utils/paisaruleBusinessFocusRefresh";
+// ============================================================
 // FINORA ENTERPRISE OS™
 //
 // COLLECTION STUDIO™
@@ -115,6 +116,7 @@
 
 import { Capacitor } from "@capacitor/core";
 import { useEffect, useState } from "react";
+import { createVerifiedCollectionTransport } from "../../../storage/adapters/paisaruleCloudCollectionTransport.D521";
 
 import { LockKeyhole } from "lucide-react";
 
@@ -127,10 +129,11 @@ import { collectionSystemGeneratedStyles } from "./CollectionSystemGenerated.sty
 import { useCollectionController } from "../controller";
 
 import {
-  fetchLoan,
-  fetchLoanContractualInterest,
-  fetchLoanPrincipalDue,
-} from "../../../services/loan/loanService";
+  collectionFinancialScopeKey,
+  fetchCollectionCloudLoan,
+  originalPrincipalDueFromLoan,
+  originalContractualInterestFromLoan,
+} from "../../../services/loan/collectionCloudFinancialReader.D521";
 
 import { loadCollections } from "../../../services/collection/collectionService";
 import { formatCurrency } from "../../../utils/currency/formatCurrency";
@@ -597,6 +600,114 @@ function resolveNextPremiumCycleDate(
  * Penalty rows already carrying a recorded penalty are historical
  * collections, not a second unpaid charge.
  */
+// PAISARULE_R199B_R88E_PENDING_PENALTY
+// Loan-level pending penalty, independent of EMI selection.
+// Display only; never authorizes financial persistence.
+function calculatePendingSchedulePenalty(
+  meta: PremiumScheduleMeta | null,
+  businessDateValue: string,
+): number | null {
+  const date = parseCalendarDate(businessDateValue);
+
+  if (!meta || !date || meta.rows.length === 0) {
+    return null;
+  }
+
+  const businessKey = formatCalendarKey(date);
+  const lateFee = Math.round(meta.lateFee * 100);
+
+  if (!Number.isSafeInteger(lateFee) || lateFee < 0) {
+    return null;
+  }
+
+  let total = 0;
+
+  for (const row of meta.rows) {
+    const status = row.status.trim().toLowerCase();
+
+    const settled =
+      status === "paid" ||
+      status === "overdue paid" ||
+      status === "preclosed";
+
+    const assessed = Math.round(row.penaltyAmount * 100);
+    const amount = Math.round(row.installmentAmount * 100);
+    const paid = Math.round(row.paidAmount * 100);
+    const waived = Math.round(row.waivedAmount * 100);
+
+    if (
+      ![assessed, amount, paid, waived].every(
+        value => Number.isSafeInteger(value) && value >= 0
+      ) ||
+      paid + waived > amount
+    ) {
+      return null;
+    }
+
+    if (assessed > 0) {
+      if (
+        row.penaltyPaidAmount === null ||
+        row.penaltyWaivedAmount === null
+      ) {
+        // Do not re-assess proven settled legacy EMI debt.
+        if (settled && paid + waived === amount) {
+          continue;
+        }
+
+        return null;
+      }
+
+      const penaltyPaid = Math.round(
+        row.penaltyPaidAmount * 100
+      );
+
+      const penaltyWaived = Math.round(
+        row.penaltyWaivedAmount * 100
+      );
+
+      if (
+        ![penaltyPaid, penaltyWaived].every(
+          value => Number.isSafeInteger(value) && value >= 0
+        ) ||
+        penaltyPaid + penaltyWaived > assessed
+      ) {
+        return null;
+      }
+
+      const residual =
+        assessed - penaltyPaid - penaltyWaived;
+
+      if (settled && residual !== 0) {
+        return null;
+      }
+
+      total += residual;
+
+    } else {
+      if (
+        (row.penaltyPaidAmount ?? 0) > 0 ||
+        (row.penaltyWaivedAmount ?? 0) > 0
+      ) {
+        return null;
+      }
+
+      if (
+        !settled &&
+        paid + waived < amount &&
+        row.dueDate < businessKey
+      ) {
+        total += lateFee;
+      }
+    }
+
+    if (!Number.isSafeInteger(total)) {
+      return null;
+    }
+  }
+
+  return total / 100;
+}
+
 function calculateCycleCloseAmount(
   meta: PremiumScheduleMeta | null,
   businessDateValue: string,
@@ -898,211 +1009,415 @@ export default function CollectionSystemGenerated() {
       );
     };
   }, [reviewData.loanId]);
-  const [
-    authoritativePrincipalDue,
-    setAuthoritativePrincipalDue,
-  ] = useState<number | null>(null);
+  // PAISARULE T154-R165
+  // One scoped Cloud Loan snapshot supplies the existing
+  // principal, interest and premium schedule calculations.
 
-  const [
-    contractualInterestCap,
-    setContractualInterestCap,
-  ] = useState<number | null>(null);
+  const financialLoanId =
+    String(reviewData.loanId ?? "").trim();
 
-  // ==========================================================
-  // LOAD AUTHORITATIVE PRINCIPAL DUE
-  // ==========================================================
+  const financialCustomerId =
+    String(reviewData.customerId ?? "").trim();
 
-  useEffect(() => {
-    let cancelled = false;
+  const financialScope =
+    collectionFinancialScopeKey();
 
-    const loanId =
-      String(reviewData.loanId ?? "").trim();
+  const financialKey = JSON.stringify([
+    financialScope,
+    financialCustomerId,
+    financialLoanId
+  ]);
 
-    async function refreshPrincipalDue(): Promise<void> {
-      if (!loanId) {
-        if (!cancelled) {
-          setAuthoritativePrincipalDue(null);
-          setContractualInterestCap(null);
-        }
+  const [financialSnapshot,setFinancialSnapshot] =
+    useState<{
+      key:string;
+      principalDue:number;
+      contractualInterest:number;
+      premiumScheduleMeta:PremiumScheduleMeta | null;
+    } | null>(null);
 
-        return;
-      }
+  const activeFinancialSnapshot =
+    financialSnapshot?.key===financialKey &&
+    financialScope
+      ? financialSnapshot
+      : null;
 
-      try {
-        const [
-          principalDue,
-          contractualInterest,
-        ] = await Promise.all([
-          fetchLoanPrincipalDue(loanId),
-          fetchLoanContractualInterest(loanId),
-        ]);
+  // PAISARULE_R88H13T3A_SERVER_CLOSING_CARD
+  // Preview only. Never authorizes a financial save.
 
-        if (cancelled) {
-          return;
-        }
+  const closingDate =
+    String(reviewData.receiptDate ?? "").trim();
 
-        setAuthoritativePrincipalDue(
-          typeof principalDue === "number" &&
-          Number.isFinite(principalDue)
-            ? principalDue
-            : null,
-        );
+  const closingOutstanding =
+    reviewData.outstandingBalance;
 
-        setContractualInterestCap(
-          typeof contractualInterest === "number" &&
-          Number.isFinite(contractualInterest)
-            ? Math.max(0, contractualInterest)
-            : null,
-        );
-      } catch (error) {
-        console.error(
-          "FINORA PRINCIPAL DUE REFRESH FAILED:",
-          error,
-        );
+  const [closingRefresh,setClosingRefresh]=
+    useState(0);
 
-        if (!cancelled) {
-          setAuthoritativePrincipalDue(null);
-          setContractualInterestCap(null);
-        }
-      }
-    }
-
-    void refreshPrincipalDue();
-
-    function handleFinancialRefresh(): void {
-      void refreshPrincipalDue();
-    }
-
-    window.addEventListener(
-      "FINORA_LOAN_UPDATED",
-      handleFinancialRefresh,
+  const closingEligible=
+    Boolean(
+      financialScope &&
+      financialLoanId &&
+      financialCustomerId &&
+      closingDate &&
+      typeof closingOutstanding==="number" &&
+      Number.isFinite(closingOutstanding) &&
+      closingOutstanding>0
     );
 
-    window.addEventListener(
-      "FINORA_COLLECTION_UPDATED",
-      handleFinancialRefresh,
-    );
+  const closingKey=JSON.stringify([
+    financialKey,
+    closingDate,
+    closingOutstanding,
+    closingRefresh
+  ]);
 
-    return () => {
-      cancelled = true;
+  const [closingQuote,setClosingQuote]=
+    useState<{
+      key:string;
+      amount:number | null;
+      status:"ready" | "unavailable";
+    } | null>(null);
 
-      window.removeEventListener(
-        "FINORA_LOAN_UPDATED",
-        handleFinancialRefresh,
-      );
+  useEffect(()=>{
 
-      window.removeEventListener(
-        "FINORA_COLLECTION_UPDATED",
-        handleFinancialRefresh,
-      );
+    let closingQueued=false;
+    let closingDisposed=false;
+
+    // PAISARULE_R88H13T18C
+    const refresh=()=>{
+
+      if(closingDisposed || closingQueued)return;
+
+      setClosingQuote(null);
+      closingQueued=true;
+
+      queueMicrotask(()=>{
+        closingQueued=false;
+
+        if(!closingDisposed){
+          setClosingRefresh(value=>value+1);
+        }
+      });
     };
-  }, [reviewData.loanId]);
 
+    const events=[
+      "FINORA_LOAN_UPDATED",
+      "FINORA_COLLECTION_UPDATED",
+      "PAISARULE_COLLECTION_BRAND_REFRESH",
+      "FINORA_COLLECTION_FORM_RESET",
+      "online"
+    ];
 
-  // ==========================================================
-  // PREMIUM READ-ONLY SCHEDULE SNAPSHOT
-  // ==========================================================
-  //
-  // IMPORTANT:
-  //
-  // - Read only.
-  // - No Loan mutation.
-  // - No Collection mutation.
-  // - No schedule generation.
-  // - No persistence.
-  //
-  // Used only for:
-  //
-  //   Final EMI Date
-  //   Close Today
-  //   Close By Next Cycle
-  //   Discount Eligible
-  //   Overdue Interest
-  //
-  // ==========================================================
+    for(const event of events){
+      window.addEventListener(event,refresh);
+    }
 
-  const [
-    premiumScheduleMeta,
-    setPremiumScheduleMeta,
-  ] =
-    useState<PremiumScheduleMeta | null>(
-      null,
-    );
+    const disposeFocus=
+      subscribePaisaruleBusinessFocusRefresh(refresh);
 
-  useEffect(() => {
-    let cancelled = false;
+    return ()=>{ closingDisposed=true;
+      for(const event of events){
+        window.removeEventListener(event,refresh);
+      }
 
-    const loanId =
-      String(
-        reviewData.loanId ?? "",
-      ).trim();
+      disposeFocus();
+    };
 
-    async function refreshPremiumSchedule(): Promise<void> {
-      if (!loanId) {
-        if (!cancelled) {
-          setPremiumScheduleMeta(null);
+  },[]);
+
+  useEffect(()=>{
+
+    let cancelled=false;
+
+    const controller=new AbortController();
+
+    setClosingQuote(null);
+
+    if(!closingEligible){
+      return;
+    }
+
+    const isCurrent=()=>
+      !cancelled &&
+      !controller.signal.aborted &&
+      collectionFinancialScopeKey()===financialScope;
+
+    async function loadClosingQuote(){
+
+      try{
+
+        const result=await
+          createVerifiedCollectionTransport().quote({
+
+            loanId:financialLoanId,
+
+            receiptDate:closingDate,
+
+            mode:"DAILY_CLOSING",
+
+            selectedEmiNumbers:[],
+
+            discountAmount:0
+
+          },controller.signal);
+
+        if(!isCurrent())return;
+
+        if(
+          result.httpStatus!==200 ||
+          result.data.success!==true
+        ){
+          throw Error("CLOSING_QUOTE_UNAVAILABLE");
         }
 
+        const q=result.data.quote as Record<string,unknown>;
+
+        if(
+          q.mode!=="DAILY_CLOSING" ||
+          q.previewOnly!==true ||
+          q.loanId!==financialLoanId ||
+          q.receiptDate!==closingDate ||
+          q.collectionDate!==closingDate ||
+          q.outstanding!==closingOutstanding ||
+          typeof q.revision!=="string" ||
+          !/^[1-9][0-9]*$/.test(q.revision) ||
+          typeof q.totalPayable!=="number" ||
+          !Number.isSafeInteger(q.totalPayable) ||
+          q.totalPayable<=0
+        ){
+          throw Error("CLOSING_QUOTE_IDENTITY_MISMATCH");
+        }
+
+        setClosingQuote({
+          key:closingKey,
+          amount:q.totalPayable,
+          status:"ready"
+        });
+
+      }catch{
+
+        if(isCurrent()){
+
+          setClosingQuote({
+            key:closingKey,
+            amount:null,
+            status:"unavailable"
+          });
+        }
+      }
+    }
+
+    void loadClosingQuote();
+
+    return ()=>{
+      cancelled=true;
+      controller.abort();
+    };
+
+  },[closingKey,closingEligible]);
+
+  const activeClosingQuote=
+    closingEligible &&
+    closingQuote?.key===closingKey
+      ? closingQuote
+      : null;
+
+  const closingAmountDisplay=
+    !closingEligible
+      ? "--"
+      : activeClosingQuote?.status==="ready" &&
+        activeClosingQuote.amount!==null
+        ? currency(activeClosingQuote.amount)
+        : activeClosingQuote?.status==="unavailable"
+          ? "Unavailable"
+          : "Loading...";
+
+  const authoritativePrincipalDue =
+    activeFinancialSnapshot?.principalDue ?? null;
+
+  const contractualInterestCap =
+    activeFinancialSnapshot?.contractualInterest ?? null;
+
+  const premiumScheduleMeta =
+    activeFinancialSnapshot?.premiumScheduleMeta ?? null;
+
+  useEffect(()=>{
+
+    let disposed=false;
+
+    let requestSerial=0;
+
+    let controller:AbortController | null=null;
+
+    async function refreshFinancialSnapshot():Promise<void>{
+
+      const serial=++requestSerial;
+
+      controller?.abort();
+
+      controller=new AbortController();
+
+      const signal=controller.signal;
+
+      setFinancialSnapshot(null);
+
+      if(
+        !financialScope ||
+        !financialLoanId ||
+        !financialCustomerId
+      ){
         return;
       }
 
-      try {
-        const loan =
-          await fetchLoan(
-            loanId,
+      function isCurrent():boolean{
+
+        return (
+          !disposed &&
+          !signal.aborted &&
+          serial===requestSerial &&
+          collectionFinancialScopeKey()===financialScope
+        );
+      }
+
+      try{
+
+        const loan=await fetchCollectionCloudLoan(
+          financialLoanId,
+          signal
+        );
+
+        if(!isCurrent())return;
+
+        if(
+          !loan ||
+          loan.id!==financialLoanId ||
+          loan.customerId!==financialCustomerId
+        ){
+
+          throw Error(
+            "COLLECTION_FINANCIAL_IDENTITY_MISMATCH"
           );
-
-        if (cancelled) {
-          return;
         }
 
-        setPremiumScheduleMeta(
-          resolvePremiumScheduleMeta(
-            loan,
-          ),
-        );
-      } catch (error) {
-        console.error(
-          "PAISARULE PREMIUM SCHEDULE REFRESH FAILED:",
-          error,
+        const principalDue=
+          originalPrincipalDueFromLoan(loan);
+
+        const contractualInterest=
+          originalContractualInterestFromLoan(loan);
+
+        const schedule=
+          resolvePremiumScheduleMeta(loan);
+
+        if(
+          typeof principalDue!=="number" ||
+          !Number.isFinite(principalDue) ||
+          principalDue<0 ||
+          typeof contractualInterest!=="number" ||
+          !Number.isFinite(contractualInterest) ||
+          contractualInterest<0 ||
+          !schedule ||
+          schedule.rows.length===0
+        ){
+
+          throw Error(
+            "COLLECTION_FINANCIAL_SNAPSHOT_INVALID"
+          );
+        }
+
+        if(!isCurrent())return;
+
+        setFinancialSnapshot({
+
+          key:financialKey,
+
+          principalDue,
+
+          contractualInterest,
+
+          premiumScheduleMeta:schedule
+
+        });
+
+        console.info(
+          "PAISARULE_COLLECTION_FINANCIAL_READ_PASS"
         );
 
-        if (!cancelled) {
-          setPremiumScheduleMeta(null);
+      }catch{
+
+        if(isCurrent()){
+
+          setFinancialSnapshot(null);
+
+          console.warn(
+            "PAISARULE_COLLECTION_FINANCIAL_READ_FAILED"
+          );
         }
       }
     }
 
-    void refreshPremiumSchedule();
+    let financialQueued=false;
 
-    function handlePremiumRefresh(): void {
-      void refreshPremiumSchedule();
+    function refresh():void{
+
+      if(disposed || financialQueued)return;
+
+      financialQueued=true;
+
+      queueMicrotask(()=>{
+        financialQueued=false;
+
+        if(!disposed){
+          void refreshFinancialSnapshot();
+        }
+      });
     }
 
+    refresh();
+
     window.addEventListener(
-      "FINORA_LOAN_UPDATED",
-      handlePremiumRefresh,
+      "FINORA_LOAN_UPDATED",refresh
     );
 
     window.addEventListener(
-      "FINORA_COLLECTION_UPDATED",
-      handlePremiumRefresh,
+      "FINORA_COLLECTION_UPDATED",refresh
     );
 
-    return () => {
-      cancelled = true;
+    const disposeBusinessFocus_refresh = subscribePaisaruleBusinessFocusRefresh(refresh);
+
+    window.addEventListener(
+      "online",refresh
+    );
+
+    return ()=>{
+
+      disposed=true;
+
+      requestSerial++;
+
+      controller?.abort();
 
       window.removeEventListener(
-        "FINORA_LOAN_UPDATED",
-        handlePremiumRefresh,
+        "FINORA_LOAN_UPDATED",refresh
       );
 
       window.removeEventListener(
-        "FINORA_COLLECTION_UPDATED",
-        handlePremiumRefresh,
+        "FINORA_COLLECTION_UPDATED",refresh
+      );
+
+      disposeBusinessFocus_refresh();
+
+      window.removeEventListener(
+        "online",refresh
       );
     };
-  }, [reviewData.loanId]);
+
+  },[
+    financialScope,
+    financialLoanId,
+    financialCustomerId,
+    financialKey
+  ]);
 
   // ==========================================================
   // ORIGINAL PRINCIPAL
@@ -1226,9 +1541,22 @@ export default function CollectionSystemGenerated() {
   // LATE FEE
   // ==========================================================
 
-  const lateFee = loanClosed
-    ? 0
-    : roundFinancialValue(safeFinancialNumber(reviewData.penaltyAmount));
+  // PAISARULE_R199B_R88E_LOAN_PENDING_DISPLAY
+  const pendingSchedulePenalty = !activeFinancialSnapshot
+    ? null
+    : loanClosed
+      ? 0
+      : calculatePendingSchedulePenalty(
+          premiumScheduleMeta,
+          reviewData.receiptDate,
+        );
+
+  // PAISARULE_R199B_R88G3B
+  // Presentation-only penalty authority.
+  // Never derive a loan payoff from the current
+  // transaction's received penalty.
+  const preclosePreviewPenalty =
+    pendingSchedulePenalty;
 
   // ==========================================================
   // GENERATED TOTAL
@@ -1390,27 +1718,47 @@ export default function CollectionSystemGenerated() {
    * - future / unearned contractual interest
    * + post-maturity overdue interest.
    */
+  // PAISARULE_R88G3B_PREVIEW_CALCULATION
+  // Post-maturity settlement may include additional
+  // cycles. Require the server quote for that case.
+  const closePreviewAvailable =
+    loanClosed ||
+    (
+      Boolean(activeFinancialSnapshot) &&
+      preclosePreviewPenalty !== null &&
+      Number.isFinite(preclosePreviewPenalty) &&
+      preclosePreviewPenalty >= 0 &&
+      overdueDaysToday === 0
+    );
+
   const minimumCloseToday =
     loanClosed
       ? 0
-      : roundFinancialValue(
-          principalDue +
-            overdueInterest +
-            lateFee,
-        );
+      : !closePreviewAvailable ||
+          preclosePreviewPenalty === null
+        ? null
+        : roundFinancialValue(
+            principalDue +
+              overdueInterest +
+              preclosePreviewPenalty,
+          );
 
   const closeToday =
     loanClosed
       ? 0
-      : roundFinancialValue(
-          Math.max(
-            minimumCloseToday,
-            currentOutstanding -
-              unearnedInterestToday +
-              overdueInterest +
-              lateFee,
-          ),
-        );
+      : minimumCloseToday === null ||
+          preclosePreviewPenalty === null
+        ? null
+        : roundFinancialValue(
+            Math.max(
+              minimumCloseToday,
+              currentOutstanding -
+                unearnedInterestToday +
+                overdueInterest +
+                preclosePreviewPenalty,
+            ),
+          );
+  // PAISARULE_R88G3B_PREVIEW_CALCULATION_END
 
 
 
@@ -1541,8 +1889,7 @@ export default function CollectionSystemGenerated() {
     // PAISARULE_C143_R4_IMMEDIATE_PRECLOSE_QUOTE
     // Preclose uses the amount required to close on the selected
     // Collection Date. EMI Cycle Closure remains informational.
-    const validAmount =
-      Number.isFinite(closeToday) &&
+    const validAmount = closeToday !== null && Number.isFinite(closeToday) &&
       closeToday >= 0 &&
       Number.isSafeInteger(Math.round(closeToday * 100)) &&
       Math.abs(
@@ -1551,6 +1898,7 @@ export default function CollectionSystemGenerated() {
       ) < 0.000001;
 
     const amount =
+      activeFinancialSnapshot &&
       loanId &&
       /^\d{4}-\d{2}-\d{2}$/.test(receiptDate) &&
       validAmount
@@ -1563,10 +1911,7 @@ export default function CollectionSystemGenerated() {
           loanId,
           receiptDate,
           amount,
-          penaltyIncluded:
-            amount === null
-              ? null
-              : lateFee,
+          penaltyIncluded: amount === null ? null : preclosePreviewPenalty,
         },
       }),
     );
@@ -1574,8 +1919,9 @@ export default function CollectionSystemGenerated() {
     reviewData.loanId,
     reviewData.receiptDate,
     closeToday,
-    lateFee,
+    preclosePreviewPenalty,
     quoteRequestEpoch,
+    activeFinancialSnapshot,
   ]);
 
   // ==========================================================
@@ -1628,7 +1974,7 @@ export default function CollectionSystemGenerated() {
           </span>
 
           <strong style={collectionSystemGeneratedStyles.financialValue}>
-            {currency(principalDue)}
+            {activeFinancialSnapshot ? currency(principalDue) : "--"}
           </strong>
         </div>
 
@@ -1656,7 +2002,7 @@ export default function CollectionSystemGenerated() {
           </span>
 
           <strong style={collectionSystemGeneratedStyles.financialValue}>
-            {currency(accruedInterest)}
+            {activeFinancialSnapshot && reviewData.receiptDate ? currency(accruedInterest) : "--"}
           </strong>
         </div>
 
@@ -1699,7 +2045,7 @@ export default function CollectionSystemGenerated() {
           </span>
 
           <strong style={collectionSystemGeneratedStyles.financialValue}>
-            {closeByNextCycle === null ? "--" : currency(closeByNextCycle)}
+            {!activeFinancialSnapshot || !reviewData.receiptDate || closeByNextCycle === null ? "--" : currency(closeByNextCycle)}
           </strong>
         </div>
 
@@ -1713,7 +2059,7 @@ export default function CollectionSystemGenerated() {
           </span>
 
           <strong style={collectionSystemGeneratedStyles.financialValue}>
-            {currency(overdueInterest)}
+            {activeFinancialSnapshot && reviewData.receiptDate ? currency(overdueInterest) : "--"}
           </strong>
         </div>
 
@@ -1723,11 +2069,11 @@ export default function CollectionSystemGenerated() {
 
         <div style={collectionSystemGeneratedStyles.financialRow}>
           <span style={collectionSystemGeneratedStyles.financialLabel}>
-            Late Fee / Penalty
+            Pending Late Fee / Penalty
           </span>
 
           <strong style={collectionSystemGeneratedStyles.financialValue}>
-            {currency(lateFee)}
+            {pendingSchedulePenalty === null ? "Unavailable" : `₹ ${pendingSchedulePenalty.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}
           </strong>
         </div>
       </div>
@@ -1754,6 +2100,29 @@ export default function CollectionSystemGenerated() {
 
           <span style={collectionSystemGeneratedStyles.generatedTotalLabel}>
             Final EMI: {formatPremiumDate(finalEmiDate)}
+          </span>
+        </div>
+      </div>
+
+      {/* PAISARULE_R88H13T3A_CLOSING_CARD */}
+      <div style={collectionSystemGeneratedStyles.generatedTotal}>
+        <span style={collectionSystemGeneratedStyles.generatedTotalLabel}>
+          Loan Closing Amount
+        </span>
+
+        <div
+          style={{
+            display: "grid",
+            justifyItems: "end",
+            gap: "6px",
+          }}
+        >
+          <strong style={collectionSystemGeneratedStyles.generatedTotalValue} aria-live="polite">
+            {closingAmountDisplay}
+          </strong>
+
+          <span style={collectionSystemGeneratedStyles.generatedTotalLabel}>
+            Closing Date: {formatPremiumDate(closingDate)}
           </span>
         </div>
       </div>

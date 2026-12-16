@@ -49,6 +49,7 @@ import {
   CategoryGallery,
   DocumentViewer,
   EvidencePreview,
+  VerifiedEvidenceCounter,
   RenameDialog,
 } from "./DocumentsStudio.parts";
 
@@ -73,7 +74,7 @@ import {
 ========================================================== */
 
 const ACCEPTED_TYPES =
-  "image/jpeg,image/png,image/webp,image/gif,application/pdf";
+  "image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf";
 
 /* ==========================================================
    PUBLIC TYPE RE-EXPORTS
@@ -120,6 +121,81 @@ function readFileAsDataUrl(file: File): Promise<string> {
 /* ==========================================================
    COMPONENT
 ========================================================== */
+
+async function normalizeCloudDocumentFilename(
+  file: File
+): Promise<string> {
+  const bytes = new Uint8Array(
+    await file.slice(0, 16).arrayBuffer()
+  );
+
+  const starts = (
+    values: number[],
+    offset = 0
+  ) =>
+    bytes.length >= offset + values.length &&
+    values.every((value, index) =>
+      bytes[offset + index] === value
+    );
+
+  let extension: string;
+  let detectedMime: string;
+
+  if (starts([255, 216, 255])) {
+    extension = "jpg";
+    detectedMime = "image/jpeg";
+  } else if (
+    starts([137, 80, 78, 71, 13, 10, 26, 10])
+  ) {
+    extension = "png";
+    detectedMime = "image/png";
+  } else if (
+    starts([82, 73, 70, 70]) &&
+    starts([87, 69, 66, 80], 8)
+  ) {
+    extension = "webp";
+    detectedMime = "image/webp";
+  } else if (starts([37, 80, 68, 70, 45])) {
+    extension = "pdf";
+    detectedMime = "application/pdf";
+  } else {
+    throw new Error(
+      "Unsupported document content."
+    );
+  }
+
+  if (file.type !== detectedMime) {
+    throw new Error(
+      "Document content does not match its MIME type."
+    );
+  }
+
+  const acceptedExtension =
+    detectedMime === "image/jpeg"
+      ? /\.jpe?g$/i
+      : new RegExp("\\." + extension + "$", "i");
+
+  if (acceptedExtension.test(file.name)) {
+    return file.name;
+  }
+
+  // Do not reinterpret a non-PDF file as a PDF,
+  // or automatically rename a PDF.
+  if (
+    detectedMime === "application/pdf" ||
+    /\.pdf$/i.test(file.name)
+  ) {
+    throw new Error(
+      "PDF filename extension does not match."
+    );
+  }
+
+  const baseName =
+    file.name.replace(/\.[^/.]+$/, "").trim() ||
+    "Uploaded Document";
+
+  return baseName + "." + extension;
+}
 
 export default function DocumentsStudio({
   customerId,
@@ -297,6 +373,9 @@ export default function DocumentsStudio({
           ? createDocumentStorageKey(customerId, documentId, loanId)
           : undefined;
 
+        const normalizedFilename =
+          await normalizeCloudDocumentFilename(file);
+
         created.push({
           id: documentId,
 
@@ -304,7 +383,7 @@ export default function DocumentsStudio({
 
           name: getDisplayName(file.name),
 
-          originalName: file.name,
+          originalName: normalizedFilename,
 
           type,
 
@@ -486,7 +565,7 @@ export default function DocumentsStudio({
         </div>
 
         <div style={headerBadgeWrapStyle}>
-          <span style={badgeStyle}>{allEvidence.length} evidence</span>
+          <span style={badgeStyle}><VerifiedEvidenceCounter items={allEvidence} /></span>
         </div>
       </div>
 

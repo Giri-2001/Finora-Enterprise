@@ -30,6 +30,7 @@ export interface FinoraCalendarCommonProps {
   disabled?: boolean;
   allowClear?: boolean;
   allowToday?: boolean;
+  trustedToday?: string;
   placeholder?: string;
   ariaLabel?: string;
   showRelativeDay?: boolean;

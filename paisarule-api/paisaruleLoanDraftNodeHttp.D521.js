@@ -5,11 +5,15 @@
 // No direct repository access and no caller tenant scope.
 
 const ROUTES=new Set([
+    "/owner/storage/collections/save",
+    "/owner/storage/collections/list",
+    "/owner/storage/collections/recover",
+    "/owner/storage/collections/quote",
 
     "/owner/storage/loans/draft/create",
     "/owner/storage/loans/draft/save",
     "/owner/storage/loans/draft/get",
-    "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations", "/owner/storage/loans/draft/document-upload", "/owner/storage/loans/draft/document-download", "/owner/storage/loans/draft/document-recovery"
+    "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/rejected", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations", "/owner/storage/loans/draft/document-upload", "/owner/storage/loans/draft/document-download", "/owner/storage/loans/draft/document-recovery", "/owner/storage/loans/draft/document-preview", "/owner/storage/loans/draft/document-remove", "/owner/storage/loans/draft/reject"
 ]);
 
 const MAX_BODY_BYTES=2101248;
@@ -345,10 +349,10 @@ function createLoanDraftNodeHttp({
                 req,"content-length"
             );
 
-            const limit=
+            const limit=route.startsWith("/owner/storage/collections/")?32768:
                 route.endsWith("/get") ||
-                route.endsWith("/list") || route.endsWith("/commit") || route.endsWith("/recover") || route.endsWith("/history") || route.endsWith("/details") || route.endsWith("/portfolio") || route.endsWith("/confirmations") || route.endsWith("/document-download") || route.endsWith("/document-recovery")
-                    ?1024:(route==="/owner/storage/loans/draft/document-upload"?11206656:MAX_BODY_BYTES);
+                route.endsWith("/list") || route.endsWith("/rejected") || route.endsWith("/commit") || route.endsWith("/recover") || route.endsWith("/history") || route.endsWith("/details") || route.endsWith("/portfolio") || route.endsWith("/confirmations") || route.endsWith("/document-download") || route.endsWith("/document-recovery") || route.endsWith("/document-preview") || route.endsWith("/document-remove")
+                    ?1024:(route==="/owner/storage/loans/draft/reject"?8192:(route==="/owner/storage/loans/draft/document-upload"?11206656:MAX_BODY_BYTES));
 
             if(
                 !/^[0-9]+$/.test(length||"") ||
@@ -443,7 +447,8 @@ function createLoanDraftNodeHttp({
             // receives the larger response limit.
 
             const responseLimit=
-                route==="/owner/storage/loans/draft/document-download" &&
+                (route==="/owner/storage/loans/draft/document-download" ||
+                 route==="/owner/storage/loans/draft/document-preview") &&
                 result.status===200 &&
                 result.body.success===true
 

@@ -71,6 +71,7 @@ import type {
 } from "../core/types";
 
 import { applyFinoraThemeCssVariables } from "../core/themeCssVariables";
+import { syncPaisaruleAndroidSystemBars } from "./paisaruleAndroidSystemBars.R198V57";
 
 import { DEFAULT_THEME_ID, FINORA_THEMES } from "../definitions";
 
@@ -180,6 +181,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     applyFinoraThemeCssVariables(theme);
+    syncPaisaruleAndroidSystemBars(theme.colors.background.page);
   }, [theme]);
 
   /* =========================================================

@@ -1,0 +1,1218 @@
+"use strict";
+
+const {
+
+  createNativeRecoveryIpc,
+
+  CHANNELS
+
+} = require("./nativeRecoveryIpc.R136.cjs");
+
+const {
+
+  createNativeOwnerHttpsClient
+
+} = require("./nativeOwnerHttpsClient.R134.cjs");
+
+const AUTH = Object.freeze({
+
+  LOGIN: "paisarule:cloud:login",
+
+  VERIFY: "paisarule:cloud:verify-session",
+
+  TOUCH: "paisarule:cloud:touch-session",
+
+  LOGOUT: "paisarule:cloud:logout"
+});
+
+const BINDING = /^[a-f0-9]{64}$/;
+
+const UUID =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
+const ERROR_STATUS = new Set([
+
+  "INVALID_CREDENTIALS",
+
+  "ALREADY_LOGGED_IN",
+
+  "SESSION_REQUIRED",
+
+  "SESSION_INVALID",
+
+  "SESSION_EXPIRED",
+
+  "SESSION_VERIFICATION_FAILED",
+
+  "SESSION_CLEANUP_REQUIRED",
+
+  "SESSION_REVALIDATION_REQUIRED",
+
+  "REQUEST_IN_PROGRESS",
+
+  "ACTIVE_SESSION_EXISTS",
+
+  "OWNER_AUTH_UNAVAILABLE",
+
+  "AUTH_UNAVAILABLE",
+
+  "SESSION_UNAVAILABLE",
+
+  "LOGOUT_UNCONFIRMED",
+
+  "INVALID_REQUEST",
+
+  "OWNER_AUTH_DISABLED"
+]);
+
+function fail(status) {
+
+  return Object.freeze({
+
+    success: false,
+
+    status
+  });
+}
+
+function time(value) {
+
+  return typeof value === "string" &&
+
+    Number.isFinite(Date.parse(value)) &&
+
+    new Date(value).toISOString() === value;
+}
+
+function safeText(value, limit = 512) {
+
+  return typeof value === "string" &&
+
+    value.trim().length > 0 &&
+
+    value.length <= limit &&
+
+    !/[\u0000-\u001f\u007f<>]/.test(value);
+}
+
+function publicDevice(device) {
+
+  if (!device || typeof device !== "object") {
+
+    return Object.freeze({
+
+      deviceName: "Unknown Device",
+
+      platform: "UNKNOWN"
+    });
+  }
+
+  const output = {
+
+    deviceName: safeText(device.deviceName,128)
+
+      ? device.deviceName
+
+      : "Unknown Device",
+
+    platform: [
+
+      "WINDOWS_EXE",
+
+      "ANDROID_APK",
+
+      "WEBSITE"
+
+    ].includes(device.platform)
+
+      ? device.platform
+
+      : "UNKNOWN"
+  };
+
+  for (const key of [
+
+    "loginAt",
+
+    "lastActivityAt",
+
+    "expiresAt"
+
+  ]) {
+
+    if (time(device[key])) {
+
+      output[key] = device[key];
+    }
+  }
+
+  if (
+
+    device.location &&
+
+    typeof device.location === "object"
+
+  ) {
+
+    const location = {};
+
+    for (const key of ["city","region"]) {
+
+      if (safeText(device.location[key],128)) {
+
+        location[key] = device.location[key];
+      }
+    }
+
+    if (
+
+      /^[A-Z]{2}$/.test(
+        device.location.countryCode || ""
+      ) &&
+
+      !["XX","ZZ"].includes(
+        device.location.countryCode
+      )
+
+    ) {
+
+      location.countryCode =
+        device.location.countryCode;
+    }
+
+    if (Object.keys(location).length) {
+
+      output.location = Object.freeze(location);
+    }
+  }
+
+  return Object.freeze(output);
+}
+
+function publicResult(result, operation) {
+
+  if (result?.success !== true) {
+
+    if (
+
+      operation === "LOGIN" &&
+
+      result?.status === "ALREADY_LOGGED_IN" &&
+
+      result.recoveryAvailable === true &&
+
+      typeof result.maskedEmail === "string" &&
+
+      /^[a-z0-9._%+-]*xxx[a-z0-9._%+-]*@gmail\.com$/i
+        .test(result.maskedEmail) &&
+
+      result.maskedEmail.length <= 128 &&
+
+      time(result.recoveryExpiresAt) &&
+
+      Date.parse(result.recoveryExpiresAt) > Date.now() &&
+
+      Date.parse(result.recoveryExpiresAt) <=
+        Date.now() + 660000
+
+    ) {
+
+      return Object.freeze({
+
+        success: false,
+
+        status: "ALREADY_LOGGED_IN",
+
+        recoveryAvailable: true,
+
+        maskedEmail: result.maskedEmail,
+
+        recoveryExpiresAt:
+          result.recoveryExpiresAt,
+
+        device: publicDevice(result.device)
+      });
+    }
+
+    return fail(
+
+      ERROR_STATUS.has(result?.status)
+
+        ? result.status
+
+        : "OWNER_AUTH_UNAVAILABLE"
+    );
+  }
+
+  if (operation === "LOGOUT") {
+
+    return result.status === "OWNER_LOGGED_OUT"
+
+      ? Object.freeze({
+
+          success: true,
+
+          status: "OWNER_LOGGED_OUT"
+        })
+
+      : fail("LOGOUT_UNCONFIRMED");
+  }
+
+  if (
+
+    ![
+
+      "OWNER_LOGGED_IN",
+
+      "OWNER_SESSION_VALID",
+
+      "OWNER_SESSION_RENEWED"
+
+    ].includes(result.status) ||
+
+    result.role !== "OWNER" ||
+
+    !UUID.test(result.ownerId || "") ||
+
+    !UUID.test(result.businessId || "") ||
+
+    !UUID.test(result.branchId || "") ||
+
+    !BINDING.test(result.binding || "") ||
+
+    !time(result.expiresAt) ||
+
+    Date.parse(result.expiresAt) <= Date.now()
+
+  ) {
+
+    return fail("SESSION_VERIFICATION_FAILED");
+  }
+
+  for (const key of [
+
+    "username",
+
+    "ownerName",
+
+    "businessName",
+
+    "branchName"
+
+  ]) {
+
+    if (!safeText(result[key])) {
+
+      return fail("SESSION_VERIFICATION_FAILED");
+    }
+  }
+
+  const output = {
+
+    success: true,
+
+    status: result.status,
+
+    role: "OWNER",
+
+    ownerId: result.ownerId,
+
+    businessId: result.businessId,
+
+    branchId: result.branchId,
+
+    binding: result.binding,
+
+    username: result.username,
+
+    ownerName: result.ownerName,
+
+    businessName: result.businessName,
+
+    branchName: result.branchName,
+
+    expiresAt: result.expiresAt
+  };
+
+  for (const key of ["loginAt","databaseNow"]) {
+
+    if (time(result[key])) {
+
+      output[key] = result[key];
+    }
+  }
+
+  return Object.freeze(output);
+}
+
+function mountNativeCloudMain({
+
+  ipcMain,
+
+  webContents,
+
+  client = createNativeOwnerHttpsClient({
+
+    enabled: true
+  })
+
+} = {}) {
+
+  if (
+
+    typeof ipcMain?.handle !== "function" ||
+
+    typeof ipcMain?.removeHandler !== "function" ||
+
+    typeof webContents?.send !== "function" ||
+
+    typeof webContents?.isDestroyed !== "function"
+
+  ) {
+
+    throw Error("ELECTRON_MAIN_REQUIRED");
+  }
+
+  let disposed = false;
+
+  let generation = 0;
+
+  let busy = false;
+
+  let activeChannel = null;
+
+  let logoutQueued = false;
+
+  let operationFinished = Promise.resolve();
+
+  let monitoredBinding = null;
+
+  const installed = [];
+
+  // PAISARULE_R198T3_SAVED_ACCOUNTS
+
+  const SAVED = Object.freeze({
+    LIST: "paisarule:cloud:saved-list",
+    REMEMBER: "paisarule:cloud:saved-remember-login",
+    SELECT: "paisarule:cloud:saved-select-login",
+    REMOVE: "paisarule:cloud:saved-remove"
+  });
+
+  let savedLoginService = null;
+
+  function getSavedLoginService() {
+
+    if (!savedLoginService) {
+
+      const vault = require(
+        "../windows-cloud/nativeSavedOwnerLoginVault.R198Q.cjs"
+      );
+
+      const {
+        createSavedLoginService
+      } = require(
+        "../windows-cloud/nativeSavedOwnerLoginService.R198S.cjs"
+      );
+
+      savedLoginService =
+        createSavedLoginService({vault});
+    }
+
+    return savedLoginService;
+  }
+
+  function trusted(sender) {
+
+    try {
+
+      if (
+
+        disposed ||
+
+        webContents.isDestroyed() ||
+
+        !sender ||
+
+        sender.sender !== webContents ||
+
+        !sender.senderFrame ||
+
+        sender.senderFrame !== webContents.mainFrame ||
+
+        sender.generation !== generation
+
+      ) {
+
+        return false;
+      }
+
+      const url = new URL(sender.senderFrame.url);
+
+      return (
+
+        url.protocol === "paisarule-app:" &&
+
+        url.hostname === "app" &&
+
+        url.port === "" &&
+
+        url.username === "" &&
+
+        url.password === "" &&
+
+        ["/index.html", "/"].includes(url.pathname) &&
+
+        url.search === ""
+      );
+
+    } catch {
+
+      return false;
+    }
+  }
+
+  const recovery = createNativeRecoveryIpc({
+
+    client,
+
+    authorizeSender: trusted,
+
+    publishEvent(sender, channel, value) {
+
+      if (!trusted(sender)) return;
+
+      if (value.status === "SESSION_REVOKED") {
+
+        monitoredBinding = null;
+      }
+
+      webContents.send(channel,value);
+    }
+  });
+
+  function stopEvents() {
+
+    monitoredBinding = null;
+
+    recovery.stopEvents();
+  }
+
+  async function cleanupSession() {
+
+    stopEvents();
+
+    const result = await client.logout();
+
+    return result?.success === true;
+  }
+
+  async function run(event, channel, args) {
+
+    const sender = {
+
+      sender: event.sender,
+
+      senderFrame: event.senderFrame,
+
+      generation
+    };
+
+    if (!trusted(sender)) {
+
+      return fail("IPC_SENDER_DENIED");
+    }
+
+    const isLogout = channel === AUTH.LOGOUT;
+
+    // A queued Logout owns the next available slot.
+    // Never execute concurrent authenticated operations.
+
+    if (logoutQueued) {
+
+      return fail("REQUEST_IN_PROGRESS");
+    }
+
+    if (isLogout && args.length !== 0) {
+
+      return fail("IPC_INVALID_ARGUMENTS");
+    }
+
+    if (busy) {
+
+      if (
+
+        !isLogout ||
+
+        ![AUTH.VERIFY, AUTH.TOUCH]
+          .includes(activeChannel)
+
+      ) {
+
+        return fail("REQUEST_IN_PROGRESS");
+      }
+
+      logoutQueued = true;
+
+      console.log(
+        "[PAISARULE_AUTH] LOGOUT_PRIORITY=QUEUED"
+      );
+
+      let timer;
+
+      try {
+
+        const finished = await Promise.race([
+
+          operationFinished.then(() => true),
+
+          new Promise(resolve => {
+
+            timer = setTimeout(
+              () => resolve(false),
+              8000
+            );
+          })
+        ]);
+
+        if (!trusted(sender)) {
+
+          return fail("IPC_SENDER_DENIED");
+        }
+
+        if (!finished || busy) {
+
+          console.log(
+            "[PAISARULE_AUTH] LOGOUT_PRIORITY=TIMEOUT"
+          );
+
+          return fail("REQUEST_IN_PROGRESS");
+        }
+
+        console.log(
+          "[PAISARULE_AUTH] LOGOUT_PRIORITY=ACQUIRED"
+        );
+
+      } finally {
+
+        clearTimeout(timer);
+
+        logoutQueued = false;
+      }
+    }
+
+    busy = true;
+
+    activeChannel = channel;
+
+    let finishOperation;
+
+    operationFinished = new Promise(resolve => {
+
+      finishOperation = resolve;
+    });
+
+    let issued = false;
+
+    try {
+
+      let result;
+      let rememberInput = null;
+      let selectedIdentity = null;
+
+      if (
+        channel === SAVED.LIST ||
+        channel === SAVED.REMOVE
+      ) {
+
+        try {
+
+          if (!trusted(sender)) {
+            return fail("IPC_SENDER_DENIED");
+          }
+
+          if (channel === SAVED.LIST) {
+
+            if (args.length !== 0) {
+              return fail("IPC_INVALID_ARGUMENTS");
+            }
+
+            result = await getSavedLoginService()
+              .list();
+
+          } else {
+
+            if (
+              args.length !== 1 ||
+              typeof args[0] !== "string" ||
+              !/^[a-f0-9]{64}$/.test(args[0])
+            ) {
+              return fail("IPC_INVALID_ARGUMENTS");
+            }
+
+            result = await getSavedLoginService()
+              .remove(args[0]);
+          }
+
+          if (!trusted(sender)) {
+            return fail("IPC_SENDER_DENIED");
+          }
+
+          return result;
+
+        } catch {
+
+          return fail("SAVED_ACCOUNTS_UNAVAILABLE");
+        }
+      }
+
+      if (channel === SAVED.REMEMBER) {
+
+        if (
+          args.length !== 1 ||
+          !args[0] ||
+          typeof args[0] !== "object" ||
+          Array.isArray(args[0]) ||
+          Object.keys(args[0]).sort().join(",") !==
+            "consent,password,username" ||
+          args[0].consent !== true ||
+          typeof args[0].username !== "string" ||
+          typeof args[0].password !== "string"
+        ) {
+          return fail("IPC_INVALID_ARGUMENTS");
+        }
+
+        const username =
+          args[0].username.trim().toLowerCase();
+
+        const password = args[0].password;
+
+        if (
+          !/^[a-z0-9._]{3,64}$/.test(username) ||
+          password.length < 1 ||
+          password.length > 128
+        ) {
+          return fail("INVALID_CREDENTIALS");
+        }
+
+        rememberInput = {
+          consent:true,
+          username,
+          password
+        };
+
+        args = [{username,password}];
+      }
+
+      if (channel === SAVED.SELECT) {
+
+        if (
+          args.length !== 1 ||
+          typeof args[0] !== "string" ||
+          !/^[a-f0-9]{64}$/.test(args[0])
+        ) {
+          return fail("IPC_INVALID_ARGUMENTS");
+        }
+
+        try {
+
+          const selected =
+            await getSavedLoginService()
+              .credentialsForMain(args[0]);
+
+          if (!selected) {
+            return fail("SAVED_ACCOUNT_NOT_FOUND");
+          }
+
+          if (!trusted(sender)) {
+            return fail("IPC_SENDER_DENIED");
+          }
+
+          selectedIdentity = selected.identity;
+
+          args = [{
+            username:selected.username,
+            password:selected.password
+          }];
+
+        } catch {
+
+          return fail("SAVED_ACCOUNTS_UNAVAILABLE");
+        }
+      }
+
+      if ([
+
+        CHANNELS.SEND,
+
+        CHANNELS.VERIFY,
+
+        CHANNELS.CANCEL
+
+      ].includes(channel)) {
+
+        result = await recovery.handle(
+
+          sender,
+
+          channel,
+
+          ...args
+        );
+
+        if (channel === CHANNELS.VERIFY) {
+
+          if (
+
+            result?.success === true
+
+          ) {
+
+            issued = true;
+
+            monitoredBinding = result.binding;
+
+          } else if (
+
+            [
+
+              "IPC_SENDER_DENIED",
+
+              "SESSION_REVALIDATION_REQUIRED",
+
+              "SESSION_VERIFICATION_FAILED"
+
+            ].includes(result?.status)
+
+          ) {
+
+            const cleaned = await cleanupSession();
+
+            if (!cleaned) {
+
+              return fail("SESSION_CLEANUP_REQUIRED");
+            }
+          }
+        }
+
+      } else {
+
+        const operation = (
+          channel === SAVED.REMEMBER ||
+          channel === SAVED.SELECT
+        )
+          ? "LOGIN"
+          : Object.keys(AUTH).find(
+              key => AUTH[key] === channel
+            );
+
+        if (!operation) {
+
+          return fail("IPC_OPERATION_DENIED");
+        }
+
+        let raw;
+
+        if (operation === "LOGIN") {
+
+          if (
+
+            args.length !== 1 ||
+
+            !args[0] ||
+
+            typeof args[0] !== "object" ||
+
+            Array.isArray(args[0]) ||
+
+            Object.keys(args[0]).sort().join(",") !==
+              "password,username" ||
+
+            typeof args[0].username !== "string" ||
+
+            typeof args[0].password !== "string" ||
+
+            args[0].username.length < 1 ||
+
+            args[0].username.length > 128 ||
+
+            args[0].password.length < 1 ||
+
+            args[0].password.length > 128
+
+          ) {
+
+            return fail("INVALID_CREDENTIALS");
+          }
+
+          raw = await client.login({
+
+            username: args[0].username,
+
+            password: args[0].password
+          });
+
+          issued = raw?.success === true;
+
+        } else {
+
+          if (args.length !== 0) {
+
+            return fail("IPC_INVALID_ARGUMENTS");
+          }
+
+          if (operation === "VERIFY") {
+
+            raw = await client.verifySession();
+
+          } else if (operation === "TOUCH") {
+
+            raw = await client.touchSession();
+
+          } else {
+
+            raw = await client.logout();
+
+            if (raw?.success === true) {
+
+              stopEvents();
+            }
+          }
+        }
+
+        result = publicResult(raw,operation);
+
+        // A saved-account conflict has no verified
+        // replacement identity yet. Require manual
+        // credentials before starting remote recovery.
+
+        if (
+          selectedIdentity &&
+          result.status === "ALREADY_LOGGED_IN"
+        ) {
+
+          client.cancelRemoteLogout();
+
+          return fail("ALREADY_LOGGED_IN");
+        }
+
+        if (
+          selectedIdentity &&
+          result.success === true
+        ) {
+
+          let matches = false;
+
+          try {
+
+            matches = getSavedLoginService()
+              .matchesVerifiedAccount(
+                selectedIdentity,
+                result
+              );
+
+          } catch {}
+
+          if (!matches) {
+
+            const cleaned =
+              await cleanupSession();
+
+            return fail(
+              cleaned
+                ? "SAVED_ACCOUNT_SCOPE_MISMATCH"
+                : "SESSION_CLEANUP_REQUIRED"
+            );
+          }
+        }
+
+        if (operation === "LOGIN") {
+
+          const safe = value =>
+            typeof value === "string" &&
+            /^[A-Z0-9_]{1,80}$/.test(value)
+              ? value
+              : "UNRECOGNIZED";
+
+          console.log(
+
+            "[PAISARULE_AUTH] IPC_RAW=" +
+
+            safe(raw?.status) +
+
+            " IPC_PUBLIC=" +
+
+            safe(result?.status)
+          );
+        }
+
+        if (
+
+          issued &&
+
+          !result.success
+
+        ) {
+
+          const cleaned = await cleanupSession();
+
+          return fail(
+
+            cleaned
+
+              ? "SESSION_VERIFICATION_FAILED"
+
+              : "SESSION_CLEANUP_REQUIRED"
+          );
+        }
+
+        if (
+
+          result.success &&
+
+          ["LOGIN","VERIFY"].includes(operation) &&
+
+          monitoredBinding !== result.binding
+
+        ) {
+
+          if (!trusted(sender)) {
+
+            const cleaned = await cleanupSession();
+
+            return fail(
+
+              cleaned
+
+                ? "IPC_SENDER_DENIED"
+
+                : "SESSION_CLEANUP_REQUIRED"
+            );
+          }
+
+          const started = recovery.startEvents(
+
+            sender,
+
+            result.binding
+          );
+
+          console.log(
+
+            "[PAISARULE_AUTH] SESSION_EVENTS=" +
+
+            (started.success ? "STARTED" : "FAILED")
+          );
+
+          if (!started.success) {
+
+            const cleaned = await cleanupSession();
+
+            return fail(
+
+              cleaned
+
+                ? "SESSION_REVALIDATION_REQUIRED"
+
+                : "SESSION_CLEANUP_REQUIRED"
+            );
+          }
+
+          monitoredBinding = result.binding;
+        }
+
+        if (
+
+          !result.success &&
+
+          [
+
+            "SESSION_REQUIRED",
+
+            "SESSION_INVALID",
+
+            "SESSION_EXPIRED"
+
+          ].includes(result.status)
+
+        ) {
+
+          stopEvents();
+        }
+      }
+
+      if (!trusted(sender)) {
+
+        if (issued) {
+
+          const cleaned = await cleanupSession();
+
+          if (!cleaned) {
+
+            return fail("SESSION_CLEANUP_REQUIRED");
+          }
+        }
+
+        return fail("IPC_SENDER_DENIED");
+      }
+
+      if (
+        rememberInput &&
+        result?.success === true &&
+        [
+          "OWNER_LOGGED_IN",
+          "OWNER_SESSION_VALID"
+        ].includes(result.status)
+      ) {
+
+        let savedStatus =
+          "SAVED_ACCOUNTS_UNAVAILABLE";
+
+        try {
+
+          if (trusted(sender)) {
+
+            const saved =
+              await getSavedLoginService()
+                .rememberAfterVerifiedLogin({
+                  ...rememberInput,
+                  verifiedSession:result
+                });
+
+            savedStatus = saved?.success === true
+              ? "SAVED_ACCOUNT_UPDATED"
+              : "SAVED_ACCOUNTS_UNAVAILABLE";
+          }
+
+        } catch {}
+
+        result = Object.freeze({
+          ...result,
+          savedAccountStatus:savedStatus
+        });
+      }
+
+      if (!trusted(sender)) {
+
+        if (issued) {
+
+          const cleaned =
+            await cleanupSession();
+
+          if (!cleaned) {
+            return fail("SESSION_CLEANUP_REQUIRED");
+          }
+        }
+
+        return fail("IPC_SENDER_DENIED");
+      }
+
+      return result;
+
+    } catch {
+
+      if (issued) {
+
+        try {
+
+          const cleaned = await cleanupSession();
+
+          if (!cleaned) {
+
+            return fail("SESSION_CLEANUP_REQUIRED");
+          }
+
+        } catch {
+
+          return fail("SESSION_CLEANUP_REQUIRED");
+        }
+      }
+
+      return fail("OWNER_AUTH_UNAVAILABLE");
+
+    } finally {
+
+      busy = false;
+
+      activeChannel = null;
+
+      finishOperation();
+    }
+  }
+
+  try {
+
+    for (const channel of [
+
+      ...Object.values(AUTH),
+      ...Object.values(SAVED),
+
+      CHANNELS.SEND,
+
+      CHANNELS.VERIFY,
+
+      CHANNELS.CANCEL
+
+    ]) {
+
+      ipcMain.handle(
+
+        channel,
+
+        (event,...args) => run(
+
+          event,
+
+          channel,
+
+          args
+        )
+      );
+
+      installed.push(channel);
+    }
+
+  } catch (error) {
+
+    for (const channel of installed) {
+
+      ipcMain.removeHandler(channel);
+    }
+
+    throw error;
+  }
+
+  function invalidateRenderer() {
+
+    generation++;
+
+    stopEvents();
+  }
+
+  function dispose() {
+
+    if (disposed) return;
+
+    disposed = true;
+
+    invalidateRenderer();
+
+    for (const channel of installed) {
+
+      ipcMain.removeHandler(channel);
+    }
+  }
+
+  return Object.freeze({
+
+    invalidateRenderer,
+
+    dispose
+  });
+}
+
+module.exports = Object.freeze({
+
+  AUTH,
+
+  mountNativeCloudMain
+});

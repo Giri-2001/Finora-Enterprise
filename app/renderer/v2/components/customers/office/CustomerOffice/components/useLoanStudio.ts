@@ -84,6 +84,10 @@ import {
 import { recoverCloudLoanDocuments } from "../../../../../storage/adapters/paisaruleCloudLoanDocuments.D521";
 
 import {
+  downloadCloudLoanOriginal as downloadCloudDraftPreview,
+} from "../../../../../storage/adapters/paisaruleCloudLoanDraftPreview.D521";
+
+import {
   createCloudLoanFinalApproval,
 } from "../../../../../storage/adapters/paisaruleCloudLoanFinalApproval.D521";
 
@@ -798,42 +802,325 @@ export function useLoanStudio({
     activeBusinessDate,
   );
 
+  // PAISARULE T143 - Trusted Loan Date authority.
+  const cloudLoanDateMode = requiresCloudLoanWorkspace();
+
+  function readLoanDateScopeKey(): string {
+
+    const scope =
+      getPaisaruleVerifiedNumberingScope();
+
+    return scope
+      ? JSON.stringify([
+          scope.ownerId,
+          scope.businessId,
+          scope.branchId,
+          scope.binding,
+          scope.revision,
+        ])
+      : "";
+  }
+
+  const loanDateScopeKey = cloudLoanDateMode
+    ? readLoanDateScopeKey()
+    : "";
+
+  const trustedLoanDateRef = useRef<{
+    key: string;
+    date: string;
+    expiresAt: number;
+  } | null>(null);
+
+  const [trustedLoanDateState, setTrustedLoanDateState] =
+    useState<{ key: string; date: string } | null>(null);
+
+  function isPermittedLoanDate(
+    value: string,
+    maximum: string,
+  ): boolean {
+
+    if (
+      !maximum ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+      value < "2026-01-01" ||
+      value > maximum
+    ) {
+      return false;
+    }
+
+    const parsed =
+      new Date(value + "T00:00:00.000Z");
+
+    return (
+      Number.isFinite(parsed.getTime()) &&
+      parsed.toISOString().slice(0, 10) === value
+    );
+  }
+
+  function getTrustedLoanToday(): string {
+
+    if (!cloudLoanDateMode) {
+      return getCurrentLocalBusinessDate();
+    }
+
+    const current = trustedLoanDateRef.current;
+
+    if (
+      !current ||
+      !current.key ||
+      current.key !== readLoanDateScopeKey() ||
+      performance.now() >= current.expiresAt
+    ) {
+      return "";
+    }
+
+    return current.date;
+  }
+
+  useEffect(() => {
+
+    if (!cloudLoanDateMode || !loanDateScopeKey) {
+      trustedLoanDateRef.current = null;
+      setTrustedLoanDateState(null);
+      return;
+    }
+
+    let stopped = false;
+
+    let request: AbortController | null = null;
+
+    let expiryTimer: number | undefined;
+
+    const scopeKey = loanDateScopeKey;
+
+    const clearAuthority = () => {
+
+      trustedLoanDateRef.current = null;
+
+      if (!stopped) {
+        setTrustedLoanDateState(null);
+      }
+    };
+
+    clearAuthority();
+
+    async function refreshLoanDate(): Promise<void> {
+
+      if (
+        stopped ||
+        request ||
+        readLoanDateScopeKey() !== scopeKey
+      ) {
+        return;
+      }
+
+      const controller = new AbortController();
+
+      request = controller;
+
+      try {
+
+        const transport =
+          createVerifiedLoanDraftTransport();
+
+        const date =
+          await transport.getServerBusinessDate(
+            controller.signal
+          );
+
+        if (
+          stopped ||
+          controller.signal.aborted ||
+          readLoanDateScopeKey() !== scopeKey
+        ) {
+          return;
+        }
+
+        if (!isPermittedLoanDate(date, date)) {
+          throw Error("INVALID_TRUSTED_LOAN_DATE");
+        }
+
+        trustedLoanDateRef.current = {
+          key: scopeKey,
+          date,
+          expiresAt: performance.now() + 60000,
+        };
+
+        setTrustedLoanDateState({
+          key: scopeKey,
+          date,
+        });
+
+        if (expiryTimer !== undefined) {
+          window.clearTimeout(expiryTimer);
+        }
+
+        expiryTimer = window.setTimeout(() => {
+
+          if (
+            !stopped &&
+            !getTrustedLoanToday()
+          ) {
+            clearAuthority();
+          }
+
+        }, 60000);
+
+      } catch {
+
+        if (!stopped) {
+          clearAuthority();
+        }
+
+      } finally {
+
+        if (request === controller) {
+          request = null;
+        }
+      }
+    }
+
+    void refreshLoanDate();
+
+    const timer = window.setInterval(() => {
+      void refreshLoanDate();
+    }, 30000);
+
+    const refreshOnReturn = () => {
+
+      if (!getTrustedLoanToday()) {
+        clearAuthority();
+      }
+
+      void refreshLoanDate();
+    };
+
+    window.addEventListener("focus", refreshOnReturn);
+
+    document.addEventListener(
+      "visibilitychange",
+      refreshOnReturn
+    );
+
+    return () => {
+
+      stopped = true;
+
+      request?.abort();
+
+      window.clearInterval(timer);
+
+      if (expiryTimer !== undefined) {
+        window.clearTimeout(expiryTimer);
+      }
+
+      window.removeEventListener(
+        "focus",
+        refreshOnReturn
+      );
+
+      document.removeEventListener(
+        "visibilitychange",
+        refreshOnReturn
+      );
+
+      trustedLoanDateRef.current = null;
+    };
+
+  }, [cloudLoanDateMode, loanDateScopeKey]);
+
+  const trustedLoanToday =
+    trustedLoanDateState?.key === loanDateScopeKey
+      ? trustedLoanDateState?.date ?? ""
+      : "";
+
+  useEffect(() => {
+
+    if (!cloudLoanDateMode) {
+      return;
+    }
+
+    const maximum = getTrustedLoanToday();
+
+    const valid =
+      isPermittedLoanDate(
+        loanBusinessDate,
+        maximum
+      );
+
+    window.dispatchEvent(
+      new CustomEvent(
+        "PAISARULE_LOAN_BUSINESS_DATE_CHANGED",
+        {
+          detail: {
+            businessDate: valid
+              ? loanBusinessDate
+              : undefined,
+            serverBusinessDate: maximum,
+          },
+        }
+      )
+    );
+
+    return () => {
+
+      window.dispatchEvent(
+        new CustomEvent(
+          "PAISARULE_LOAN_BUSINESS_DATE_CHANGED",
+          { detail: {} }
+        )
+      );
+    };
+
+  }, [
+    cloudLoanDateMode,
+    loanDateScopeKey,
+    trustedLoanToday,
+    loanBusinessDate,
+  ]);
+
   function handleLoanBusinessDateChange(
     nextDate: string,
   ): void {
+
     const resolvedDate =
-      resolveBusinessDate(
-        nextDate,
-      );
+      resolveBusinessDate(nextDate);
 
     if (!resolvedDate) {
       return;
     }
 
-    const currentLocalBusinessDate =
-      getCurrentLocalBusinessDate();
+    const maximum = getTrustedLoanToday();
 
-    if (resolvedDate > currentLocalBusinessDate) {
-      void finoraWarning(
-        "Loan Date cannot be later than today.",
-      );
-
-      return;
-    }
-
-    const updatedSession =
-      updateSessionBusinessDate(
+    if (
+      !isPermittedLoanDate(
         resolvedDate,
+        maximum
+      )
+    ) {
+
+      void finoraWarning(
+        maximum
+          ? "Loan Date must be between 01/01/2026 and today."
+          : "Server Date is unavailable. Please reconnect."
       );
 
-    if (!updatedSession) {
       return;
     }
 
-    setLoanBusinessDate(
-      resolvedDate,
-    );
+    if (!cloudLoanDateMode) {
+
+      const updatedSession =
+        updateSessionBusinessDate(resolvedDate);
+
+      if (!updatedSession) {
+        return;
+      }
+    }
+
+    setLoanBusinessDate(resolvedDate);
   }
+
   const isGoldLoan = entryMode === "GOLD";
 
   const draftMode =
@@ -2397,7 +2684,7 @@ export function useLoanStudio({
     if (
       !validLoanDate ||
       validLoanDate !== loanBusinessDate ||
-      validLoanDate > getCurrentLocalBusinessDate()
+      !isPermittedLoanDate(validLoanDate, getTrustedLoanToday())
     ) {
       throw Error("INVALID_CLOUD_LOAN_BUSINESS_DATE");
     }
@@ -2500,10 +2787,79 @@ export function useLoanStudio({
       Number.isSafeInteger(document.size) &&
       document.size >= 1 &&
       document.size <= 8388608 &&
-      ["loan", "bonds", "vehicle"].includes(document.categoryId) &&
+      ["loan", "bonds", "vehicle", "collateral"].includes(document.categoryId) &&
       ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(
         document.mimeType ?? "",
       );
+  }
+
+  const [
+    cloudDocumentUploadFailure,
+    setCloudDocumentUploadFailure
+  ] = useState<{
+    scopeKey: string;
+    draftId: string;
+  } | null>(null);
+
+  const [
+    cloudDocumentUploadName,
+    setCloudDocumentUploadName
+  ] = useState("");
+
+  const [
+    cloudDocumentUploadItemId,
+    setCloudDocumentUploadItemId
+  ] = useState<string | null>(null);
+
+  function canRetryCloudDocumentUpload(): boolean {
+
+    const scope = getPaisaruleVerifiedNumberingScope();
+
+    const snapshot =
+      cloudExplicitSaveRef.current?.snapshot();
+
+    if (
+      !scope ||
+      !cloudDocumentUploadFailure ||
+      documentUploadBusy ||
+      documentUploadBusyRef.current ||
+      !cloudSaveMountedRef.current ||
+      !snapshot?.draft ||
+      snapshot.state !== "SYNCED" ||
+      snapshot.recoveryRequired ||
+      snapshot.draft.status !== "UNFINISHED" ||
+      snapshot.draft.payload.customerId !== activeCustomerId ||
+      snapshot.draft.draftId !== cloudDocumentUploadFailure.draftId
+    ) {
+      return false;
+    }
+
+    const key = JSON.stringify([
+      scope.ownerId,
+      scope.businessId,
+      scope.branchId,
+      scope.binding,
+      scope.revision
+    ]);
+
+    return (
+      key === cloudDocumentUploadFailure.scopeKey &&
+      documents.some(
+        item => !isVerifiedCloudDocument(item) && Boolean(item.dataUrl)
+      )
+    );
+  }
+
+  function retryCloudDocumentUpload(): void {
+
+    if (!canRetryCloudDocumentUpload()) {
+      return;
+    }
+
+    // Reuse the current in-memory originals and
+    // existing prepared request identities.
+    // No new selection or silent replacement.
+    void uploadCloudDocumentSelection([...documents]);
   }
 
   async function uploadCloudDocumentSelection(
@@ -2587,29 +2943,172 @@ export function useLoanStudio({
       );
     }
 
-    // Do not silently remove already uploaded private evidence.
-    if (
-      documents.some(existing =>
-        !nextItems.some(item => item.id === existing.id)
-      ) ||
-      documents.some(existing =>
-        nextItems.some(item =>
-          item.id === existing.id && item.name !== existing.name
-        )
+    const removedItems = documents.filter(
+      existing => !nextItems.some(
+        item => item.id === existing.id
       )
-    ) {
+    );
+
+    const renamed = documents.some(existing =>
+      nextItems.some(item =>
+        item.id === existing.id &&
+        item.name !== existing.name
+      )
+    );
+
+    if (renamed) {
+
       await finoraWarning(
-        "Cloud document removal and renaming are not available yet."
+        "Cloud document renaming is not available yet."
       );
+
+      return;
+    }
+
+    if (removedItems.length > 0) {
+
+      if (
+        removedItems.length !== 1 ||
+        nextItems.length !== documents.length - 1 ||
+        nextItems.some(item =>
+          !documents.some(existing =>
+            existing.id === item.id
+          )
+        )
+      ) {
+
+        await finoraWarning(
+          "Remove one document at a time."
+        );
+
+        return;
+      }
+
+      const removed = removedItems[0] as
+        DocumentsStudioItem & {
+          mediaId?: string;
+        };
+
+      if (
+        !isVerifiedCloudDocument(removed) ||
+        !removed.mediaId
+      ) {
+
+        await finoraWarning(
+          "Document removal requires a verified Cloud document."
+        );
+
+        return;
+      }
+
+      documentUploadBusyRef.current = true;
+
+      setDocumentUploadBusy(true);
+
+      const removing = startFinoraProcessing(
+        "Removing Document..."
+      );
+
+      try {
+
+        // Synchronize the latest document manifest
+        // before removing an already uploaded item.
+
+        const payload =
+          buildCurrentCloudLoanDraftPayload();
+
+        const saved = await coordinator.save(
+          step as 1 | 2 | 3 | 4 | 5 | 6,
+          payload
+        );
+
+        if (!saved || !current()) {
+          throw Error("DOCUMENT_REMOVE_SAVE_REQUIRED");
+        }
+
+        const result =
+          await coordinator.removeDocument(
+            removed.mediaId
+          );
+
+        if (
+          !current() ||
+          !result.synchronized ||
+          !result.draft ||
+          result.draft.draftId !== draftId ||
+          result.draft.payload.customerId !== customerId ||
+          result.recoveryRequired
+        ) {
+          throw Error("DOCUMENT_REMOVE_NOT_CONFIRMED");
+        }
+
+        const remaining =
+          result.draft.payload.documents;
+
+        const expectedIds = nextItems.map(item =>
+          (item as DocumentsStudioItem & {
+            mediaId?: string;
+          }).mediaId
+        );
+
+        if (
+          !Array.isArray(remaining) ||
+          remaining.length !== expectedIds.length ||
+          remaining.some(item =>
+            !expectedIds.includes(item?.mediaId)
+          )
+        ) {
+          throw Error("DOCUMENT_REMOVE_MANIFEST_MISMATCH");
+        }
+
+        if (
+          removed.url &&
+          cloudDraftPreviewUrlsRef.current.has(
+            removed.url
+          )
+        ) {
+
+          URL.revokeObjectURL(removed.url);
+
+          cloudDraftPreviewUrlsRef.current.delete(
+            removed.url
+          );
+        }
+
+        setDocuments(nextItems);
+
+      } catch {
+
+        if (current()) {
+
+          stopFinoraProcessing(removing);
+
+          await finoraWarning(
+            "Document removal was not confirmed. Reopen the Cloud draft to verify its saved documents before retrying."
+          );
+        }
+
+      } finally {
+
+        documentUploadBusyRef.current = false;
+
+        setDocumentUploadBusy(false);
+
+        stopFinoraProcessing(removing);
+      }
+
       return;
     }
 
     documentUploadBusyRef.current = true;
     setDocumentUploadBusy(true);
 
-    const progress = startFinoraProcessing(
-      "Uploading Documents..."
-    );
+    setCloudDocumentUploadFailure(null);
+
+    setCloudDocumentUploadName("");
+    setCloudDocumentUploadItemId(null);
+
+    setCloudDocumentUploadProgress(0);
 
     const result = [...nextItems];
 
@@ -2628,6 +3127,14 @@ export function useLoanStudio({
         if (isVerifiedCloudDocument(item)) {
           continue;
         }
+
+        setCloudDocumentUploadItemId(item.id);
+
+        setCloudDocumentUploadName(
+          item.originalName || item.name
+        );
+
+        setCloudDocumentUploadProgress(0);
 
         if (!item.dataUrl) {
           throw Error("DOCUMENT_ORIGINAL_REQUIRED");
@@ -2661,6 +3168,8 @@ export function useLoanStudio({
           throw Error("DOCUMENT_SESSION_CHANGED");
         }
 
+        setCloudDocumentUploadProgress(0);
+
         const verified =
           await uploadPreparedCloudLoanDocument({
             ...prepared,
@@ -2676,43 +3185,129 @@ export function useLoanStudio({
                 throw Error("DOCUMENT_SESSION_CHANGED");
               }
 
-              const controller = new AbortController();
+              return await new Promise<unknown>(
+                (resolve, reject) => {
 
-              const timer = window.setTimeout(
-                () => controller.abort(),
-                45000
+                  if (
+                    route !==
+                    "/owner/storage/loans/draft/document-upload"
+                  ) {
+                    reject(Error("INVALID_DOCUMENT_UPLOAD_ROUTE"));
+                    return;
+                  }
+
+                  const target = new URL(
+                    route, window.location.origin
+                  );
+
+                  const xhr = new XMLHttpRequest();
+
+                  xhr.open("POST", target.href, true);
+                  xhr.timeout = 45000;
+
+                  xhr.setRequestHeader(
+                    "Content-Type", "application/json"
+                  );
+
+                  xhr.setRequestHeader(
+                    "X-Paisarule-Session-Binding",
+                    binding
+                  );
+
+                  xhr.upload.onprogress = event => {
+
+                    if (!current()) {
+                      xhr.abort();
+                      return;
+                    }
+
+                    if (
+                      event.lengthComputable &&
+                      event.total > 0
+                    ) {
+                      const percentage = Math.min(
+                        99,
+                        Math.floor(
+                          event.loaded * 100 / event.total
+                        )
+                      );
+
+                      setCloudDocumentUploadProgress(
+                        previous => Math.max(
+                          previous ?? 0,
+                          percentage
+                        )
+                      );
+                    }
+                  };
+
+                  xhr.upload.onload = () => {
+                    if (current()) {
+                      setCloudDocumentUploadProgress(99);
+                    }
+                  };
+
+                  xhr.onload = () => {
+
+                    if (!current()) {
+                      reject(Error("DOCUMENT_SESSION_CHANGED"));
+                      return;
+                    }
+
+                    if (xhr.responseURL !== target.href) {
+                      reject(Error("DOCUMENT_UNEXPECTED_RESPONSE_URL"));
+                      return;
+                    }
+
+                    const text = xhr.responseText;
+
+                    if (text.length > 65536) {
+                      reject(Error("DOCUMENT_RESPONSE_TOO_LARGE"));
+                      return;
+                    }
+
+                    let decoded;
+
+                    try {
+                      decoded = JSON.parse(text);
+                    } catch {
+                      reject(Error("DOCUMENT_INVALID_RESPONSE"));
+                      return;
+                    }
+
+                    if (
+                      xhr.status < 200 ||
+                      xhr.status >= 300
+                    ) {
+
+                      const code =
+                        typeof decoded?.error === "string" &&
+                        /^[A-Z0-9_]{1,100}$/.test(decoded.error)
+                          ? decoded.error
+                          : "DOCUMENT_UPLOAD_FAILED";
+
+                      reject(Error(
+                        "HTTP_" + xhr.status + "_" + code
+                      ));
+
+                      return;
+                    }
+
+                    resolve(decoded);
+                  };
+
+                  xhr.onerror = () =>
+                    reject(Error("DOCUMENT_NETWORK_ERROR"));
+
+                  xhr.ontimeout = () =>
+                    reject(Error("DOCUMENT_UPLOAD_TIMEOUT"));
+
+                  xhr.onabort = () =>
+                    reject(Error("DOCUMENT_UPLOAD_ABORTED"));
+
+                  xhr.send(body);
+                }
               );
-
-              try {
-                const response = await fetch(route, {
-                  method: "POST",
-                  credentials: "same-origin",
-                  cache: "no-store",
-                  redirect: "error",
-                  referrerPolicy: "no-referrer",
-                  headers: {
-                    "Content-Type": "application/json",
-                    "X-Paisarule-Session-Binding": binding
-                  },
-                  body,
-                  signal: controller.signal
-                });
-
-                if (!response.ok) {
-                  throw Error("DOCUMENT_UPLOAD_FAILED");
-                }
-
-                const text = await response.text();
-
-                if (text.length > 65536) {
-                  throw Error("DOCUMENT_RESPONSE_TOO_LARGE");
-                }
-
-                return JSON.parse(text);
-
-              } finally {
-                window.clearTimeout(timer);
-              }
             }
           });
 
@@ -2739,22 +3334,40 @@ export function useLoanStudio({
         preparedDocumentRequestsRef.current.delete(requestKey);
 
         setDocuments([...result]);
+
+        setCloudDocumentUploadProgress(100);
       }
 
-    } catch {
+    } catch (error) {
 
       if (current()) {
-        await finoraWarning(
-          "Document upload not confirmed. Loan Save remains blocked."
+
+        setCloudDocumentUploadProgress(null);
+
+        setCloudDocumentUploadFailure({
+          scopeKey,
+          draftId
+        });
+
+        const code =
+          error instanceof Error &&
+          /^[A-Z0-9_]{1,140}$/.test(error.message)
+            ? error.message
+            : "DOCUMENT_UPLOAD_NOT_CONFIRMED";
+
+        console.warn(
+          "[PAISARULE_DOCUMENT_UPLOAD]",
+          code
         );
+
+        // The matching thumbnail provides the retry action.
+        // Save and approval remain blocked until verification.
       }
 
     } finally {
 
       documentUploadBusyRef.current = false;
       setDocumentUploadBusy(false);
-
-      stopFinoraProcessing(progress);
     }
   }
 
@@ -2832,10 +3445,16 @@ export function useLoanStudio({
       throw Error("INVALID_RECOVERED_STEP");
     }
 
+    const recoveryServerDate =
+      await createVerifiedLoanDraftTransport()
+        .getServerBusinessDate();
+
     const fields = validateCloudLoanRecoveryPayload(
       draft.payload,
-      getCurrentLocalBusinessDate(),
-      value => resolveBusinessDate(value) === value,
+      recoveryServerDate,
+      value =>
+        resolveBusinessDate(value) === value &&
+        isPermittedLoanDate(value, recoveryServerDate),
     );
 
     const currentScope =
@@ -2883,6 +3502,116 @@ export function useLoanStudio({
 
         browserBinding: currentScope.binding,
       });
+
+    const previewUrls = new Set<string>();
+
+    const hydratedDocuments: DocumentsStudioItem[] = [];
+
+    function previewContextCurrent(): boolean {
+
+      if (!coordinator) {
+        return false;
+      }
+
+      const snapshot = coordinator.snapshot();
+
+      return (
+        cloudSaveMountedRef.current &&
+        isCurrentCloudRecoveryScope() &&
+        isCurrentCloudRecoveryOperation(recoveryGeneration) &&
+        cloudExplicitSaveRef.current === coordinator &&
+        cloudCustomerScopeKey === recoveryScopeKey &&
+        snapshot.state === "SYNCED" &&
+        !snapshot.recoveryRequired &&
+        snapshot.draft?.draftId === draft.draftId &&
+        snapshot.draft?.revision === draft.revision &&
+        snapshot.draft?.status === "UNFINISHED"
+      );
+    }
+
+    try {
+
+      if (
+        !previewContextCurrent() ||
+        recoveredDocuments.draftId !== draft.draftId ||
+        recoveredDocuments.customerId !== fields.customerId ||
+        recoveredDocuments.revision !== draft.revision
+      ) {
+        throw Error("DRAFT_PREVIEW_CONTEXT_CHANGED");
+      }
+
+      for (const item of recoveredDocuments.documents) {
+
+        if (!previewContextCurrent()) {
+          throw Error("DRAFT_PREVIEW_CONTEXT_CHANGED");
+        }
+
+        try {
+
+          const original = await downloadCloudDraftPreview({
+
+            draftId: draft.draftId,
+
+            customerId: fields.customerId,
+
+            mediaId: item.mediaId,
+
+            expectedSha256: item.sha256,
+
+            expectedSize: item.size,
+
+            browserBinding: currentScope.binding,
+          });
+
+          if (!previewContextCurrent()) {
+            throw Error("DRAFT_PREVIEW_CONTEXT_CHANGED");
+          }
+
+          if (
+            original.mimeType !== item.mimeType ||
+            original.sha256 !== item.sha256 ||
+            original.size !== item.size
+          ) {
+            throw Error("DRAFT_PREVIEW_INTEGRITY_MISMATCH");
+          }
+
+          const url = URL.createObjectURL(original.blob);
+
+          previewUrls.add(url);
+
+          cloudDraftPreviewUrlsRef.current.add(url);
+
+          hydratedDocuments.push({
+            ...item,
+            url,
+          });
+
+        } catch {
+
+          if (!previewContextCurrent()) {
+            throw Error("DRAFT_PREVIEW_CONTEXT_CHANGED");
+          }
+
+          hydratedDocuments.push({
+            ...item,
+            url: "",
+          });
+        }
+      }
+
+      if (!previewContextCurrent()) {
+        throw Error("DRAFT_PREVIEW_CONTEXT_CHANGED");
+      }
+
+    } catch (error) {
+
+      for (const url of previewUrls) {
+        URL.revokeObjectURL(url);
+        cloudDraftPreviewUrlsRef.current.delete(url);
+      }
+
+      throw error;
+    }
 
     const confirmedSnapshot =
       coordinator.snapshot();
@@ -2952,7 +3681,16 @@ export function useLoanStudio({
     // Metadata hydration must not invoke the upload handler.
     // The documents already exist in verified cloud storage.
 
-    setDocuments(recoveredDocuments.documents);
+    for (const url of cloudDraftPreviewUrlsRef.current) {
+
+      if (!previewUrls.has(url)) {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    cloudDraftPreviewUrlsRef.current = previewUrls;
+
+    setDocuments(hydratedDocuments);
 
     setLoanBusinessDate(fields.loanBusinessDate);
 
@@ -3010,6 +3748,26 @@ export function useLoanStudio({
   const cloudRecoveryOperationRef = useRef(false);
 
   const cloudRecoveryGenerationRef = useRef(0);
+
+  const cloudDraftPreviewUrlsRef =
+    useRef<Set<string>>(new Set());
+
+  function releaseCloudDraftPreviewUrls(): void {
+
+    for (const url of cloudDraftPreviewUrlsRef.current) {
+      URL.revokeObjectURL(url);
+    }
+
+    cloudDraftPreviewUrlsRef.current.clear();
+  }
+
+  useEffect(() => {
+
+    return () => {
+      releaseCloudDraftPreviewUrls();
+    };
+
+  }, [cloudCustomerScopeKey]);
 
   function beginCloudRecoveryOperation(): number {
 
@@ -3197,6 +3955,11 @@ export function useLoanStudio({
     cloudCustomerScopeKey,
     draftMode,
   ]);
+
+  const [
+    cloudDocumentUploadProgress,
+    setCloudDocumentUploadProgress
+  ] = useState<number | null>(null);
 
   async function resumeCloudLoanDraft(): Promise<void> {
 
@@ -4308,12 +5071,10 @@ export function useLoanStudio({
 
       return;
     }
-    const savedAt =
-      new Date().toISOString();
+    let savedAt = "Not Saved";
 
     const saveOverrides = {
-      disbursementSavedAt: savedAt,
-      disbursementDraftStatus: "Draft" as const,
+        disbursementDraftStatus: "Draft" as const,
     };
 
     const cloudSaveRequested =
@@ -4359,6 +5120,23 @@ export function useLoanStudio({
       )
     ) {
       return;
+    }
+
+    if (saved && cloudSaveRequested) {
+        const confirmedDraft =
+            cloudExplicitSaveRef.current?.snapshot().draft;
+
+        const serverTimestamp =
+            confirmedDraft?.updatedAt;
+
+        if (
+            typeof serverTimestamp === "string" &&
+            formatPaisaruleServerTimestamp(
+                serverTimestamp
+            ) !== "Not available"
+        ) {
+            savedAt = serverTimestamp;
+        }
     }
 
     console.log("FINORA LOAN SAVE DRAFT", {
@@ -4407,16 +5185,7 @@ export function useLoanStudio({
     );
 
     const savedAtDisplay =
-      new Intl.DateTimeFormat(
-        "en-IN",
-        {
-          dateStyle: "medium",
-
-          timeStyle: "short",
-        },
-      ).format(
-        new Date(savedAt),
-      );
+        formatPaisaruleServerTimestamp(savedAt);
 
     /*
      * Publish the premium popup while Loan Studio is still mounted.
@@ -4431,17 +5200,28 @@ export function useLoanStudio({
         },
       );
 
+    await confirmation;
+
+    if (
+      cloudSaveRequested &&
+      (
+        !cloudSaveMountedRef.current ||
+        !isCurrentCloudRecoveryScope() ||
+        cloudWriteGenerationRef.current !== saveGeneration
+      )
+    ) {
+      return;
+    }
+
     /*
-     * Return to Loans Office immediately after successful save.
-     * The draft and its IndexedDB documents are not cleared.
+     * Return only after the successful save is acknowledged.
+     * Preserve the unfinished draft and its documents.
      */
     window.dispatchEvent(
       new CustomEvent(
         "FINORA_V2_LOAN_WORKFLOW_COMPLETED",
       ),
     );
-
-    await confirmation;
   }
 
   async function handleRejectLoan(
@@ -4460,9 +5240,238 @@ export function useLoanStudio({
 
     if (requiresCloudLoanWorkspace()) {
 
-      await finoraError(
-        "Cloud Loan rejection is not available yet."
-      );
+      const reason =
+        String(rejectionReasonInput ?? "").trim();
+
+      if (
+        !reason ||
+        reason.length > 1000 ||
+        reason.includes("\u0000")
+      ) {
+        await finoraWarning(
+          "Enter a valid rejection reason (maximum 1000 characters)."
+        );
+        return;
+      }
+
+      if (transactionStatus !== "pending") {
+        await finoraWarning(
+          "Only a Pending Loan transaction can be rejected."
+        );
+        return;
+      }
+
+      if (
+        draftMode !== "STANDARD" ||
+        step !== 6 ||
+        !cloudSaveMountedRef.current ||
+        !isCurrentCloudRecoveryScope() ||
+        !cloudRecoveryReady ||
+        !verifiedCloudSelectedCustomer
+      ) {
+        await finoraWarning(
+          "A verified Standard Loan at Step 6 is required."
+        );
+        return;
+      }
+
+      if (
+        cloudFinalBusyRef.current ||
+        hasPendingFinalLoan() ||
+        cloudWriteBusyRef.current ||
+        cloudAutosaveRef.current?.snapshot().active ||
+        documentUploadBusyRef.current
+      ) {
+        await finoraWarning(
+          "Cloud synchronization is in progress."
+        );
+        return;
+      }
+
+      if (documents.some(item => !isVerifiedCloudDocument(item))) {
+        await finoraWarning(
+          "Complete document verification before rejecting this application."
+        );
+        return;
+      }
+
+      const generation =
+        cloudWriteGenerationRef.current;
+
+      const current = (): boolean =>
+        cloudSaveMountedRef.current &&
+        cloudWriteGenerationRef.current === generation &&
+        isCurrentCloudRecoveryScope();
+
+      cloudFinalBusyRef.current = true;
+      cloudAutosaveRef.current?.cancelPending();
+      setIsLoanProcessing(true);
+
+      let rejectionSubmitted = false;
+      let rejectionConfirmed = false;
+
+      try {
+
+        if (!cloudExplicitSaveRef.current) {
+
+          cloudExplicitSaveRef.current =
+            createCloudLoanExplicitSave(
+              createAuthenticatedLoanDraftController()
+            );
+        }
+
+        const coordinator =
+          cloudExplicitSaveRef.current;
+
+        const payload =
+          buildCurrentCloudLoanDraftPayload();
+
+        const saved =
+          await coordinator.save(6, payload);
+
+        if (
+          !current() ||
+          cloudExplicitSaveRef.current !== coordinator
+        ) {
+          return;
+        }
+
+        if (!saved) {
+
+          markCloudSaveRecoveryRequired(coordinator);
+
+          await finoraError(
+            "The Loan Application could not be preserved. Recover the confirmed draft before rejecting."
+          );
+
+          return;
+        }
+
+        const latest = latestCloudWorkspaceRef.current;
+
+        if (
+          latest.step !== 6 ||
+          !sameLoanDraftPayload(latest.build(), payload)
+        ) {
+          await finoraWarning(
+            "The application changed during synchronization. Review it before rejecting."
+          );
+          return;
+        }
+
+        const snapshot = coordinator.snapshot();
+        const draft = snapshot.draft;
+
+        if (
+          !snapshot.synchronized ||
+          snapshot.recoveryRequired ||
+          !draft ||
+          draft.currentStep !== 6 ||
+          draft.status !== "UNFINISHED" ||
+          draft.payload.customerId !== activeCustomerId
+        ) {
+          throw Error("LOAN_REJECT_DRAFT_NOT_CONFIRMED");
+        }
+
+        const requestId =
+          globalThis.crypto.randomUUID();
+
+        const verifiedTransport =
+          createVerifiedLoanDraftTransport();
+
+        rejectionSubmitted = true;
+
+        await verifiedTransport.reject({
+          draftId: draft.draftId,
+          customerId: draft.payload.customerId,
+          expectedRevision: draft.revision,
+          requestId,
+          rejectionReason: reason
+        });
+
+        rejectionConfirmed = true;
+
+        if (
+          !current() ||
+          cloudExplicitSaveRef.current !== coordinator
+        ) {
+          return;
+        }
+
+        // Terminal server state confirmed.
+        // Never publish another unfinished draft.
+
+        suppressLoanWorkspaceAutosaveRef.current = true;
+        suppressNextDraftAutosaveRef.current = true;
+
+        cloudAutosaveRef.current?.cancelPending();
+
+        setIsLoanProcessing(false);
+
+        await finoraSuccess(
+          "Loan Application Rejected and Archived.",
+          { heading: "Loan Rejected Successfully" }
+        );
+
+        if (
+          !current() ||
+          cloudExplicitSaveRef.current !== coordinator
+        ) {
+          return;
+        }
+
+        coordinator.close();
+        cloudExplicitSaveRef.current = null;
+
+        resetLoanWorkspace();
+
+        window.dispatchEvent(
+          new CustomEvent(
+            "FINORA_V2_LOAN_WORKFLOW_COMPLETED"
+          )
+        );
+
+      } catch {
+
+        if (!current()) return;
+
+        setIsLoanProcessing(false);
+
+        if (rejectionSubmitted && !rejectionConfirmed) {
+
+          // An uncertain rejection is never automatically retried.
+          // Block further writes in this workspace.
+
+          suppressLoanWorkspaceAutosaveRef.current = true;
+          cloudAutosaveRef.current?.cancelPending();
+
+          await finoraError(
+            "Loan rejection could not be confirmed. " +
+            "Do not approve, save or reject this application again. " +
+            "Close the workspace and verify Rejected Applications on the server."
+          );
+
+        } else {
+
+          await finoraError(
+            "Cloud Loan rejection could not be completed."
+          );
+        }
+
+      } finally {
+
+        if (cloudWriteGenerationRef.current === generation) {
+
+          setIsLoanProcessing(false);
+
+          if (!rejectionSubmitted) {
+            cloudFinalBusyRef.current = false;
+          }
+
+          // Submitted terminal or uncertain requests retain
+          // the write lock until workspace lifecycle cleanup.
+        }
+      }
 
       return;
     }
@@ -4768,22 +5777,7 @@ export function useLoanStudio({
           );
         }
 
-        const accepted = window.confirm(
-
-          "The server reports this Loan draft is unfinished.\n\n" +
-
-          "Customer: " +
-          String(originalPayload.customerId) +
-
-          "\nLoan amount: INR " +
-          String(originalPayload.loanAmount) +
-
-          "\n\nRetry the same pending approval request?" +
-
-          "\nNo replacement Loan will be created."
-        );
-
-        if (!accepted || !current()) {
+        if (!current()) {
           return;
         }
 
@@ -4864,7 +5858,7 @@ export function useLoanStudio({
         await finoraWarning(
           "Loan completion is not yet confirmed by the server. " +
           "Do not create another Loan. " +
-          "Check Loan Confirmation again before continuing."
+          "Press Approve Loan again to verify the existing request."
         );
 
         return;
@@ -4880,9 +5874,69 @@ export function useLoanStudio({
         loan.customerId !== draft.payload.customerId ||
         loan.amount !== Number(String(originalPayload.loanAmount).replace(/,/g,"").trim()) ||
         confirmation.originalRevision !== originalRequest.revision ||
-        confirmation.requestId !== originalRequest.requestId
+        confirmation.requestId !== originalRequest.requestId ||
+        loan.status !== "ACTIVE" ||
+        !Array.isArray(originalPayload.documents) ||
+        !Array.isArray(loan.documents) ||
+        loan.documentCount !== originalPayload.documents.length ||
+        loan.documents.length !== originalPayload.documents.length ||
+        typeof loan.id !== "string"
       ) {
         throw Error("LOAN_CONFIRMATION_MISMATCH");
+      }
+
+      const expectedDocumentIds = new Set<string>();
+
+      const documentUuid =
+        /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+
+      for (const raw of originalPayload.documents) {
+
+        const item = raw as
+          Record<string, unknown> | null;
+
+        if (
+          !item ||
+          typeof item !== "object" ||
+          typeof item.mediaId !== "string" ||
+          !documentUuid.test(item.mediaId) ||
+          expectedDocumentIds.has(item.mediaId)
+        ) {
+          throw Error("RECOVERY_DOCUMENT_MANIFEST_INVALID");
+        }
+
+        expectedDocumentIds.add(item.mediaId);
+      }
+
+      const confirmedDocumentIds = new Set<string>();
+
+      for (const raw of loan.documents) {
+
+        const item = raw as
+          Record<string, unknown> | null;
+
+        if (
+          !item ||
+          typeof item !== "object" ||
+          typeof item.mediaId !== "string" ||
+          !expectedDocumentIds.has(item.mediaId) ||
+          confirmedDocumentIds.has(item.mediaId) ||
+          item.loanId !== loan.id ||
+          item.customerId !== loan.customerId ||
+          item.persistenceMode !== "cloud" ||
+          item.persisted !== true
+        ) {
+          throw Error("RECOVERY_DOCUMENT_IDENTITY_MISMATCH");
+        }
+
+        confirmedDocumentIds.add(item.mediaId);
+      }
+
+      if (
+        confirmedDocumentIds.size !==
+        expectedDocumentIds.size
+      ) {
+        throw Error("RECOVERY_DOCUMENT_COUNT_MISMATCH");
       }
 
       suppressLoanWorkspaceAutosaveRef.current = true;
@@ -4899,7 +5953,8 @@ export function useLoanStudio({
 
       await finoraSuccess(
         "Loan Confirmed Successfully\n\n" +
-        "Loan Number: " + loan.loanNumber,
+        "Loan Number: " + loan.loanNumber +
+        "\n\nDocuments Saved: " + String(loan.documentCount),
         { heading: "Loan Confirmed Successfully" }
       );
 
@@ -5172,7 +6227,8 @@ export function useLoanStudio({
       const confirmation = finoraSuccess(
 
         "Loan Created Successfully\n\n" +
-        "Loan Number: " + result.loanNumber,
+        "Loan Number: " + result.loanNumber +
+        "\n\nDocuments Saved: " + String(result.loan.documentCount),
 
         { heading: "Loan Created Successfully" }
       );
@@ -5213,7 +6269,7 @@ export function useLoanStudio({
 
           "Final Loan confirmation could not be verified. " +
           "Do not create another Loan or change this draft. " +
-          "Press Check Loan Confirmation to verify the server record."
+          "Press Approve Loan again to verify the existing request."
         );
 
       } else {
@@ -5264,11 +6320,13 @@ export function useLoanStudio({
       return;
     }
     const currentLocalBusinessDate =
-      getCurrentLocalBusinessDate();
+      getTrustedLoanToday();
 
     if (
-      !loanBusinessDate ||
-      loanBusinessDate > currentLocalBusinessDate
+      !isPermittedLoanDate(
+        loanBusinessDate,
+        currentLocalBusinessDate
+      )
     ) {
       await finoraWarning(
         "Loan Date cannot be later than today.",
@@ -6162,6 +7220,8 @@ Loan Number: ${finalizedLoanNumber}`,
 
     loanBusinessDate,
     handleLoanBusinessDateChange,
+    cloudLoanDateMode,
+    trustedLoanToday,
 
     scheduleStartDate,
 
@@ -6197,6 +7257,11 @@ Loan Number: ${finalizedLoanNumber}`,
     cloudRecoveryReady,
     cloudRecoveryState,
     cloudAutosaveStatus,
+    cloudDocumentUploadProgress,
+    cloudDocumentUploadName,
+    cloudDocumentUploadItemId,
+    cloudDocumentUploadFailed: canRetryCloudDocumentUpload(),
+    retryCloudDocumentUpload,
     cloudAutosaveDocumentsPending: documentUploadBusy || documents.some(item => !isVerifiedCloudDocument(item)),
     cloudRecoveryCanResume,
     discoverCloudLoanDraft,
@@ -6229,3 +7294,52 @@ Loan Number: ${finalizedLoanNumber}`,
 }
 
 
+
+
+function formatPaisaruleServerTimestamp(
+    value: unknown
+): string {
+
+    if (
+        typeof value !== "string" ||
+        !/(?:Z|[+-][0-9]{2}:?[0-9]{2})$/i.test(value)
+    ) {
+        return "Not available";
+    }
+
+    const date = new Date(value);
+
+    if (!Number.isFinite(date.getTime())) {
+        return "Not available";
+    }
+
+    const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        calendar: "gregory",
+        numberingSystem: "latn",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h12"
+    }).formatToParts(date);
+
+    const get = (type: string) =>
+        parts.find(part => part.type === type)?.value ?? "";
+
+    const day = get("day");
+    const month = get("month");
+    const year = get("year");
+    const hour = get("hour").padStart(2,"0");
+    const minute = get("minute");
+    const period = get("dayPeriod").toUpperCase();
+    const weekday = get("weekday").toUpperCase();
+
+    return (
+        day + "-" + month + "-" + year +
+        " : " + hour + ":" + minute + " " + period +
+        " : " + weekday
+    );
+}

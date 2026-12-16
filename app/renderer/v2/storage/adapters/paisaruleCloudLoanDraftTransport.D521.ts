@@ -517,7 +517,7 @@ function validateCloudReadLoan(
   return loan;
 }
 function validateServerResponse(
-  operation: "create" | "save" | "get" | "list" | "commit" | "recover" | "history" | "details" | "portfolio" | "confirmations",
+  operation: "create" | "save" | "get" | "list" | "commit" | "recover" | "history" | "details" | "portfolio" | "confirmations" | "document-remove" | "reject" | "rejected",
   status: number,
   data: Record<string, unknown>,
   submitted: Record<string, unknown>
@@ -543,6 +543,72 @@ function validateServerResponse(
     )
   ) {
     throw Error("INVALID_LOAN_SUCCESS_RESPONSE");
+  }
+
+  if (operation === "rejected") {
+
+    exactKeys(data, ["success", "applications"]);
+
+    if (
+      status !== 200 ||
+      !Array.isArray(data.applications)
+    ) {
+      throw Error("INVALID_REJECTED_APPLICATIONS_RESPONSE");
+    }
+
+    const seen = new Set<string>();
+
+    for (const value of data.applications) {
+
+      const item = object(value);
+
+      exactKeys(item, [
+        "draftId",
+        "mode",
+        "status",
+        "currentStep",
+        "revision",
+        "customerId",
+        "requestedAmount",
+        "rejectionReason",
+        "rejectedAt",
+        "documentCount"
+      ]);
+
+      if (
+        typeof item.draftId !== "string" ||
+        item.mode !== "STANDARD" ||
+        item.status !== "REJECTED" ||
+        typeof item.currentStep !== "number" ||
+        !Number.isInteger(item.currentStep) ||
+        item.currentStep < 1 ||
+        item.currentStep > 6 ||
+        typeof item.revision !== "number" ||
+        !Number.isSafeInteger(item.revision) ||
+        item.revision < 2 ||
+        typeof item.customerId !== "string" ||
+        typeof item.requestedAmount !== "number" ||
+        !Number.isFinite(item.requestedAmount) ||
+        item.requestedAmount < 0 ||
+        typeof item.rejectionReason !== "string" ||
+        item.rejectionReason.trim().length === 0 ||
+        item.rejectionReason.length > 1000 ||
+        !validDate(item.rejectedAt) ||
+        typeof item.documentCount !== "number" ||
+        !Number.isSafeInteger(item.documentCount) ||
+        item.documentCount < 0 ||
+        seen.has(item.draftId)
+      ) {
+        throw Error("INVALID_REJECTED_APPLICATION_RECORD");
+      }
+
+      validateDraftId(item.draftId);
+      validateCloudReadCustomerId(item.customerId);
+
+      seen.add(item.draftId);
+    }
+
+    return;
   }
 
   if (operation === "confirmations") {
@@ -981,7 +1047,39 @@ function validateServerResponse(
 
   if (operation === "list") {
 
-    exactKeys(data, ["success", "drafts"]);
+    const listKeys = ["success", "drafts"];
+
+    if (
+      Object.prototype.hasOwnProperty.call(
+        data, "serverBusinessDate"
+      )
+    ) {
+
+      listKeys.push("serverBusinessDate");
+
+      const date = data.serverBusinessDate;
+
+      if (
+        typeof date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        date < "2026-01-01"
+      ) {
+        throw Error("INVALID_SERVER_LOAN_DATE");
+      }
+
+      const parsed = new Date(
+        date + "T00:00:00.000Z"
+      );
+
+      if (
+        !Number.isFinite(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== date
+      ) {
+        throw Error("INVALID_SERVER_LOAN_DATE");
+      }
+    }
+
+    exactKeys(data, listKeys);
 
     if (!Array.isArray(data.drafts)) {
       throw Error("INVALID_LOAN_DRAFT_LIST");
@@ -1001,6 +1099,64 @@ function validateServerResponse(
       }
 
       seen.add(draftId);
+    }
+
+    return;
+  }
+
+  if (operation === "reject") {
+
+    exactKeys(data, [
+      "success",
+      "status",
+      "draftId",
+      "requestId",
+      "revision",
+      "originalRevision",
+      "customerId"
+    ]);
+
+    if (
+      status !== 200 ||
+      data.status !== "REJECTED" ||
+      data.draftId !== submitted.draftId ||
+      data.requestId !== submitted.requestId ||
+      data.customerId !== submitted.customerId ||
+      data.originalRevision !== submitted.expectedRevision ||
+      typeof submitted.expectedRevision !== "number" ||
+      data.revision !== submitted.expectedRevision + 1
+    ) {
+      throw Error("LOAN_REJECT_CONFIRMATION_MISMATCH");
+    }
+
+    return;
+  }
+
+  if (operation === "document-remove") {
+
+    exactKeys(data, [
+      "success", "removedMediaId", "draft"
+    ]);
+
+    const draft = validateDraftRecord(
+      data.draft, true
+    );
+
+    const payload = object(draft.payload);
+
+    if (
+      data.removedMediaId !== submitted.mediaId ||
+      draft.draftId !== submitted.draftId ||
+      draft.mode !== "STANDARD" ||
+      typeof submitted.expectedRevision !== "number" ||
+      draft.revision !== submitted.expectedRevision + 1 ||
+      payload.customerId !== submitted.customerId ||
+      !Array.isArray(payload.documents) ||
+      payload.documents.some(
+        item => object(item).mediaId === submitted.mediaId
+      )
+    ) {
+      throw Error("DOCUMENT_REMOVE_CONFIRMATION_INVALID");
     }
 
     return;
@@ -1079,7 +1235,7 @@ export function createCloudLoanDraftTransport(
 
   async function request(
 
-    operation: "create" | "save" | "get" | "list" | "commit" | "recover" | "history" | "details" | "portfolio" | "confirmations",
+    operation: "create" | "save" | "get" | "list" | "commit" | "recover" | "history" | "details" | "portfolio" | "confirmations" | "document-remove" | "reject" | "rejected",
 
     input: Record<string, unknown>,
 
@@ -1090,7 +1246,9 @@ export function createCloudLoanDraftTransport(
     const writing =
       operation === "create" ||
       operation === "save" ||
-      operation === "commit";
+      operation === "commit" ||
+      operation === "document-remove" ||
+      operation === "reject";
 
     if (dependencies.getOrigin() !== ORIGIN) {
       throw Error("LOAN_DRAFT_ORIGIN_REQUIRED");
@@ -1124,7 +1282,11 @@ export function createCloudLoanDraftTransport(
       new TextEncoder().encode(body).byteLength;
 
     const limit =
-      (operation === "create" || operation === "save") ? MAX_REQUEST_BYTES : 1024;
+      (operation === "create" || operation === "save")
+        ? MAX_REQUEST_BYTES
+        : operation === "reject"
+          ? 8192
+          : 1024;
 
     if (size > limit) {
       throw Error("LOAN_DRAFT_REQUEST_TOO_LARGE");
@@ -1256,7 +1418,96 @@ export function createCloudLoanDraftTransport(
     }
   }
 
+  async function removeDocument(
+    input: {
+      draftId: string;
+      customerId: string;
+      mediaId: string;
+      expectedRevision: number;
+    },
+    signal?: AbortSignal
+  ) {
+
+    validateDraftId(input.draftId);
+    validateDraftId(input.mediaId);
+    validateRevision(input.expectedRevision);
+    validateCloudReadCustomerId(input.customerId);
+
+    return request(
+      "document-remove",
+      {
+        draftId: input.draftId,
+        customerId: input.customerId,
+        mediaId: input.mediaId,
+        expectedRevision: input.expectedRevision
+      },
+      signal
+    );
+  }
+
   return Object.freeze({
+    removeDocument,
+
+    listRejectedApplications(signal?: AbortSignal) {
+
+      return request(
+        "rejected",
+        {},
+        signal
+      );
+    },
+
+    reject(
+      input: Readonly<{
+        draftId: string;
+        customerId: string;
+        expectedRevision: number;
+        requestId: string;
+        rejectionReason: string;
+      }>,
+      signal?: AbortSignal
+    ) {
+
+      exactKeys(object(input), [
+        "draftId",
+        "customerId",
+        "expectedRevision",
+        "requestId",
+        "rejectionReason"
+      ]);
+
+      validateDraftId(input.draftId);
+      validateCloudReadCustomerId(input.customerId);
+      validateRevision(input.expectedRevision);
+
+      if (
+        input.expectedRevision >= Number.MAX_SAFE_INTEGER ||
+        typeof input.requestId !== "string" ||
+        !UUID_V4.test(input.requestId) ||
+        typeof input.rejectionReason !== "string"
+      ) {
+        throw Error("INVALID_LOAN_REJECT_INPUT");
+      }
+
+      const reason = input.rejectionReason.trim();
+
+      if (
+        reason.length === 0 ||
+        reason.length > 1000 ||
+        reason.includes("\u0000")
+      ) {
+        throw Error("INVALID_LOAN_REJECTION_REASON");
+      }
+
+      return request("reject", {
+        draftId: input.draftId,
+        customerId: input.customerId,
+        expectedRevision: input.expectedRevision,
+        requestId: input.requestId,
+        rejectionReason: reason
+      }, signal);
+    },
+
 
     create(
       input: LoanDraftCreateInput,
@@ -1384,6 +1635,30 @@ export function createCloudLoanDraftTransport(
         signal
       );
     },
+    async getServerBusinessDate(
+      signal?: AbortSignal
+    ): Promise<string> {
+
+      const response = await request(
+        "list",
+        {},
+        signal
+      );
+
+      const date =
+        response.data.serverBusinessDate;
+
+      if (
+        response.httpStatus !== 200 ||
+        response.data.success !== true ||
+        typeof date !== "string"
+      ) {
+        throw Error("SERVER_LOAN_DATE_UNAVAILABLE");
+      }
+
+      return date;
+    },
+
     listCustomerLoans(
       input: Readonly<{
         customerId: string;

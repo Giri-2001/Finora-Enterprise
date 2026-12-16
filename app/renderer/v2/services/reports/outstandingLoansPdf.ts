@@ -1,3 +1,4 @@
+import { getPaisaruleServerGeneratedAt } from "./paisaruleServerClock";
 import { formatFinoraDate } from "../../../shared/finoraDateTimeDisplay";
 // ============================================================
 // FINORA ENTERPRISE OS™
@@ -48,7 +49,7 @@ import type {
 import {
   addFinoraPdfFooters,
   createFinoraPdf,
-  getReportGeneratedAt,
+
   downloadFinoraPdf,
   printFinoraPdf,
   shareFinoraPdf,
@@ -634,13 +635,13 @@ function getSummaryMetrics(report: OutstandingLoansReport): PdfMetric[] {
     },
 
     {
-      label: "Total Collected",
+      label: "Collected",
 
       value: formatMoney(report.totalCollected),
     },
 
     {
-      label: "Total Discount",
+      label: "Discount",
 
       value: formatMoney(report.totalDiscount),
     },
@@ -874,11 +875,13 @@ function drawFinalOutstanding(
 export async function buildOutstandingLoansPdf(): Promise<jsPDF> {
   const report = await buildOutstandingLoansReport();
 
-  const generatedAt = getReportGeneratedAt();
+  const generatedAt = await getPaisaruleServerGeneratedAt();
+
   const document = createFinoraPdf({
     fileName: "PAISARULE_Outstanding_Loans.pdf",
 
     title: "Outstanding Loans",
+    generatedAt,
 
 
   });
@@ -927,6 +930,7 @@ export async function buildOutstandingLoansPdf(): Promise<jsPDF> {
   // ==========================================================
 
   drawFinalOutstanding(document, report, y + 2);
+
 
   return document;
 }

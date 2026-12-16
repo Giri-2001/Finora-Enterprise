@@ -281,6 +281,7 @@ function createLoanFinancialBuilder({
         }
 
         if(!validDate(draft.loanBusinessDate) ||
+           draft.loanBusinessDate<"2026-01-01" ||
            draft.loanBusinessDate>
                 businessToday(clock)){
 

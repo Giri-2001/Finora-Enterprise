@@ -1,3 +1,9 @@
+import { readApprovedCloudCollections } from "../collection/collectionDepartmentReader.D521";
+import { requireCollectionCloudScope, assertCollectionCloudScope } from "../../storage/adapters/paisaruleCollectionRefresh.D521";
+
+/**
+ * R175: authenticated cloud loans and approved collections.
+ */
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -57,9 +63,9 @@ import type { Loan } from "../../components/customers/office/CustomerOffice/type
 
 import type { CollectionReviewData } from "../../components/collections/CollectionReviewData";
 
-import { fetchLoans } from "../loan/loanService";
+import { readAccountsCloudLoans as fetchLoans } from "../accounts/accountsCloudLoanReader";
 
-import { loadCollections } from "../collection/collectionService";
+
 
 // ============================================================
 // REPORT TYPES
@@ -101,6 +107,10 @@ export interface ReportCollectionRecord {
   paymentAmount: number;
 
   discountAmount: number;
+
+  penaltyAmount: number;
+
+  historicalLiabilityReduction?: number;
 
   outstandingBalance: number;
 
@@ -390,7 +400,19 @@ function normalizeCollection(
 ): ReportCollectionRecord {
   const record = collection as CollectionReviewData & Record<string, unknown>;
 
+  const snapshot = collection.receiptSnapshot;
+  const historicalLiabilityReduction = snapshot?.version === 1 &&
+    Number.isFinite(snapshot.previousOutstanding) && snapshot.previousOutstanding >= 0 &&
+    Number.isFinite(snapshot.remainingOutstanding) && snapshot.remainingOutstanding >= 0 &&
+    snapshot.remainingOutstanding === collection.outstandingBalance &&
+    snapshot.amountReceived === collection.paymentAmount &&
+    snapshot.penaltyReceived === collection.penaltyAmount &&
+    snapshot.discountAmount === collection.discountAmount
+      ? (Math.round(snapshot.previousOutstanding * 100) - Math.round(snapshot.remainingOutstanding * 100)) / 100
+      : undefined;
+
   return {
+    historicalLiabilityReduction,
     id: safeString(
       record.id ?? record.collectionId ?? collection.receiptNumber,
     ),
@@ -413,6 +435,8 @@ function normalizeCollection(
 
     discountAmount: safeNumber(collection.discountAmount),
 
+    penaltyAmount: safeNumber(collection.penaltyAmount),
+
     outstandingBalance: safeNumber(collection.outstandingBalance),
 
     paymentMethod: safeString(collection.paymentMethod),
@@ -421,7 +445,9 @@ function normalizeCollection(
 
     remarks: safeString(collection.remarks),
 
-    collectionType: safeString(collection.collectionType),
+    collectionType: (collection.selectedEmiNumbers?.length || snapshot?.selectedEmiNumbers?.length)
+      ? "EMI Collection"
+      : safeString(collection.collectionType).toLowerCase() === "emi" ? "EMI Collection" : safeString(collection.collectionType).toLowerCase() === "manual" ? "Manual Collection" : safeString(collection.collectionType),
 
     status: safeString(collection.status),
 
@@ -434,7 +460,7 @@ function normalizeCollection(
 // ============================================================
 
 function getCollectionTimestamp(collection: ReportCollectionRecord): number {
-  const source = collection.createdAt || collection.receiptDate;
+  const source = collection.receiptDate;
 
   const timestamp = new Date(source).getTime();
 
@@ -446,10 +472,12 @@ function getCollectionTimestamp(collection: ReportCollectionRecord): number {
 // ============================================================
 
 export async function loadReportDataSnapshot(): Promise<ReportDataSnapshot> {
+  const collectionScope = requireCollectionCloudScope();
   const [loans, collections] = await Promise.all([
     fetchLoans(),
-    loadCollections(),
+    readApprovedCloudCollections(),
   ]);
+  assertCollectionCloudScope(collectionScope);
 
   const totalPrincipal = loans.reduce(
     (total, loan) => total + safeNumber(loan.amount),
@@ -532,10 +560,12 @@ export async function buildLoanReportStatement(
     return null;
   }
 
+  const collectionScope = requireCollectionCloudScope();
   const [loans, collections] = await Promise.all([
     fetchLoans(),
-    loadCollections(),
+    readApprovedCloudCollections(),
   ]);
+  assertCollectionCloudScope(collectionScope);
 
   const loan = loans.find((item) => safeString(item.id) === normalizedLoanId);
 
@@ -544,7 +574,7 @@ export async function buildLoanReportStatement(
   }
 
   const loanCollections = collections
-    .filter((collection) => safeString(collection.loanId) === normalizedLoanId)
+    .filter((collection) => safeString(collection.loanId) === normalizedLoanId && safeString(collection.customerId) === safeString(loan.customerId))
     .map(normalizeCollection)
     .sort(
       (left, right) =>
@@ -646,14 +676,14 @@ export async function getCollectionsForReportRange(
   fromDate: string,
   toDate: string,
 ): Promise<ReportCollectionRecord[]> {
-  const collections = await loadCollections();
+  const collections = await readApprovedCloudCollections();
 
   const fromTimestamp = fromDate
-    ? new Date(`${fromDate}T00:00:00`).getTime()
+    ? new Date(`${fromDate}T00:00:00Z`).getTime()
     : Number.NEGATIVE_INFINITY;
 
   const toTimestamp = toDate
-    ? new Date(`${toDate}T23:59:59.999`).getTime()
+    ? new Date(`${toDate}T23:59:59.999Z`).getTime()
     : Number.POSITIVE_INFINITY;
 
   return collections

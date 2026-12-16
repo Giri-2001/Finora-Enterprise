@@ -1,4 +1,4 @@
-﻿import GlobalLoadingOverlay from "../../components/common/feedback/GlobalLoadingOverlay";
+import GlobalLoadingOverlay from "../../components/common/feedback/GlobalLoadingOverlay";
 ﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import {
   Eye as FinoraReceiptEye,
   Download as FinoraReceiptDownload,
@@ -960,6 +960,33 @@ function CloudLoanConfirmationPanel({
 
     </section>
   );
+}
+
+/* PAISARULE T154-R182: OFFICE ENTRY SCROLL RESET */
+function paisaruleResetOfficeEntryScroll(
+  element: HTMLElement | null,
+): void {
+  if (!element) return;
+
+  let parent = element.parentElement;
+
+  while (parent) {
+    const overflowY = window.getComputedStyle(parent).overflowY;
+
+    if (/^(auto|scroll|overlay|hidden)$/.test(overflowY)) {
+      if (parent.scrollTop !== 0) {
+        parent.scrollTop = 0;
+      }
+    }
+
+    parent = parent.parentElement;
+  }
+
+  const root = document.scrollingElement;
+
+  if (root && root.scrollTop !== 0) {
+    root.scrollTop = 0;
+  }
 }
 
 export default function Loans({
@@ -3090,7 +3117,51 @@ const saved = await filesystem.writeFile({
       loan: Record<string, unknown>,
     ): Promise<void> => {
       try {
-        const result = await createLoanReceiptPng(loan);
+        const browserMode =
+          !/Electron/i.test(navigator.userAgent) &&
+          !(window as unknown as {
+            finoraReceiptClipboard?: unknown;
+          }).finoraReceiptClipboard;
+
+        const receiptPromise = createLoanReceiptPng(loan);
+
+        const browserCopyPromise = browserMode
+          ? (async () => {
+              if (
+                !window.isSecureContext ||
+                !navigator.clipboard?.write ||
+                typeof ClipboardItem === "undefined"
+              ) {
+                throw new Error(
+                  "Image clipboard is unavailable in this browser."
+                );
+              }
+
+              await navigator.clipboard.write([
+                new ClipboardItem({
+                  "image/png": receiptPromise.then(receipt => {
+                    if (
+                      receipt.blob.type !== "image/png" ||
+                      receipt.blob.size === 0
+                    ) {
+                      throw new Error("Invalid receipt PNG.");
+                    }
+
+                    return receipt.blob;
+                  })
+                })
+              ]);
+
+              return { ok: true as const, error: undefined };
+            })()
+          : null;
+
+        // Attach rejection handling immediately.
+        if (browserCopyPromise) {
+          void browserCopyPromise.catch(() => undefined);
+        }
+
+        const result = await receiptPromise;
 
         if (
           result.blob.type !== "image/png" ||
@@ -3112,13 +3183,15 @@ const saved = await filesystem.writeFile({
           }
         ).finoraReceiptClipboard;
 
-        if (!bridge?.copyPng) {
+        if (!browserMode && !bridge?.copyPng) {
           throw new Error(
-            "Electron native clipboard unavailable. Restart PAISARULE.",
+            "Electron native clipboard unavailable. Restart PAISARULE."
           );
         }
 
-        const copied = await bridge.copyPng(result.dataUrl);
+        const copied = browserMode
+          ? await browserCopyPromise!
+          : await bridge!.copyPng(result.dataUrl);
 
         if (!copied.ok) {
           throw new Error(
@@ -3629,9 +3702,67 @@ ctx.fillStyle = "#667085";
           ).finoraReceiptPictures;
 
           if (!windowsPictures?.savePng) {
-            throw new Error(
-              "Windows Pictures saving is unavailable. Restart the latest PAISARULE EXE.",
-            );
+
+            if (/Electron/i.test(navigator.userAgent)) {
+              throw new Error(
+                "Windows Pictures saving is unavailable. Restart the latest PAISARULE EXE."
+              );
+            }
+
+            if (
+              result.blob.type !== "image/png" ||
+              result.blob.size === 0
+            ) {
+              throw new Error("Loan receipt PNG is invalid.");
+            }
+
+            const safeBrowserName = (
+              value: unknown,
+              fallback: string
+            ): string =>
+              String(value ?? "")
+                .trim()
+                .replace(/[^A-Za-z0-9_-]+/g,"_")
+                .replace(/^_+|_+$/g,"")
+                .slice(0,46) || fallback;
+
+            const browserFilename =
+              safeBrowserName(loan.customerName,"Customer") +
+              "_" +
+              safeBrowserName(loan.loanNumber,"Loan") +
+              ".png";
+
+            const objectUrl =
+              URL.createObjectURL(result.blob);
+
+            const anchor =
+              document.createElement("a");
+
+            anchor.href = objectUrl;
+            anchor.download = browserFilename;
+
+            document.body.appendChild(anchor);
+
+            try {
+              anchor.click();
+            } finally {
+              anchor.remove();
+
+              window.setTimeout(() => {
+                URL.revokeObjectURL(objectUrl);
+              },30000);
+            }
+
+            void showFinoraDialog({
+              kind: "success",
+              heading: "Receipt Download Started",
+              message:
+                "Image: " + browserFilename + "\n" +
+                "Check your browser Downloads or selected folder.",
+              confirmLabel: "Done",
+            });
+
+            return;
           }
 
           if (!result.dataUrl.startsWith("data:image/png;base64,")) {
@@ -4909,7 +5040,14 @@ ctx.fillStyle = "#667085";
   }
 return (
     <StudioLayout department="Loans" allowScroll={true} showHeader={false}>
-      <main style={responsivePageStyle}>
+      <main
+        ref={paisaruleResetOfficeEntryScroll}
+        style={{
+          ...responsivePageStyle,
+          marginTop: 0,
+          paddingTop: "16px",
+        }}
+      >
         {/* ==================================================
             PAGE HEADER
         ================================================== */}
@@ -5277,19 +5415,7 @@ return (
            Boolean(portfolioScopeKey) &&
            loadedPortfolioScopeKey === portfolioScopeKey && (
 
-            <CloudLoanConfirmationPanel
-
-              key={portfolioScopeKey}
-
-              scopeKey={portfolioScopeKey}
-
-              records={portfolioRecords}
-
-              onViewLoan={handleViewLoan}
-
-              buttonStyle={themedRefreshButtonStyle}
-
-            />
+            null
           )}
 
           {/* =================================================

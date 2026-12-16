@@ -70,15 +70,20 @@ const UUID=
     /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 const OPERATIONS=new Set([
+    "COLLECTION_QUOTE",
+    "COLLECTION_SAVE",
+    "COLLECTION_LIST",
+    "COLLECTION_RECOVER",
     "CREATE",
-    "SAVE",
+    "SAVE", "REMOVE_DOCUMENT", "REJECT_DRAFT",
     "GET",
-    "LIST_UNFINISHED", "FINAL_COMMIT", "RECOVER_FINAL", "LIST_CUSTOMER_LOANS", "GET_LOAN_DETAILS","LIST_BRANCH_LOANS","LIST_COMMITTED_CONFIRMATIONS"
+    "LIST_UNFINISHED", "LIST_REJECTED", "FINAL_COMMIT", "RECOVER_FINAL", "LIST_CUSTOMER_LOANS", "GET_LOAN_DETAILS","LIST_BRANCH_LOANS","LIST_COMMITTED_CONFIRMATIONS"
 ]);
 
 const WRITE_OPERATIONS=new Set([
+    "COLLECTION_SAVE",
     "CREATE",
-    "SAVE", "FINAL_COMMIT"
+    "SAVE", "REMOVE_DOCUMENT", "REJECT_DRAFT", "FINAL_COMMIT"
 ]);
 
 function fail(code){
@@ -268,7 +273,9 @@ function createLoanSessionAuthority(options){
 
                 method:"POST",
 
-                url:operation==="FINAL_COMMIT"
+                url:operation==="COLLECTION_SAVE"
+                    ?"/owner/storage/collections/save"
+                    :operation==="FINAL_COMMIT"
                     ?"/owner/storage/loans/draft/commit"
                     :operation==="CREATE"
                         ?"/owner/storage/loans/draft/create"

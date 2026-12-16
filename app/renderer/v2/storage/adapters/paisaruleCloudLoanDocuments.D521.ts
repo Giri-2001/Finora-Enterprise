@@ -63,6 +63,24 @@ export async function prepareCloudLoanDocument(input: {
   dataUrl: string;
 }): Promise<{metadata: CloudDocumentMetadata; base64: string}> {
 
+  const extensionRules: Record<string, RegExp> = {
+    "image/jpeg": /\.jpe?g$/i,
+    "image/png": /\.png$/i,
+    "image/webp": /\.webp$/i,
+    "application/pdf": /\.pdf$/i
+  };
+
+  if (
+    !Object.prototype.hasOwnProperty.call(
+      extensionRules, input.mimeType
+    ) ||
+    !extensionRules[input.mimeType].test(
+      input.originalName
+    )
+  ) {
+    fail("CLOUD_DOCUMENT_EXTENSION_MISMATCH");
+  }
+
   if (!UUID.test(input.draftId) ||
       !/^PAISA-CUS-(?!000000$)[0-9]{6}$/.test(input.customerId)) {
     fail("CLOUD_DOCUMENT_PARENT_REQUIRED");
@@ -552,7 +570,7 @@ export interface RecoveredCloudLoanDocument {
 
     customerId: string;
 
-    categoryId: "loan" | "bonds" | "vehicle";
+    categoryId: "loan" | "bonds" | "vehicle" | "collateral";
 
     originalName: string;
 
@@ -904,7 +922,7 @@ export async function recoverCloudLoanDocuments(
                 !uuid.test(item.mediaId) ||
                 seenMedia.has(item.mediaId) ||
                 item.customerId !== expectedCustomerId ||
-                !["loan","bonds","vehicle"].includes(
+                !["loan","bonds","vehicle","collateral"].includes(
                     item.categoryId,
                 ) ||
                 !allowedMime.includes(item.mimeType) ||

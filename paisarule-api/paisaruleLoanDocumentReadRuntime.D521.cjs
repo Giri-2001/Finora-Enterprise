@@ -120,16 +120,20 @@ function createLoanDocumentReadRuntime({
 
         if(
             readMode!=="DOWNLOAD" &&
-            readMode!=="RECOVERY"
+            readMode!=="RECOVERY" &&
+            readMode!=="DRAFT_PREVIEW"
         ){
             fail("INVALID_DOCUMENT_READ_MODE");
         }
 
         const recovery=readMode==="RECOVERY";
+        const draftPreview=readMode==="DRAFT_PREVIEW";
 
         const fields=recovery
             ?["draftId","customerId"]
-            :["loanId","customerId","mediaId"];
+            :draftPreview
+                ?["draftId","customerId","mediaId"]
+                :["loanId","customerId","mediaId"];
 
         if(
             !input ||
@@ -161,8 +165,12 @@ function createLoanDocumentReadRuntime({
         }else{
 
             if(
-                typeof input.loanId!=="string" ||
-                !uuid.test(input.loanId) ||
+                typeof input[
+                    draftPreview?"draftId":"loanId"
+                ]!=="string" ||
+                !uuid.test(
+                    input[draftPreview?"draftId":"loanId"]
+                ) ||
                 typeof input.mediaId!=="string" ||
                 !uuid.test(input.mediaId)
             ){
@@ -177,7 +185,8 @@ function createLoanDocumentReadRuntime({
                     customerId:input.customerId
                 }
                 :{
-                    loanId:input.loanId,
+                    [draftPreview?"draftId":"loanId"]:
+                        input[draftPreview?"draftId":"loanId"],
                     customerId:input.customerId,
                     mediaId:input.mediaId
                 }
@@ -313,7 +322,9 @@ function createLoanDocumentReadRuntime({
                         isReleased
                     });
 
-                result=await reader.readOriginal(request);
+                result=draftPreview
+                    ?await reader.readDraftOriginal(request)
+                    :await reader.readOriginal(request);
             }
 
             const finalAuthority =
@@ -390,9 +401,18 @@ function createLoanDocumentReadRuntime({
         );
     }
 
+    async function previewDraft(request){
+
+        return executeRead(
+            request,
+            "DRAFT_PREVIEW"
+        );
+    }
+
     return Object.freeze({
         execute,
-        recoverDraft
+        recoverDraft,
+        previewDraft
     });
 }
 

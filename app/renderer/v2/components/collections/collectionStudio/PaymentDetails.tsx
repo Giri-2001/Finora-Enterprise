@@ -1,33 +1,17 @@
+import { subscribePaisaruleBusinessFocusRefresh } from "../../../utils/paisaruleBusinessFocusRefresh";
+import { notifyCommittedCollection } from "../../../storage/adapters/paisaruleCollectionRefresh.D521";
+import { createVerifiedCollectionTransport } from "../../../storage/adapters/paisaruleCloudCollectionTransport.D521";
+import { getPaisaruleVerifiedNumberingScope as getManualQuoteScope } from "../../../services/business/businessContextService";
+import {
+  saveCloudCollection,
+  discoverCloudCollectionRecovery,
+  resumeCloudCollectionRecovery,
+  cancelCloudCollectionRecovery,
+  acknowledgeCloudCollectionRecovery,
+  getCloudCollectionRecoveryScopeKey,
+  type CollectionRecoveryState,
+} from "../../../storage/adapters/paisaruleCollectionSaveCoordinator.D521";
 import { useRef as useCollectionSaveRef } from "react";
-import {
-  previewManualCollectionSettlement,
-  getUnnormalizedLoanForAtomicPreflight,
-  prepareManualLoanForAtomicSettlement,
-} from "../../../repositories/loan/loanRepository";
-import {
-  projectManualPenaltyScheduleSettlement,
-} from "../../../repositories/loan/manualPenaltyScheduleSettlement";
-import {
-  prepareManualAtomicSettlementRequest,
-} from "../../../storage/manualAtomicSettlementRequest";
-import {
-  prepareSelectedEmiWaiverAtomicRequest,
-} from "../../../storage/selectedEmiWaiverAtomicRequest";
-import {
-  projectSelectedEmiWaiverLoan,
-} from "../../../repositories/loan/selectedEmiWaiverLoanProjection";
-import {
-  prepareCollectionRecordForSettlement,
-} from "../../../repositories/collection/collectionRepository";
-import {
-  prepareApprovedCollectionForSettlement,
-} from "../../../services/collection/collectionService";
-import {
-  submitPaisaruleAtomicCollection,
-} from "../../../storage/usbBridge";
-import {
-  consumeFinoraPostCollectionOperationStage,
-} from "../../../services/activation/finoraCommercialWriteOperation";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -141,9 +125,6 @@ import {
 // IMPORTS
 // ============================================================
 
-import {
-  beginFinoraPostCollectionOperation,
-} from "../../../services/activation/finoraCommercialWriteOperation";
 
 import {
   finoraError,
@@ -166,39 +147,12 @@ import {
   stopFinoraProcessing,
 } from "../../common/feedback/finoraProcessing.service";
 
-import { updateLoanOutstandingAmount } from "../../../services/loan/loanService";
-
-import {
-  approveCollection,
-  loadCollections,
-} from "../../../services/collection/collectionService";
-
-import {
-  resolveMinimumCollectionDate,
-  resolveOperationalDate,
-  validateCollectionDate,
-} from "../../../services/collection/collectionDateService";
-
-import {
-  getSession,
-  updateSessionBusinessDate,
-} from "../../../store/authStore";
 
 import {
   getBusinessContext,
 } from "../../../services/business/businessContextService";
 
 
-
-import {
-  getCurrentLocalBusinessDate,
-  resolveBusinessDate,
-} from "../../../services/business/businessDateService";
-
-import {
-  previewNextCollectionReceiptPair,
-  reserveNextCollectionReceiptPair,
-} from "../../../services/numbering/collectionSequenceService";
 
 import { collectionPaymentDetailsStyles } from "./PaymentDetails.styles";
 
@@ -231,7 +185,9 @@ function safeNumber(value: unknown): number {
 // ============================================================
 
 function formatCurrency(value: number): string {
-  return `₹ ${Math.round(safeNumber(value)).toLocaleString("en-IN")}`;
+  return `₹ ${safeNumber(value).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 function escapeReceiptHtml(
@@ -269,71 +225,21 @@ function escapeReceiptHtml(
 // COMPONENT
 // ============================================================
 
-export default function PaymentDetails({ refreshReady }: { refreshReady: boolean }) {
+export default function PaymentDetails({
+  refreshReady,
+  maturityRequired
+}: {
+  refreshReady: boolean;
+  maturityRequired: boolean;
+}) {
   const { reviewData, updateField } = useCollectionController();
 
   // ==========================================================
   // ERP BUSINESS DATE
   // ==========================================================
 
-  const authenticatedSession =
-    getSession();
 
-  const activeBusinessDate =
-    resolveBusinessDate(
-      authenticatedSession
-        ?.businessDate,
-    ) ?? "";
 
-  function handleCollectionBusinessDateChange(
-    nextDate: string,
-  ): void {
-    const resolvedDate =
-      resolveBusinessDate(nextDate);
-
-    if (!resolvedDate) {
-      return;
-    }
-
-    const currentLocalBusinessDate =
-      getCurrentLocalBusinessDate();
-
-    if (resolvedDate > currentLocalBusinessDate) {
-      void finoraWarning(
-        "Collection Date cannot be later than today.",
-      );
-
-      return;
-    }
-
-    const updatedSession =
-      updateSessionBusinessDate(resolvedDate);
-
-    if (!updatedSession) {
-      return;
-    }
-
-    updateField(
-      "receiptDate",
-      resolvedDate,
-    );
-  }
-  useEffect(() => {
-    if (
-      activeBusinessDate &&
-      !reviewData.receiptDate
-    ) {
-      updateField(
-        "receiptDate",
-        activeBusinessDate,
-      );
-    }
-  }, [
-    activeBusinessDate,
-    reviewData.receiptDate,
-  ]);
-
-  // ==========================================================
   // FINORA RESPONSIVE ENGINE
   // ==========================================================
 
@@ -409,6 +315,499 @@ export default function PaymentDetails({ refreshReady }: { refreshReady: boolean
   // ==========================================================
 
   const [saving, setSaving] = useState(false);
+
+  // PAISARULE T154-R144
+  // PostgreSQL remains the recovery authority.
+
+  const [recoveryView,setRecoveryView]=useState<{
+    scopeKey:string;
+    result:CollectionRecoveryState;
+  }|null>(null);
+
+  const [recoveryBusy,setRecoveryBusy]=useState(false);
+
+  const [recoveryError,setRecoveryError]=useState("");
+
+  const recoveryActionLock=useCollectionSaveRef(false);
+
+  const recoverySequence=useCollectionSaveRef(0);
+
+  const recoveryMounted=useCollectionSaveRef(false);
+
+  const recoveryConfirmation=useCollectionSaveRef<{
+    scopeKey:string;
+    collectionId:string;
+    requestId?:string;
+  }|null>(null);
+
+  function currentRecoveryScope():string{
+
+    try{
+
+      return getCloudCollectionRecoveryScopeKey();
+
+    }catch{
+
+      return "";
+    }
+  }
+
+  const visibleRecoveryScope=currentRecoveryScope();
+
+  const visibleRecovery=
+    recoveryView?.scopeKey===visibleRecoveryScope
+      ? recoveryView.result
+      : null;
+
+  const recoveryBlocksSave=
+    recoveryBusy ||
+    visibleRecovery?.state!=="EMPTY";
+
+  async function refreshDurableRecovery(
+    preserveError=false
+  ):Promise<void>{
+
+    if(recoveryActionLock.current){
+
+      return;
+    }
+
+    const sequence=++recoverySequence.current;
+
+    const key=currentRecoveryScope();
+
+    setRecoveryView(null);
+
+    if(!preserveError){
+
+      setRecoveryError("");
+    }
+
+    if(!key){
+
+      setRecoveryBusy(false);
+
+      setRecoveryError(
+        "Verified Owner session is required."
+      );
+
+      return;
+    }
+
+    setRecoveryBusy(true);
+
+    try{
+
+      const result=
+        await discoverCloudCollectionRecovery();
+
+      if(
+        !recoveryMounted.current ||
+        sequence!==recoverySequence.current ||
+        currentRecoveryScope()!==key
+      ){
+
+        return;
+      }
+
+      setRecoveryView({
+
+        scopeKey:key,
+
+        result
+      });
+
+    }catch(error){
+
+      if(
+        recoveryMounted.current &&
+        sequence===recoverySequence.current &&
+        currentRecoveryScope()===key
+      ){
+
+        setRecoveryError(
+          error instanceof Error
+            ? error.message
+            : "Collection recovery is unavailable."
+        );
+      }
+
+    }finally{
+
+      if(
+        recoveryMounted.current &&
+        sequence===recoverySequence.current
+      ){
+
+        setRecoveryBusy(false);
+      }
+    }
+  }
+
+  useEffect(()=>{
+
+    recoveryMounted.current=true;
+
+    if(
+      recoveryConfirmation.current &&
+      recoveryConfirmation.current.scopeKey!==
+        visibleRecoveryScope
+    ){
+
+      recoveryConfirmation.current=null;
+
+      setSavedCollectionPopup(null);
+    }
+
+    void refreshDurableRecovery();
+
+    const refreshOnFocus=()=>{
+
+      if(!collectionSaveLock.current){
+
+        void refreshDurableRecovery();
+      }
+    };
+
+    const disposeBusinessFocus_refreshOnFocus = subscribePaisaruleBusinessFocusRefresh(refreshOnFocus);
+
+    window.addEventListener(
+      "online",
+      refreshOnFocus
+    );
+
+    return ()=>{
+
+      recoveryMounted.current=false;
+
+      recoverySequence.current++;
+
+      disposeBusinessFocus_refreshOnFocus();
+
+      window.removeEventListener(
+        "online",
+        refreshOnFocus
+      );
+    };
+
+  },[visibleRecoveryScope]);
+
+  async function executeRecoveryAction(
+    action:"RESUME"|"CANCEL"|"ACKNOWLEDGE"
+  ):Promise<void>{
+
+    if(
+      recoveryActionLock.current ||
+      collectionSaveLock.current ||
+      recoveryBusy ||
+      !recoveryView
+    ){
+
+      return;
+    }
+
+    const key=currentRecoveryScope();
+
+    if(
+      !key ||
+      recoveryView.scopeKey!==key
+    ){
+
+      setRecoveryView(null);
+
+      setRecoveryError(
+        "Owner session changed. Refresh recovery."
+      );
+
+      return;
+    }
+
+    const previous=recoveryView.result;
+
+    if(previous.state==="EMPTY"){
+
+      return;
+    }
+
+    if(
+      action==="ACKNOWLEDGE"
+        ? previous.state!=="COMMITTED"
+        : previous.state!=="PREPARED"
+    ){
+
+      return;
+    }
+
+    const description=
+      action==="RESUME"
+        ? "Complete the previously prepared collection of "+
+          formatCurrency(previous.request.cashReceived)+
+          "? Confirm this payment was actually received."
+        : action==="CANCEL"
+          ? "Cancel this pending collection? This does not refund any money received."
+          : "Acknowledge this saved receipt?";
+
+    if(!window.confirm(description)){
+
+      return;
+    }
+
+    recoveryActionLock.current=true;
+
+    recoverySequence.current++;
+
+    setRecoveryBusy(true);
+
+    setRecoveryError("");
+
+    try{
+
+      if(currentRecoveryScope()!==key){
+
+        throw Error(
+          "COLLECTION_SCOPE_CHANGED"
+        );
+      }
+
+      if(action==="RESUME"){
+
+        const result=
+          await resumeCloudCollectionRecovery(
+            previous.request.requestId,
+            key
+          );
+
+        if(
+          result.state!=="COMMITTED" ||
+          result.request.requestId!==
+            previous.request.requestId
+        ){
+
+          throw Error(
+            "COLLECTION_RESUME_NOT_CONFIRMED"
+          );
+        }
+
+        if(currentRecoveryScope()!==key){
+
+          throw Error(
+            "COLLECTION_SCOPE_CHANGED"
+          );
+        }
+
+        if(recoveryMounted.current){
+
+          setRecoveryView({
+            scopeKey:key,
+            result
+          });
+        }
+
+        notifyCommittedCollection();
+
+      }else if(action==="CANCEL"){
+
+        await cancelCloudCollectionRecovery(
+          previous.request.requestId,
+          key
+        );
+
+        if(currentRecoveryScope()!==key){
+
+          throw Error(
+            "COLLECTION_SCOPE_CHANGED"
+          );
+        }
+
+        if(recoveryMounted.current){
+
+          setRecoveryView(null);
+        }
+
+      }else{
+
+        if(previous.state!=="COMMITTED"){
+
+          throw Error(
+            "COMMITTED_RECEIPT_REQUIRED"
+          );
+        }
+
+        await acknowledgeCloudCollectionRecovery(
+          previous.request.requestId,
+          String(previous.collection.id),
+          key
+        );
+
+        if(currentRecoveryScope()!==key){
+
+          throw Error(
+            "COLLECTION_SCOPE_CHANGED"
+          );
+        }
+
+        if(recoveryMounted.current){
+
+          setRecoveryView(null);
+
+          setSavedCollectionPopup(null);
+
+          resetTransactionForm();
+        }
+
+        notifyCommittedCollection();
+      }
+
+    }catch(error){
+
+      if(recoveryMounted.current){
+
+        setRecoveryError(
+          error instanceof Error
+            ? error.message
+            : "Recovery action could not be confirmed."
+        );
+      }
+
+    }finally{
+
+      recoveryActionLock.current=false;
+
+      if(recoveryMounted.current){
+
+        setRecoveryBusy(false);
+
+        // Discovery only. Never automatically
+        // retry a financial mutation.
+
+        await refreshDurableRecovery(true);
+      }
+    }
+  }
+
+  async function acknowledgeSavedPopup():Promise<void>{
+
+    if(
+      recoveryActionLock.current ||
+      collectionSaveLock.current ||
+      !recoveryConfirmation.current
+    ){
+
+      return;
+    }
+
+    const confirmation=recoveryConfirmation.current;
+
+    recoveryActionLock.current=true;
+
+    recoverySequence.current++;
+
+    setRecoveryBusy(true);
+
+    try{
+
+      if(
+        currentRecoveryScope()!==
+          confirmation.scopeKey
+      ){
+
+        throw Error(
+          "COLLECTION_ACK_SCOPE_CHANGED"
+        );
+      }
+
+      if(!confirmation.requestId){
+
+        const result=
+          await discoverCloudCollectionRecovery();
+
+        if(
+          currentRecoveryScope()!==
+            confirmation.scopeKey
+        ){
+
+          throw Error(
+            "COLLECTION_ACK_SCOPE_CHANGED"
+          );
+        }
+
+        if(
+          result.state!=="COMMITTED" ||
+          result.collection.id!==
+            confirmation.collectionId
+        ){
+
+          throw Error(
+            "RECEIPT_ACK_RECONCILIATION_REQUIRED"
+          );
+        }
+
+        // Retain the exact request identity in memory
+        // for an explicit acknowledgement retry.
+        // PostgreSQL remains the durable authority.
+
+        confirmation.requestId=
+          result.request.requestId;
+      }
+
+      await acknowledgeCloudCollectionRecovery(
+
+        confirmation.requestId,
+
+        confirmation.collectionId,
+
+        confirmation.scopeKey
+      );
+
+      if(
+        currentRecoveryScope()!==
+          confirmation.scopeKey
+      ){
+
+        throw Error(
+          "COLLECTION_ACK_SCOPE_CHANGED"
+        );
+      }
+
+      recoveryConfirmation.current=null;
+
+      if(recoveryMounted.current){
+
+        setSavedCollectionPopup(null);
+
+        setRecoveryView(null);
+
+        resetTransactionForm();
+      }
+
+      notifyCommittedCollection();
+
+    }catch(error){
+
+      if(recoveryMounted.current){
+
+        // Leave committed receipt recoverable.
+        // Never send another collection Save.
+
+        void finoraError(
+          error instanceof Error
+            ? error.message
+            : "Receipt acknowledgement could not be confirmed."
+        );
+      }
+
+    }finally{
+
+      recoveryActionLock.current=false;
+
+      if(recoveryMounted.current){
+
+        setRecoveryBusy(false);
+
+        await refreshDurableRecovery();
+      }
+    }
+  }
   const [savedCollectionPopup, setSavedCollectionPopup] = useState<{
     amount: number;
     penalty: number;
@@ -438,200 +837,303 @@ export default function PaymentDetails({ refreshReady }: { refreshReady: boolean
   // valid. A new Collection cannot move the ledger backwards.
   // ==========================================================
 
-  const [
-    latestCollectionDate,
-    setLatestCollectionDate,
-  ] = useState("");
+  // PAISARULE T154-R162B
+  // Server context is independent of a financial quote.
 
-  const [
-    collectionDateLedgerReady,
-    setCollectionDateLedgerReady,
-  ] = useState(false);
+  type CollectionServerContext={
+    key:string;
+    serverDate:string;
+    minimumCollectionDate:string;
+    maximumCollectionDate:string;
+    collectionNumber:string;
+    receiptNumber:string;
+  };
 
-  useEffect(() => {
-    let cancelled = false;
-
-    const loanId =
-      String(
-        reviewData.loanId ?? "",
-      ).trim();
-
-    setLatestCollectionDate("");
-    setCollectionDateLedgerReady(false);
-
-    if (!loanId) {
-      setCollectionDateLedgerReady(true);
-
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    async function loadCollectionDateBoundary(): Promise<void> {
-      try {
-        const savedCollections =
-          await loadCollections();
-
-        if (cancelled) {
-          return;
-        }
-
-        const savedDates =
-          savedCollections
-            .filter(
-              (collection) =>
-                String(
-                  collection.loanId ?? "",
-                ).trim() === loanId,
-            )
-            .map(
-              (collection) =>
-                resolveOperationalDate(
-                  collection.receiptDate,
-                ),
-            )
-            .filter(
-              (value): value is string =>
-                Boolean(value),
-            )
-            .sort();
-
-        const latestDate =
-          savedDates.length > 0
-            ? savedDates[
-                savedDates.length - 1
-              ]
-            : "";
-
-        setLatestCollectionDate(
-          latestDate,
-        );
-
-        setCollectionDateLedgerReady(
-          true,
-        );
-      } catch (error) {
-        if (cancelled) {
-          return;
-        }
-
-        console.error(
-          "FINORA COLLECTION DATE LEDGER ERROR:",
-          error,
-        );
-
-        setLatestCollectionDate("");
-        setCollectionDateLedgerReady(false);
-      }
-    }
-
-    void loadCollectionDateBoundary();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    reviewData.loanId,
-  ]);
-
-  const minimumCollectionDate =
-    resolveMinimumCollectionDate(
-      reviewData.loanDate,
-      latestCollectionDate,
-    ) ?? "";
-
-  // ==========================================================
-  // COLLECTION / RECEIPT NUMBER PREVIEW
-  //
-  // Preview is non-consuming.
-  //
-  // Final authoritative reservation still occurs only inside
-  // handleSaveCollection() after validation succeeds.
-  // ==========================================================
-
-  const [
-    numberingPreview,
-    setNumberingPreview,
-  ] = useState({
-    collectionNumber: "",
-    receiptNumber: "",
-  });
-
-  const [
-    numberingPreviewVersion,
-    setNumberingPreviewVersion,
-  ] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const customerId =
-      reviewData.customerId.trim();
-
-    const loanNumber =
-      reviewData.loanNumber.trim();
-
-    if (!customerId || !loanNumber) {
-      setNumberingPreview({
-        collectionNumber: "",
-        receiptNumber: "",
-      });
-
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    async function loadNumberingPreview(): Promise<void> {
-      const result =
-        await previewNextCollectionReceiptPair(
-          customerId,
-          loanNumber,
-        );
-
-      if (cancelled) {
-        return;
-      }
-
-      if (
-        !result.success ||
-        !result.data
-      ) {
-        console.error(
-          "FINORA COLLECTION NUMBER PREVIEW ERROR:",
-          result.error ??
-            "Unable to preview Collection / Receipt Numbers.",
-        );
-
-        setNumberingPreview({
-          collectionNumber: "",
-          receiptNumber: "",
-        });
-
-        return;
-      }
-
-      setNumberingPreview({
-        collectionNumber:
-          result.data.collectionNumber,
-
-        receiptNumber:
-          result.data.receiptNumber,
-      });
-    }
-
-    void loadNumberingPreview();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
+  const contextIdentity=JSON.stringify([
+    visibleRecoveryScope,
     reviewData.customerId,
-    reviewData.loanNumber,
-    numberingPreviewVersion,
+    reviewData.loanId,
+    reviewData.loanNumber
+  ]);
+
+  const contextIdentityRef=
+    useCollectionSaveRef(contextIdentity);
+
+  contextIdentityRef.current=contextIdentity;
+
+  const contextDateRef=
+    useCollectionSaveRef(reviewData.receiptDate);
+
+  contextDateRef.current=reviewData.receiptDate;
+
+  const contextUpdateRef=
+    useCollectionSaveRef(updateField);
+
+  contextUpdateRef.current=updateField;
+
+  const [
+    serverContext,
+    setServerContext
+  ]=useState<CollectionServerContext|null>(null);
+
+  const [
+    contextRefresh,
+    setContextRefresh
+  ]=useState(0);
+
+  const previousContextIdentity=
+    useCollectionSaveRef("");
+
+  const activeContext=
+    serverContext?.key===contextIdentity
+      ? serverContext
+      : null;
+
+  const minimumCollectionDate=
+    activeContext?.minimumCollectionDate ?? "";
+
+  const maximumCollectionDate=
+    activeContext?.maximumCollectionDate ?? "";
+
+  const numberingPreview={
+    collectionNumber:
+      activeContext?.collectionNumber ?? "",
+    receiptNumber:
+      activeContext?.receiptNumber ?? ""
+  };
+
+  const collectionDateLedgerReady=
+    Boolean(
+      activeContext &&
+      reviewData.receiptDate &&
+      reviewData.receiptDate>=minimumCollectionDate &&
+      reviewData.receiptDate<=maximumCollectionDate
+    );
+
+  function handleCollectionBusinessDateChange(
+    nextDate:string
+  ):void{
+
+    if(
+      !activeContext ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(nextDate) ||
+      !Number.isFinite(Date.parse(nextDate)) ||
+      new Date(nextDate).toISOString().slice(0,10)!==nextDate ||
+      nextDate<minimumCollectionDate ||
+      nextDate>maximumCollectionDate
+    ){
+
+      void finoraWarning(
+        "Collection Date is outside the allowed server date range."
+      );
+
+      return;
+    }
+
+    // Update Collection form only.
+    // Never modify the Login Session Business Date.
+
+    // PAISARULE_R199B_R85_DATE_INPUT_RESET
+    // A new Collection Date requires fresh settlement inputs.
+    // Preserve values when the same date is selected.
+    if (nextDate === reviewData.receiptDate) {
+      return;
+    }
+
+    updateField("paymentAmount", 0);
+    updateField("advanceAdjustment", 0);
+    updateField("discountAmount", 0);
+
+    updateField("receiptDate",nextDate);
+  }
+
+  useEffect(()=>{
+
+    let contextQueued=false;
+    let contextDisposed=false;
+
+    // PAISARULE_R88H13T18C
+    const refresh=()=>{
+
+      if(contextDisposed || contextQueued)return;
+
+      setServerContext(null);
+      contextQueued=true;
+
+      queueMicrotask(()=>{
+        contextQueued=false;
+
+        if(!contextDisposed){
+          setContextRefresh(value=>value+1);
+        }
+      });
+    };
+
+    window.addEventListener(
+      "FINORA_COLLECTION_UPDATED",refresh
+    );
+
+    window.addEventListener(
+      "FINORA_LOAN_UPDATED",refresh
+    );
+
+    const disposeBusinessFocus_refresh = subscribePaisaruleBusinessFocusRefresh(refresh);
+    window.addEventListener("online",refresh);
+
+    return ()=>{ contextDisposed=true;
+
+      window.removeEventListener(
+        "FINORA_COLLECTION_UPDATED",refresh
+      );
+
+      window.removeEventListener(
+        "FINORA_LOAN_UPDATED",refresh
+      );
+
+      disposeBusinessFocus_refresh();
+      window.removeEventListener("online",refresh);
+    };
+  },[]);
+
+  useEffect(()=>{
+
+    const controller=new AbortController();
+
+    const key=contextIdentity;
+
+    const scopeKey=visibleRecoveryScope;
+
+    const loanId=String(reviewData.loanId ?? "");
+
+    const loanNumber=String(reviewData.loanNumber ?? "");
+
+    const customerId=String(reviewData.customerId ?? "");
+
+    const loanChanged=
+      previousContextIdentity.current!==key;
+
+    previousContextIdentity.current=key;
+
+    setServerContext(null);
+
+    if(loanChanged){
+
+      contextUpdateRef.current("receiptDate","");
+    }
+
+    if(!scopeKey || !loanId || !customerId){
+
+      return ()=>controller.abort();
+    }
+
+    async function loadContext(){
+
+      try{
+
+        const result=await
+          createVerifiedCollectionTransport().context(
+            loanId,
+            controller.signal
+          );
+
+        if(
+          controller.signal.aborted ||
+          contextIdentityRef.current!==key ||
+          currentRecoveryScope()!==scopeKey
+        ){
+
+          return;
+        }
+
+        if(
+          result.httpStatus!==200 ||
+          result.data.success!==true
+        ){
+
+          throw Error("COLLECTION_CONTEXT_READ_FAILED");
+        }
+
+        const q=result.data.quote as Record<string,unknown>;
+
+        if(
+          q.loanId!==loanId ||
+          q.loanNumber!==loanNumber ||
+          q.customerId!==customerId ||
+          q.previewOnly!==true
+        ){
+
+          throw Error("COLLECTION_CONTEXT_IDENTITY_MISMATCH");
+        }
+
+        const next:CollectionServerContext={
+
+          key,
+
+          serverDate:String(q.serverDate),
+
+          minimumCollectionDate:
+            String(q.minimumCollectionDate),
+
+          maximumCollectionDate:
+            String(q.maximumCollectionDate),
+
+          collectionNumber:
+            String(q.collectionNumber),
+
+          receiptNumber:
+            String(q.receiptNumber)
+        };
+
+        const selectedDate=contextDateRef.current;
+
+        const validSelectedDate=
+          selectedDate &&
+          /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) &&
+          selectedDate>=next.minimumCollectionDate &&
+          selectedDate<=next.maximumCollectionDate;
+
+        const nextDate=
+          !loanChanged && validSelectedDate
+            ? selectedDate
+            : next.serverDate;
+
+        contextUpdateRef.current(
+          "receiptDate",nextDate
+        );
+
+        setServerContext(next);
+
+        console.info(
+          "PAISARULE_COLLECTION_SERVER_CONTEXT_PASS"
+        );
+
+      }catch{
+
+        if(
+          !controller.signal.aborted &&
+          contextIdentityRef.current===key
+        ){
+
+          setServerContext(null);
+
+          console.error(
+            "PAISARULE_COLLECTION_SERVER_CONTEXT_FAILED"
+          );
+        }
+      }
+    }
+
+    void loadContext();
+
+    return ()=>controller.abort();
+
+  },[
+    contextIdentity,
+    contextRefresh
   ]);
 
   // ==========================================================
+
   // CURRENT COLLECTION VALUES
   // ==========================================================
 
@@ -689,226 +1191,486 @@ export default function PaymentDetails({ refreshReady }: { refreshReady: boolean
   // No financial writes are performed by this effect.
   // R85 authoritative Save guard remains unchanged.
 
-  const manualMinimumKey =
-    String(reviewData.loanId ?? "") +
-    "|" +
-    String(reviewData.receiptDate ?? "");
 
-  const [manualMinimum, setManualMinimum] = useState<{
-    key: string;
-    amount: number | null;
-  }>({
-    key: "",
-    amount: null,
-  });
+  const [confirmedPreclose,setConfirmedPreclose]=
+    useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  useEffect(()=>{
 
-    async function loadManualMinimum(): Promise<void> {
-      const key = manualMinimumKey;
+    function receivePreclose(event:Event){
 
-      if (!reviewData.loanId || !reviewData.receiptDate) {
-        if (!cancelled) {
-          setManualMinimum({
-            key,
-            amount: null,
-          });
-        }
-        return;
-      }
+      const detail=(event as CustomEvent).detail;
 
-      try {
-        const loan =
-          await getUnnormalizedLoanForAtomicPreflight(
-            reviewData.loanId,
-          );
-
-        if (!loan || !Array.isArray(loan.schedule)) {
-          throw new Error(
-            "MANUAL_MINIMUM_SCHEDULE_MISSING",
-          );
-        }
-
-        const lateFee = Number(
-          loan.lateFee ?? 0,
-        );
-
-        if (
-          !Number.isFinite(lateFee) ||
-          lateFee < 0
-        ) {
-          throw new Error(
-            "MANUAL_MINIMUM_LATE_FEE_INVALID",
-          );
-        }
-
-        const date = String(
-          reviewData.receiptDate,
-        ).slice(0, 10);
-
-        // R89-R1 TYPE FIX:
-        // Explicitly convert LoanInstallment through unknown.
-        const rows = [...loan.schedule]
-          .map(
-            (item) =>
-              item as unknown as Record<string, unknown>,
-          )
-          .sort(
-            (a, b) =>
-              Number(a.installmentNumber) -
-              Number(b.installmentNumber),
-          );
-
-        let minimum: number | null = null;
-
-        for (const row of rows) {
-          const number = Number(
-            row.installmentNumber,
-          );
-
-          const amount = Number(
-            row.installmentAmount,
-          );
-
-          const paid = Number(
-            row.paidAmount ?? 0,
-          );
-
-          const waived = Number(
-            row.waivedAmount ?? 0,
-          );
-
-          const assessed = Number(
-            row.penaltyAmount ?? 0,
-          );
-
-          const feePaid = Number(
-            row.penaltyPaidAmount ?? 0,
-          );
-
-          const feeWaived = Number(
-            row.penaltyWaivedAmount ?? 0,
-          );
-
-          const values = [
-            number,
-            amount,
-            paid,
-            waived,
-            assessed,
-            feePaid,
-            feeWaived,
-          ];
-
-          if (
-            !Number.isSafeInteger(number) ||
-            number <= 0 ||
-            values.some(
-              (value) =>
-                !Number.isFinite(value) ||
-                value < 0,
-            ) ||
-            paid + waived > amount + 0.005 ||
-            feePaid + feeWaived > assessed + 0.005
-          ) {
-            throw new Error(
-              "MANUAL_MINIMUM_ROW_INVALID",
-            );
-          }
-
-          const status = String(
-            row.status ?? "",
-          )
-            .trim()
-            .toLowerCase();
-
-          if (
-            status === "paid" ||
-            status === "overdue paid" ||
-            status === "preclosed"
-          ) {
-            continue;
-          }
-
-          const emiRemaining = Math.max(
-            0,
-            amount - paid - waived,
-          );
-
-          const dueDate = String(
-            row.dueDate ?? "",
-          ).slice(0, 10);
-
-          const overdue =
-            /^\d{4}-\d{2}-\d{2}$/.test(dueDate) &&
-            dueDate < date;
-
-          const applicableFee = overdue
-            ? assessed > 0
-              ? assessed
-              : emiRemaining > 0.005
-                ? lateFee
-                : 0
-            : 0;
-
-          const feeRemaining = Math.max(
-            0,
-            applicableFee -
-              feePaid -
-              feeWaived,
-          );
-
-          const total =
-            emiRemaining + feeRemaining;
-
-          if (total > 0.005) {
-            minimum = total;
-            break;
-          }
-        }
-
-        if (!cancelled) {
-          setManualMinimum({
-            key,
-            amount: minimum,
-          });
-        }
-      } catch {
-        if (!cancelled) {
-          setManualMinimum({
-            key,
-            amount: null,
-          });
-        }
-      }
+      setConfirmedPreclose(
+        detail?.stage==="confirmed"
+      );
     }
 
-    void loadManualMinimum();
+    window.addEventListener(
+      "PAISARULE_PRECLOSE_REMARKS",
+      receivePreclose
+    );
 
-    return () => {
-      cancelled = true;
+    return ()=>{
+      window.removeEventListener(
+        "PAISARULE_PRECLOSE_REMARKS",
+        receivePreclose
+      );
     };
-  }, [
-    manualMinimumKey,
+
+  },[]);
+
+  useEffect(()=>{
+    setConfirmedPreclose(false);
+  },[
     reviewData.loanId,
-    reviewData.receiptDate,
+    reviewData.receiptDate
   ]);
 
-  // Manual only. EMI checkbox collection is unaffected.
-  // Fail closed until the matching Loan/Date is verified.
-  const manualMinimumBlocked =
-    selectedEmiNumbers.length === 0 &&
+
+  const manualQuoteScope=getManualQuoteScope();
+
+  const manualScopeKey=manualQuoteScope
+    ? JSON.stringify([
+        manualQuoteScope.ownerId,
+        manualQuoteScope.businessId,
+        manualQuoteScope.branchId,
+        manualQuoteScope.binding,
+        manualQuoteScope.revision
+      ])
+    : "";
+
+  const manualQuoteKey=JSON.stringify([
+    manualScopeKey,
+    reviewData.loanId,
+    reviewData.receiptDate,
+    currentOutstanding,
+    finalCollection,
+    manualPrincipal,
+    discountAmount
+  ]);
+
+  const [manualCloudQuote,setManualCloudQuote]=useState<{
+    key:string;
+    penaltyReceived:number;
+    remainingOutstanding:number;
+    futureInterestSaving:number;
+  } | null>(null);
+
+  useEffect(()=>{
+
+    let cancelled=false;
+
+    const controller=new AbortController();
+
+    setManualCloudQuote(null);
+
+    if(
+      maturityRequired ||
+      confirmedPreclose ||
+      selectedEmiNumbers.length!==0 ||
+      !manualScopeKey ||
+      !reviewData.loanId ||
+      finalCollection<=0 || discountAmount<0 ||
+      manualPrincipal<0 ||
+      manualPrincipal>finalCollection
+    ){
+
+      return;
+    }
+
+    const loanId=reviewData.loanId;
+
+    const receiptDate=reviewData.receiptDate;
+
+    const timer=setTimeout(()=>{
+
+      async function load(){
+
+        try{
+
+          const result=await
+            createVerifiedCollectionTransport().quote({
+
+              loanId,
+
+              receiptDate,
+
+              mode:"MANUAL", selectedEmiNumbers:[], discountAmount:discountAmount,
+
+              cashReceived:finalCollection,
+
+              manualPrincipalAmount:manualPrincipal
+
+            },controller.signal);
+
+          if(cancelled){
+            return;
+          }
+
+          const live=getManualQuoteScope();
+
+          const liveKey=live
+            ? JSON.stringify([
+                live.ownerId,
+                live.businessId,
+                live.branchId,
+                live.binding,
+                live.revision
+              ])
+            : "";
+
+          if(liveKey!==manualScopeKey){
+            return;
+          }
+
+          if(
+            result.httpStatus!==200 ||
+            result.data.success!==true
+          ){
+            return;
+          }
+
+          const quote=
+            result.data.quote as Record<string,unknown>;
+
+          if(
+            quote.outstanding!==currentOutstanding ||
+            quote.cashReceived!==finalCollection ||
+            quote.manualPrincipalAmount!==manualPrincipal ||
+            typeof quote.maximumDiscount!=="number" ||
+            !Number.isFinite(quote.maximumDiscount) ||
+            quote.maximumDiscount<discountAmount ||
+            quote.requestedDiscount!==discountAmount ||
+            quote.principalWaiver!==0 ||
+            typeof quote.penaltyReceived!=="number" ||
+            typeof quote.remainingOutstanding!=="number" ||
+            typeof quote.futureInterestSaving!=="number" ||
+            ![
+              quote.penaltyReceived,
+              quote.remainingOutstanding,
+              quote.futureInterestSaving
+            ].every(value=>
+              Number.isFinite(value) && value>=0
+            )
+          ){
+
+            return;
+          }
+
+          setManualCloudQuote({
+
+            key:manualQuoteKey,
+
+            penaltyReceived:
+              quote.penaltyReceived,
+
+            remainingOutstanding:
+              quote.remainingOutstanding,
+
+            futureInterestSaving:
+              quote.futureInterestSaving
+          });
+
+          updateField(
+            "penaltyAmount",
+            quote.penaltyReceived
+          );
+
+        }catch{
+
+          if(!cancelled){
+            setManualCloudQuote(null);
+          }
+        }
+      }
+
+      void load();
+
+    },300);
+
+    return ()=>{
+
+      cancelled=true;
+
+      clearTimeout(timer);
+
+      controller.abort();
+    };
+
+  },[
+    manualQuoteKey,
+    confirmedPreclose,
+    selectedEmiNumbers.length,
+    maturityRequired
+  ]);
+
+  const activeManualQuote=
+    manualCloudQuote?.key===manualQuoteKey
+      ? manualCloudQuote
+      : null;
+
+  const precloseFinalQuoteKey=JSON.stringify([
+
+    manualScopeKey,
+
+    reviewData.loanId,
+
+    reviewData.receiptDate,
+
+    currentOutstanding,
+
+    finalCollection,
+
+    discountAmount,
+
+    manualPrincipal
+  ]);
+
+  const [precloseFinalQuote,setPrecloseFinalQuote]=
+    useState<{
+
+      key:string;
+
+      penaltyReceived:number;
+
+      futureInterestSaving:number;
+
+      extraAmount:number;
+
+      remainingOutstanding:number;
+
+    } | null>(null);
+
+  useEffect(()=>{
+
+    let cancelled=false;
+
+    const controller=new AbortController();
+
+    setPrecloseFinalQuote(null);
+
+    if(
+
+      !confirmedPreclose ||
+
+      maturityRequired ||
+
+      selectedEmiNumbers.length!==0 ||
+
+      !manualScopeKey ||
+
+      !reviewData.loanId ||
+
+      finalCollection<=0 ||
+
+      discountAmount<0 ||
+
+      manualPrincipal!==0
+
+    ){
+
+      return;
+    }
+
+    const loanId=reviewData.loanId;
+
+    const receiptDate=reviewData.receiptDate;
+
+    const timer=setTimeout(()=>{
+
+      async function load(){
+
+        try{
+
+          const result=await
+            createVerifiedCollectionTransport().quote({
+
+              loanId,
+
+              receiptDate,
+
+              mode:"PRECLOSE",
+
+              selectedEmiNumbers:[],
+
+              discountAmount,
+
+              cashReceived:finalCollection
+
+            },controller.signal);
+
+          if(cancelled){
+            return;
+          }
+
+          const live=getManualQuoteScope();
+
+          const liveKey=live
+            ? JSON.stringify([
+
+                live.ownerId,
+
+                live.businessId,
+
+                live.branchId,
+
+                live.binding,
+
+                live.revision
+
+              ])
+            : "";
+
+          if(
+
+            liveKey!==manualScopeKey ||
+
+            result.httpStatus!==200 ||
+
+            result.data.success!==true
+
+          ){
+
+            return;
+          }
+
+          const quote=
+            result.data.quote as Record<string,unknown>;
+
+          if(
+
+            quote.mode!=="PRECLOSE" ||
+
+            quote.loanId!==loanId ||
+
+            quote.receiptDate!==receiptDate ||
+
+            quote.outstanding!==currentOutstanding ||
+
+            quote.cashReceived!==finalCollection ||
+
+            quote.requestedDiscount!==discountAmount ||
+
+            quote.principalWaiver!==0 ||
+
+            quote.remainingOutstanding!==0 ||
+
+            typeof quote.penaltyReceived!=="number" ||
+
+            typeof quote.futureInterestSaving!=="number" ||
+
+            typeof quote.extraAmount!=="number" ||
+
+            ![
+
+              quote.penaltyReceived,
+
+              quote.futureInterestSaving,
+
+              quote.extraAmount
+
+            ].every(value=>
+
+              Number.isFinite(value) && value>=0
+
+            )
+
+          ){
+
+            return;
+          }
+
+          setPrecloseFinalQuote({
+
+            key:precloseFinalQuoteKey,
+
+            penaltyReceived:
+              quote.penaltyReceived,
+
+            futureInterestSaving:
+              quote.futureInterestSaving,
+
+            extraAmount:
+              quote.extraAmount,
+
+            remainingOutstanding:0
+
+          });
+
+          updateField(
+
+            "penaltyAmount",
+
+            quote.penaltyReceived
+
+          );
+
+        }catch{
+
+          if(!cancelled){
+
+            setPrecloseFinalQuote(null);
+          }
+        }
+      }
+
+      void load();
+
+    },300);
+
+    return ()=>{
+
+      cancelled=true;
+
+      clearTimeout(timer);
+
+      controller.abort();
+    };
+
+  },[
+
+    precloseFinalQuoteKey,
+
+    confirmedPreclose,
+
+    selectedEmiNumbers.length,
+
+    maturityRequired
+
+  ]);
+
+  const activePrecloseFinalQuote=
+
+    precloseFinalQuote?.key===
+      precloseFinalQuoteKey
+
+      ? precloseFinalQuote
+
+      : null;
+
+  const precloseQuoteBlocked=
+
+    confirmedPreclose &&
+
     (
-      manualMinimum.key !== manualMinimumKey ||
-      manualMinimum.amount === null ||
-      discountAmount > manualMinimum.amount ||
-      !Number.isFinite(collectionAmount) ||
-      Math.round(collectionAmount * 100) <
-        Math.round(
-          Math.max(0, manualMinimum.amount - discountAmount) * 100,
-        )
+
+      !activePrecloseFinalQuote ||
+
+      activePrecloseFinalQuote.penaltyReceived!==
+        effectivePenaltyAmount
+
     );
+
+  const manualMinimumBlocked=
+    selectedEmiNumbers.length===0 &&
+    !confirmedPreclose &&
+    (
+      !activeManualQuote ||
+      activeManualQuote.penaltyReceived!==
+        effectivePenaltyAmount
+    );
+
 
   // ==========================================================
   // UPDATE FIELD
@@ -1031,7 +1793,9 @@ function handleRemarksChange(value: string): void {
 
     updateField("paymentMethod", "cash");
 
-    updateField("receiptDate", activeBusinessDate);
+    updateField("receiptDate", "");
+    setServerContext(null);
+    setContextRefresh(value=>value+1);
 
     // --------------------------------------------------------
     // RESET COLLECTION ENTRY LOCAL UI
@@ -1075,6 +1839,19 @@ function handleRemarksChange(value: string): void {
     // --------------------------------------------------------
     // ACTUAL PAYMENT
     // --------------------------------------------------------
+
+    if (
+
+      precloseQuoteBlocked
+
+    ) {
+
+      void finoraWarning(
+        "Valid server Preclose quote required. Please verify the collection amount and discount."
+      );
+
+      return false;
+    }
 
     if (finalCollection <= 0) {
       void finoraWarning("Please enter or select a collection amount.");
@@ -1238,1289 +2015,448 @@ function handleRemarksChange(value: string): void {
 
   const collectionSaveLock = useCollectionSaveRef(false);
 
-  async function handleSaveCollection(printReceipt: boolean): Promise<void> {
-    // PAISARULE_C137_R31_R2_SAVE_GUARD
-    // UI confirmation does not authorize Preclose settlement.
-    const precloseElement = document.querySelector(
-      '[data-paisarule-preclose-state]',
-    );
 
-    if (!precloseElement) {
-      void finoraWarning(
-        "Preclose state unavailable. Collection Save blocked.",
-      );
-      return;
+async function handleSaveCollection(
+    printReceipt:boolean
+):Promise<void>{
+
+    if(
+        saving ||
+        collectionSaveLock.current ||
+        recoveryActionLock.current ||
+        recoveryBlocksSave ||
+        savedCollectionPopup
+    ){
+
+        return;
     }
 
-    const precloseState = precloseElement.getAttribute(
-      "data-paisarule-preclose-state",
-    );
+    if(!collectionDateLedgerReady){
 
-    const isConfirmedPreclose =
-      precloseState === "confirmed";
+        void finoraWarning(
+            "Verified Collection Date is required."
+        );
 
-    if (precloseState !== "off" && !isConfirmedPreclose) {
-      void finoraWarning(
-        "Complete Preclose confirmation before saving.",
-      );
-      return;
+        return;
     }
 
-    // --------------------------------------------------------
-    // DOUBLE SUBMIT PROTECTION
-    // --------------------------------------------------------
+    if(!refreshReady){
 
-    if (saving || collectionSaveLock.current) {
-      return;
+        void finoraWarning(
+            "Loan details are refreshing."
+        );
+
+        return;
     }
 
-    // PAISARULE_C129_R10_SAVE_READINESS_GUARD
-    if (!refreshReady) {
-      void finoraWarning(
-        "EMI calculations are refreshing. Save is unavailable until the latest Loan and Date are verified.",
-      );
-      return;
+    if(!reviewData.loanId){
+
+        void finoraWarning(
+            "Please select a loan."
+        );
+
+        return;
     }
 
-    // --------------------------------------------------------
-    // VALIDATION
-    // --------------------------------------------------------
+    const precloseState=document
+        .querySelector(
+            "[data-paisarule-preclose-state]"
+        )
+        ?.getAttribute(
+            "data-paisarule-preclose-state"
+        );
 
-    if (!collectionDateLedgerReady) {
-      void finoraWarning(
-        "Collection Date ledger is still loading. Please try again.",
-      );
+    if(
+        precloseState!=="off" &&
+        precloseState!=="confirmed"
+    ){
 
-      return;
+        void finoraWarning(
+            "Complete Preclose confirmation before saving."
+        );
+
+        return;
     }
 
-    try {
-      validateCollectionDate({
-        collectionDate:
-          reviewData.receiptDate,
+    const preclose=
+        precloseState==="confirmed";
 
-        loanDate:
-          reviewData.loanDate,
+    if(
+        finalCollection===0 &&
+        discountAmount===0
+    ){
 
-        activeBusinessDate,
+        void finoraWarning(
+            "Please enter a collection amount or eligible discount."
+        );
 
-        latestCollectionDate:
-          latestCollectionDate || undefined,
-      });
-    } catch (error) {
-      void finoraWarning(
-        error instanceof Error
-          ? error.message
-          : "Please select a valid Collection Date.",
-      );
-
-      return;
+        return;
     }
 
-    // PAISARULE_R117_IMMEDIATE_PROCESSING
-    // Start before the first asynchronous Loan preflight.
-    // The outer finally covers every subsequent early return.
-    collectionSaveLock.current = true;
+    collectionSaveLock.current=true;
+
     setSaving(true);
 
-    const processingId = startFinoraProcessing(
-      printReceipt
-        ? "Validating Collection & Preparing Receipt..."
-        : "Validating Collection...",
+    const processingId=startFinoraProcessing(
+        "Saving Collection..."
     );
 
-    try {
-    // PAISARULE R85: Validate the first unsettled EMI minimum
-    // against the authoritative Loan schedule BEFORE any
-    // collection/receipt number reservation or financial write.
-    if (selectedEmiNumbers.length === 0) {
-      const minimumLoan =
-        await getUnnormalizedLoanForAtomicPreflight(
-          reviewData.loanId,
-        );
+    let receiptWindow:Window|null=null;
 
-      if (
-        !minimumLoan ||
-        !Array.isArray(minimumLoan.schedule)
-      ) {
-        void finoraWarning(
-          "Manual Collection blocked: authoritative EMI schedule unavailable.",
-        );
-        return;
-      }
+    let committed=false;
 
-      const date = String(reviewData.receiptDate ?? "").slice(0, 10);
-      const loanLateFee = Number(minimumLoan.lateFee ?? 0);
+    const originalSaveScope=currentRecoveryScope();
 
-      if (
-        !Number.isFinite(loanLateFee) ||
-        loanLateFee < 0
-      ) {
-        void finoraWarning(
-          "Manual Collection blocked: invalid Loan Late Fee.",
-        );
-        return;
-      }
+    try{
 
-      const rows = minimumLoan.schedule
-        .map(
-          (item: unknown) =>
-            item as Record<string, unknown>,
-        )
-        .sort(
-          (a, b) =>
-            Number(a.installmentNumber) -
-            Number(b.installmentNumber),
-        );
+        if(
+            !originalSaveScope ||
+            originalSaveScope!==visibleRecoveryScope
+        ){
 
-      let minimum:
-        | { number: number; amount: number }
-        | undefined;
-
-      let invalidSchedule = false;
-
-      for (const row of rows) {
-        const number = Number(row.installmentNumber);
-        const amount = Number(row.installmentAmount);
-        const paid = Number(row.paidAmount ?? 0);
-        const waived = Number(row.waivedAmount ?? 0);
-        const assessed = Number(row.penaltyAmount ?? 0);
-        const feePaid = Number(row.penaltyPaidAmount ?? 0);
-        const feeWaived = Number(row.penaltyWaivedAmount ?? 0);
-
-        const values = [
-          number, amount, paid, waived,
-          assessed, feePaid, feeWaived,
-        ];
-
-        if (
-          !Number.isSafeInteger(number) ||
-          number <= 0 ||
-          values.some((value) =>
-            !Number.isFinite(value) || value < 0
-          ) ||
-          paid + waived > amount + 0.005 ||
-          feePaid + feeWaived > assessed + 0.005
-        ) {
-          invalidSchedule = true;
-          break;
+            throw Error(
+                "COLLECTION_SCOPE_CHANGED"
+            );
         }
 
-        const status = String(row.status ?? "")
-          .trim()
-          .toLowerCase();
-
-        if (
-          status === "paid" ||
-          status === "overdue paid" ||
-          status === "preclosed"
-        ) {
-          continue;
+        if(maturityRequired && (
+            preclose ||
+            selectedEmiNumbers.length!==1 ||
+            manualPrincipal!==0
+        )){
+            throw Error(
+                "Maturity settlement requires the final EMI and a verified server quote."
+            );
         }
 
-        const emiRemaining = Math.max(
-          0,
-          amount - paid - waived,
-        );
+        const mode=
+            maturityRequired
+                ? "MATURITY"
+                : preclose
+                    ? "PRECLOSE"
+                    : selectedEmiNumbers.length===0
+                        ? "MANUAL"
+                        : discountAmount>0
+                            ? "WAIVER"
+                            : "EMI";
 
-        const dueDate = String(row.dueDate ?? "").slice(0, 10);
-        const overdue =
-          /^\d{4}-\d{2}-\d{2}$/.test(dueDate) &&
-          dueDate < date;
+        if(
 
-        const applicableFee = overdue
-          ? assessed > 0
-            ? assessed
-            : emiRemaining > 0.005
-              ? loanLateFee
-              : 0
-          : 0;
+            mode==="PRECLOSE" &&
 
-        const feeRemaining = Math.max(
-          0,
-          applicableFee - feePaid - feeWaived,
-        );
+            (
 
-        const total = emiRemaining + feeRemaining;
+                precloseQuoteBlocked ||
 
-        if (total > 0.005) {
-          minimum = { number, amount: total };
-          break;
-        }
-      }
+                !activePrecloseFinalQuote
 
-      if (invalidSchedule || !minimum) {
-        void finoraWarning(
-          "Manual Collection blocked: minimum EMI cannot be verified.",
-        );
-        return;
-      }
-
-      if (discountAmount > minimum.amount) {
-        void finoraWarning(
-          "Discount cannot exceed the verified EMI minimum.",
-        );
-        return;
-      }
-
-      // PAISARULE_C145_R5_EXACT_OUTSTANDING_CLOSE
-      // Legacy schedule/outstanding parity may differ after a prior
-      // verified discount. Exact authoritative outstanding payment
-      // is therefore a valid manual full-close candidate.
-      const exactOutstandingClosure =
-        Number.isFinite(finalCollection) &&
-        Math.round(finalCollection * 100) ===
-          Math.round(currentOutstanding * 100) &&
-        Math.round(discountAmount * 100) === 0;
-
-      if (
-        !exactOutstandingClosure &&
-        (
-          !Number.isFinite(finalCollection) ||
-          Math.round(finalCollection * 100) <
-            Math.round(
-              Math.max(0, minimum.amount - discountAmount) * 100,
             )
-        )
-      ) {
-        void finoraWarning(
-          `Minimum Collection Amount is ₹${Math.max(0, minimum.amount - discountAmount).toLocaleString("en-IN", {
-            maximumFractionDigits: 2,
-          })} (EMI ${String(minimum.number).padStart(2, "0")}).`,
-        );
-        return;
-      }
-    }
 
-    // PAISARULE_C125_R235
-    // Resolve penalty from the authoritative USB schedule
-    // before validating or reserving a receipt.
-    let verifiedManualPenalty: number | undefined;
+        ){
 
-    if (selectedEmiNumbers.length === 0) {
-      const preview = await previewManualCollectionSettlement(
-        reviewData.loanId,
-        finalCollection,
-        manualPrincipal,
-        "PREFLIGHT-ONLY-R235",
-        reviewData.receiptDate,
-      );
+            throw Error(
+                "Valid server Preclose quote required."
+            );
+        }
 
-      if (!preview.success) {
-        void finoraWarning(
-          "Manual Collection blocked: " + preview.error,
-        );
-        return;
-      }
+        if(
 
-      verifiedManualPenalty = preview.plan.penaltyReceived;
-    }
+            mode==="MANUAL" &&
 
-    if (!validateCollection(verifiedManualPenalty)) {
-      return;
-    }
-    // PAISARULE_C126_R129_MANUAL_ATOMIC_ROUTE
-    // Manual mode must never enter the legacy two-write path.
+            (
 
+                manualMinimumBlocked ||
 
-    let receiptWindow: Window | null = null;
+                !activeManualQuote
 
-    let receiptRendered = false;
+            )
 
-    if (printReceipt) {
-      receiptWindow = window.open(
-        "about:blank#finora-collection-receipt",
-        "_blank",
-        "width=760,height=900",
-      );
+        ){
 
-      if (!receiptWindow) {
-        void finoraWarning(
-          "Receipt window was blocked. Please allow pop-ups for PAISARULE. No collection was saved.",
-        );
+            throw Error(
+                "Valid server Manual Collection quote required."
+            );
+        }
 
-        return;
-      }
+        if(printReceipt){
 
-      receiptWindow.document.open();
-
-      receiptWindow.document.write(`
-        <!doctype html>
-        <html>
-          <head>
-            <title>Preparing PAISARULE Receipt</title>
-            <meta charset="utf-8" />
-            <style>
-              body {
-                margin: 0;
-                min-height: 100vh;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: #f8fafc;
-                color: #0f172a;
-                font-family: Arial, sans-serif;
-              }
-
-              .preparing {
-                padding: 24px 32px;
-                border: 1px solid #d9dee8;
-                border-radius: 12px;
-                background: #ffffff;
-                box-shadow: 0 12px 30px rgba(15, 23, 42, .10);
-                text-align: center;
-              }
-
-              strong {
-                display: block;
-                margin-bottom: 8px;
-                color: #a56f00;
-                font-size: 18px;
-              }
-            </style>
-          </head>
-          <body>
-            <div class="preparing">
-              <strong>PAISARULE</strong>
-              Saving collection and preparing receipt...
-            </div>
-          </body>
-        </html>
-      `);
-
-      receiptWindow.document.close();
-
-      receiptWindow.focus();
-    }
-
-    try {
-      // ======================================================
-      // FRESH COMMERCIAL TRANSACTION AUTHORIZATION
-      // ======================================================
-
-      // PAISARULE_C137_R107_DISCOUNT_EARLY_GUARD
-      // Reject unsupported waiver before commercial
-      // authorization and receipt-number reservation.
-      // Replace only after verified atomic EMI support.
-      if (
-        safeNumber(reviewData.discountAmount) > 0 &&
-        selectedEmiNumbers.length !== 1 &&
-        !isConfirmedPreclose
-      ) {
-        throw new Error(
-          "OVERDUE_WAIVER_ATOMIC_SAVE_PENDING",
-        );
-      }
-
-        // PAISARULE_C138_R11A_EARLY_WAIVER_PREFLIGHT
-        // Validate authoritative Loan evidence before commercial
-        // authorization or receipt number reservation.
-        // No storage write, no Wallet debit, no receipt reservation.
-        if (
-          selectedEmiNumbers.length === 1 &&
-          safeNumber(reviewData.discountAmount) > 0
-        ) {
-          const preflightLoan =
-            await getUnnormalizedLoanForAtomicPreflight(
-              reviewData.loanId,
+            receiptWindow=window.open(
+                "about:blank#finora-collection-receipt",
+                "_blank",
+                "width=760,height=900"
             );
 
-          if (!preflightLoan || !Array.isArray(preflightLoan.schedule)) {
-            throw new Error("WAIVER_PREFLIGHT_LOAN_UNAVAILABLE");
-          }
+            if(!receiptWindow){
 
-          const selectedRow = preflightLoan.schedule.find(
-            (row) =>
-              Number(row.installmentNumber) === selectedEmiNumbers[0],
-          );
-
-          const dueEvidence =
-            String(selectedRow?.dueDate ?? "").trim();
-
-          const dateEvidence =
-            String(reviewData.receiptDate ?? "").trim();
-
-          try {
-            const verifiedWaiverPreflight = projectSelectedEmiWaiverLoan({
-              outstanding: preflightLoan.outstanding,
-              schedule: preflightLoan.schedule,
-              selectedEmiNumbers,
-              cashReceived: collectionAmount,
-              discountAmount: safeNumber(reviewData.discountAmount),
-              configuredLateFee: Number(preflightLoan.lateFee ?? 0),
-              collectionDate: dateEvidence,
-              receiptNumber: "PREFLIGHT-ONLY-NOT-RESERVED",
-            });
-
-            // PAISARULE_C138_R18_PENALTY_CASH
-            // Collection penaltyAmount = cash actually received.
-            // Loan schedule preserves assessed and waived penalty.
-            verifiedManualPenalty = verifiedWaiverPreflight.penaltyReceived;
-          } catch (error) {
-            // Evidence flags only. No personal details or dates.
-            console.warn("[PAISARULE C138 WAIVER PREFLIGHT]", {
-              dueDatePresent: dueEvidence.length > 0,
-              dueDateIsoPrefix:
-                /^\d{4}-\d{2}-\d{2}/.test(dueEvidence),
-              collectionDatePresent: dateEvidence.length > 0,
-              collectionDateIsoPrefix:
-                /^\d{4}-\d{2}-\d{2}/.test(dateEvidence),
-              datesOrdered:
-                dueEvidence.length >= 10 &&
-                dateEvidence.length >= 10 &&
-                dateEvidence.slice(0, 10) >
-                  dueEvidence.slice(0, 10),
-              selectedRowPresent: Boolean(selectedRow),
-            });
-
-            throw error;
-          }
+                throw Error(
+                    "Receipt window blocked. No collection was saved."
+                );
+            }
         }
-      const operationResult =
-        await beginFinoraPostCollectionOperation();
 
-      if (!operationResult.success) {
-        throw new Error(
-          operationResult.error,
-        );
-      }
+        // Server is responsible for:
+        // date validation, revision, discount,
+        // protected principal and receipt numbers.
 
-      const commercialWriteAuthorization =
-        operationResult.authorization;
+        const saved=await saveCloudCollection({
 
-      // ======================================================
-      // AUTHORITATIVE COLLECTION / RECEIPT NUMBER RESERVATION
-      //
-      // Reservation occurs only after validation succeeds and
-      // before any Loan or Collection mutation begins.
-      //
-      // Once reserved, the sequence is never recycled.
-      // ======================================================
+            loanId:reviewData.loanId,
 
-      // PAISARULE_C138_R48_WAIVER_ATOMIC_NUMBER_PREVIEW
-      // No precommit number consumption for selected EMI waiver.
-      // PAISARULE_C145_R12R3_SUCCESS_ONLY_NUMBER_CONSUMPTION
-      // Manual atomic saves use preview numbering only.
-      // Sequence persistence occurs only with successful native commit.
-      const isAtomicWaiverNumbering =
-        selectedEmiNumbers.length === 0 ||
-        isConfirmedPreclose ||
-        (
-          selectedEmiNumbers.length === 1 &&
-          safeNumber(reviewData.discountAmount) > 0
-        );
+            receiptDate:reviewData.receiptDate,
 
-      const numberingResult = isAtomicWaiverNumbering
-        ? await previewNextCollectionReceiptPair(
-            reviewData.customerId,
-            reviewData.loanNumber,
-          )
-        : await reserveNextCollectionReceiptPair(
-            reviewData.customerId,
-            reviewData.loanNumber,
-            commercialWriteAuthorization,
-          );
+            mode,
 
-      if (
-        !numberingResult.success ||
-        !numberingResult.data
-      ) {
-        throw new Error(
-          numberingResult.error ??
-            "Unable to reserve PAISARULE Collection / Receipt Numbers.",
-        );
-      }
+            selectedEmiNumbers:
+                preclose
+                    ? []
+                    : [...selectedEmiNumbers],
 
-      const numbering =
-        numberingResult.data;
+            cashReceived:finalCollection,
 
-      // ======================================================
-      // NEW TRANSACTION DATA
-      // ======================================================
+            discountAmount,
 
-      const saveData =
-        buildSaveData(
-          numbering.collectionNumber,
-          numbering.receiptNumber,
-          verifiedManualPenalty,
-        );
+            penaltyReceived:
+                effectivePenaltyAmount,
 
-      // Subscription-only: no Collection Wallet preflight.
+            manualPrincipalAmount:
+                manualPrincipal,
 
-      console.info("FINORA COLLECTION SAVE", {
-        loanId: saveData.loanId,
+            paymentMethod:
+                reviewData.paymentMethod || "cash",
 
-        collectionNumber: saveData.collectionNumber,
+            paymentReference:
+                reviewData.paymentReference || "",
 
-        paymentAmount: saveData.paymentAmount,
+            remarks:
+                reviewData.remarks || "",
 
-        discountAmount: saveData.discountAmount,
+            displayedOutstanding:
+                currentOutstanding
+        });
 
-        settlementReduction: saveData.paymentAmount + saveData.discountAmount,
+        committed=true;
 
-        manualPrincipal: saveData.advanceAdjustment,
+        if(
+            currentRecoveryScope()!==originalSaveScope ||
+            typeof saved.id!=="string" ||
+            !recoveryMounted.current
+        ){
 
-        receiptNumber: saveData.receiptNumber,
+            throw Error(
+                "COMMITTED_RECEIPT_RELOAD_REQUIRED"
+            );
+        }
 
-        selectedEmiNumbers: saveData.selectedEmiNumbers,
+        recoveryConfirmation.current={
 
-        selectedEmiAmount: saveData.selectedEmiAmount,
+            scopeKey:originalSaveScope,
 
-        createdAt: saveData.createdAt,
-      });
-
-      // ======================================================
-      // UPDATE AUTHORITATIVE LOAN
-      // ======================================================
-
-      // PAISARULE_C126_R129_MANUAL_LOAN_PROJECTION
-      // Projection is in memory. No Loan write here.
-      const isManualAtomic =
-        selectedEmiNumbers.length === 0;
-
-      // PAISARULE_C137_R120_R1_SELECTED_WAIVER_PROJECTION
-      // Selected EMI with overdue penalty waiver must never
-      // use the legacy persistent Loan update.
-      const isSelectedWaiverAtomic =
-        selectedEmiNumbers.length === 1 &&
-        safeNumber(saveData.discountAmount) > 0;
-
-      let rawManualLoan:
-        Awaited<ReturnType<
-          typeof getUnnormalizedLoanForAtomicPreflight
-        >>;
-
-      let manualCashSchedule: unknown;
-
-      const updatedLoan = isManualAtomic
-        ? await (async () => {
-            const rawLoan =
-              await getUnnormalizedLoanForAtomicPreflight(
-                saveData.loanId,
-              );
-
-            if (
-              !rawLoan ||
-              !Array.isArray(rawLoan.schedule)
-            ) {
-              throw new Error(
-                "AUTHORITATIVE_USB_LOAN_SCHEDULE_REQUIRED",
-              );
-            }
-
-            // PAISARULE_C145_R10_SAVE_PREFLIGHT_DEBT_CEILING
-            // Use the same authoritative Loan outstanding ceiling
-            // as the earlier Manual preview.
-            const cashProjection =
-              projectManualPenaltyScheduleSettlement(
-                rawLoan.schedule,
-                saveData.paymentAmount,
-                safeNumber(saveData.advanceAdjustment),
-                saveData.receiptNumber,
-                saveData.receiptDate,
-                Number(rawLoan.lateFee ?? 0),
-                Number(rawLoan.outstanding),
-              );
-
-            if (
-              Math.abs(
-                cashProjection.penaltyReceived -
-                  safeNumber(saveData.penaltyAmount),
-              ) > 0.000001
-            ) {
-              throw new Error(
-                "MANUAL_PENALTY_PREFLIGHT_MISMATCH",
-              );
-            }
-
-            const projectedLoan =
-              prepareManualLoanForAtomicSettlement(
-                rawLoan,
-                saveData.paymentAmount,
-                {
-                  selectedEmiNumbers: [],
-                  receiptNumber: saveData.receiptNumber,
-                  paidDate: saveData.receiptDate,
-                  discountAmount: saveData.discountAmount,
-                  allowPrecloseDiscount: isConfirmedPreclose,
-                  manualPrincipalAmount:
-                    safeNumber(saveData.advanceAdjustment),
-                  penaltyAmount:
-                    safeNumber(saveData.penaltyAmount),
-                },
-              );
-
-            if (!projectedLoan) {
-              throw new Error(
-                "MANUAL_LOAN_PROJECTION_FAILED",
-              );
-            }
-
-            rawManualLoan = rawLoan;
-            manualCashSchedule =
-              cashProjection.schedule;
-
-            return projectedLoan;
-          })()
-        : isSelectedWaiverAtomic
-          ? await (async () => {
-              const rawLoan =
-                await getUnnormalizedLoanForAtomicPreflight(
-                  saveData.loanId,
-                );
-
-              if (
-                !rawLoan ||
-                !Array.isArray(rawLoan.schedule)
-              ) {
-                throw new Error(
-                  "WAIVER_AUTHORITATIVE_USB_LOAN_REQUIRED",
-                );
-              }
-
-              const projection =
-                projectSelectedEmiWaiverLoan({
-                  outstanding: rawLoan.outstanding,
-                  schedule: rawLoan.schedule,
-                  selectedEmiNumbers: saveData.selectedEmiNumbers,
-                  cashReceived: saveData.paymentAmount,
-                  discountAmount: saveData.discountAmount,
-                  configuredLateFee: Number(rawLoan.lateFee ?? 0),
-                  collectionDate: saveData.receiptDate,
-                  receiptNumber: saveData.receiptNumber,
-                });
-
-              if (
-                Math.abs(
-                  projection.penaltyReceived -
-                    safeNumber(saveData.penaltyAmount),
-                ) > 0.000001
-              ) {
-                throw new Error(
-                  "WAIVER_PENALTY_CASH_MISMATCH",
-                );
-              }
-
-              // PAISARULE_C137_R120_R2_EXPECTED_LOAN
-              // Native must compare this original Loan against
-              // the authoritative USB Loan before committing.
-              rawManualLoan = rawLoan;
-
-              // In-memory only. No Loan or Collection write.
-              return {
-                ...rawLoan,
-                outstanding: projection.outstanding,
-                schedule: projection.schedule,
-                status: projection.status,
-                updatedAt: new Date().toISOString(),
-              };
-            })()        : await updateLoanOutstandingAmount(
-        saveData.loanId,
-
-        saveData.paymentAmount,
-
-        {
-          selectedEmiNumbers: saveData.selectedEmiNumbers,
-
-          receiptNumber: saveData.receiptNumber,
-
-          paidDate: saveData.receiptDate,
-
-          discountAmount: saveData.discountAmount,
-
-          manualPrincipalAmount: safeNumber(
-            saveData.advanceAdjustment,
-          ),
-          penaltyAmount: safeNumber(saveData.penaltyAmount),
-        },
-        commercialWriteAuthorization,
-      );
-
-      if (!updatedLoan) {
-        throw new Error(
-          "Unable to update the selected loan outstanding amount.",
-        );
-      }
-
-      // ======================================================
-      // AUTHORITATIVE POST-SETTLEMENT BALANCE
-      // ======================================================
-
-      const updatedOutstanding = safeNumber(
-        (
-          updatedLoan as {
-            outstanding?: unknown;
-          }
-        ).outstanding,
-      );
-
-      // ======================================================
-      // FINAL COLLECTION RECORD
-      // ======================================================
-
-      // FINORA_R162_R4_IMMUTABLE_SNAPSHOT
-      // Capture the schedule returned by the authoritative Loan update.
-      // This data is frozen inside the Collection transaction.
-
-      const finoraSnapshotLoan =
-        updatedLoan as unknown as {
-          schedule?: unknown;
+            collectionId:saved.id
         };
 
-      const finoraRawSchedule =
-        Array.isArray(finoraSnapshotLoan.schedule)
-          ? finoraSnapshotLoan.schedule
-          : null;
+        notifyCommittedCollection();
 
-      const finoraSnapshotRows: Array<{
-        number: number;
-        dueDate: string;
-        amount: number;
-        paidAmount: number;
-        waivedAmount: number;
-        penaltyAmount: number;
-        // PAISARULE_C125_R208_R1
-        penaltyPaidAmount?: number;
-        penaltyWaivedAmount?: number;
-        status: string;
-      }> = [];
+        const outstanding=
+            Number(saved.outstandingBalance);
 
-      let finoraSnapshotValid =
-        finoraRawSchedule !== null &&
-        finoraRawSchedule.length > 0;
+        const collectionNumber=
+            String(saved.collectionNumber);
 
-      if (finoraRawSchedule !== null) {
-        for (const raw of finoraRawSchedule) {
-          if (
-            raw === null ||
-            typeof raw !== "object" ||
-            Array.isArray(raw)
-          ) {
-            finoraSnapshotValid = false;
-            break;
-          }
+        const receiptNumber=
+            String(saved.receiptNumber);
 
-          const row = raw as Record<string, unknown>;
+        const savedDate=
+            String(saved.receiptDate);
 
-          const number = Number(row.installmentNumber);
-          const dueDate =
-            typeof row.dueDate === "string"
-              ? row.dueDate.trim()
-              : "";
+        setServerContext(null);
+        setContextRefresh(value=>value+1);
 
-          const status =
-            typeof row.status === "string"
-              ? row.status.trim()
-              : "";
-
-          const amount = Number(row.installmentAmount);
-          const paidAmount = Number(row.paidAmount ?? 0);
-          const waivedAmount = Number(row.waivedAmount ?? 0);
-          const penaltyAmount = Number(row.penaltyAmount ?? 0);
-          const penaltyPaidAmount =
-            row.penaltyPaidAmount === undefined
-              ? undefined
-              : Number(row.penaltyPaidAmount);
-          const penaltyWaivedAmount =
-            row.penaltyWaivedAmount === undefined
-              ? undefined
-              : Number(row.penaltyWaivedAmount);
-          if (
-            !Number.isSafeInteger(number) ||
-            number <= 0 ||
-            !dueDate ||
-            !status ||
-            !Number.isFinite(amount) ||
-            amount < 0 ||
-            !Number.isFinite(paidAmount) ||
-            paidAmount < 0 ||
-            !Number.isFinite(waivedAmount) ||
-            waivedAmount < 0 ||
-            !Number.isFinite(penaltyAmount) ||
-            penaltyAmount < 0 ||
-            (penaltyPaidAmount !== undefined &&
-              (!Number.isFinite(penaltyPaidAmount) ||
-                penaltyPaidAmount < 0)) ||
-            (penaltyWaivedAmount !== undefined &&
-              (!Number.isFinite(penaltyWaivedAmount) ||
-                penaltyWaivedAmount < 0)) ||
-            (penaltyPaidAmount !== undefined &&
-              penaltyWaivedAmount !== undefined &&
-              penaltyPaidAmount + penaltyWaivedAmount >
-                penaltyAmount + 0.005)
-          ) {
-            finoraSnapshotValid = false;
-            break;
-          }
-
-          finoraSnapshotRows.push({
-            number,
-            dueDate,
-            amount,
-            paidAmount,
-            waivedAmount,
-            penaltyAmount,
-            ...(penaltyPaidAmount === undefined
-              ? {}
-              : { penaltyPaidAmount }),
-            ...(penaltyWaivedAmount === undefined
-              ? {}
-              : { penaltyWaivedAmount }),
-            status,
-          });
-        }
-      }
-
-      finoraSnapshotRows.sort(
-        (left, right) => left.number - right.number,
-      );
-
-      if (
-        new Set(finoraSnapshotRows.map((row) => row.number))
-          .size !== finoraSnapshotRows.length
-      ) {
-        finoraSnapshotValid = false;
-      }
-
-      const finoraPaidStatuses = new Set([
-        "paid",
-        "overdue paid",
-        "preclosed",
-      ]);
-
-      const receiptSnapshot = {
-        version: 1 as const,
-        capturedAt: new Date().toISOString(),
-        previousOutstanding: currentOutstanding,
-        amountReceived: safeNumber(saveData.paymentAmount),
-        penaltyReceived: safeNumber(saveData.penaltyAmount),
-        discountAmount: safeNumber(saveData.discountAmount),
-        remainingOutstanding: updatedOutstanding,
-        selectedEmiNumbers: [
-          ...(saveData.selectedEmiNumbers ?? []),
-        ],
-        scheduleAvailable: finoraSnapshotValid,
-        totalEmis: finoraSnapshotValid
-          ? finoraSnapshotRows.length
-          : null,
-        remainingEmis: finoraSnapshotValid
-          ? finoraSnapshotRows.filter(
-              (row) =>
-                !finoraPaidStatuses.has(
-                  row.status.toLowerCase(),
-                ),
-            ).length
-          : null,
-        installments: finoraSnapshotValid
-          ? finoraSnapshotRows
-          : [],
-      };
-
-      const collectionSaveData = {
-        ...saveData,
-
-        outstandingBalance: updatedOutstanding,
-
-        receiptSnapshot,
-      };
-
-      // ======================================================
-      // SAVE COLLECTION RECORD
-      // ======================================================
-
-      // PAISARULE_C126_R129_SINGLE_ATOMIC_COMMIT
-      // Manual: one Native Loan+Collection commit.
-      // Selected EMI: existing legacy workflow unchanged.
-
-      // PAISARULE_C137_R120_R2_ATOMIC_SAVE_ROUTING
-      const savedCollection =
-        (isManualAtomic || isSelectedWaiverAtomic)
-        ? await (async () => {
-            if (!rawManualLoan) {
-              throw new Error(
-                "MANUAL_ORIGINAL_LOAN_MISSING",
-              );
-            }
-
-            const preparedCollection =
-              await prepareApprovedCollectionForSettlement(
-                collectionSaveData,
-              );
-
-            const collectionRecord =
-              prepareCollectionRecordForSettlement(
-                preparedCollection,
-              );
-
-            // PAISARULE_C137_R120_R2_REQUEST_SELECTION
-            const request = isSelectedWaiverAtomic
-              ? prepareSelectedEmiWaiverAtomicRequest(
-                  rawManualLoan,
-                  updatedLoan,
-                  collectionRecord,
-                )
-              : prepareManualAtomicSettlementRequest(
-                rawManualLoan,
-                updatedLoan,
-                collectionRecord,
-                safeNumber(saveData.advanceAdjustment) > 0
-                  ? {
-                      cashAllocatedSchedule:
-                        manualCashSchedule,
-                    }
-                  : undefined,
-              );
-
-            const sessionId = String(
-              getSession()?.sessionId ?? "",
-            ).trim();
-
-            if (!sessionId) {
-              throw new Error(
-                "AUTHENTICATED_OWNER_SESSION_REQUIRED",
-              );
-            }
-
-            const nativeUnknown =
-              await submitPaisaruleAtomicCollection(
-                request,
-                sessionId,
-              );
-
-            const nativeResult = nativeUnknown as
-              | {
-                  success?: boolean;
-                  error?: string;
-                  data?: {
-                    committed?: boolean;
-                    alreadyCommitted?: boolean;
-                  };
-                }
-              | null;
-
-            if (
-              nativeResult?.success !== true ||
-              nativeResult.data?.committed !== true
-            ) {
-              throw new Error(
-                nativeResult?.error ??
-                  "ATOMIC_COLLECTION_COMMIT_NOT_CONFIRMED",
-              );
-            }
-
-            // Atomic Native commit already persisted Loan + Collection.
-            // Record both commercial stages only after commit proof.
-            consumeFinoraPostCollectionOperationStage(
-              commercialWriteAuthorization,
-              "LOAN_UPDATED",
-            );
-
-            consumeFinoraPostCollectionOperationStage(
-              commercialWriteAuthorization,
-              "COLLECTION_SAVED",
-            );
-
-            return preparedCollection;
-          })()
-        : await approveCollection(
-            collectionSaveData,
-            commercialWriteAuthorization,
-          );
-
-      // Subscription-only: Collection saved without Wallet debit.
-
-      const savedCollectionDate =
-        resolveOperationalDate(
-          savedCollection.receiptDate,
+        updateField(
+            "outstandingBalance",
+            outstanding
         );
 
-      if (savedCollectionDate) {
-        setLatestCollectionDate(
-          (currentDate) =>
-            !currentDate ||
-            savedCollectionDate >
-              currentDate
-              ? savedCollectionDate
-              : currentDate,
-        );
-      }
-
-      // ======================================================
-      // PUSH AUTHORITATIVE LOAN BALANCE INTO CONTROLLER
-      // ======================================================
-
-      updateField(
-        "outstandingBalance",
-        safeNumber(savedCollection.outstandingBalance),
-      );
-
-      // ======================================================
-      // OPTIONAL PRINT RECEIPT
-      // ======================================================
-      //
-      // Uses immutable transaction data captured before the
-      // form is reset.
-      //
-      // ======================================================
-
-      if (printReceipt && receiptWindow) {
-        printCollectionReceipt(
-          collectionSaveData,
-          receiptWindow,
+        updateField(
+            "collectionNumber",
+            collectionNumber
         );
 
-        receiptRendered = true;
-      }
+        updateField(
+            "receiptNumber",
+            receiptNumber
+        );
 
-      // ======================================================
-      // RESET CURRENT TRANSACTION FORM
-      // ======================================================
-      //
-      // This happens only after persistence is fully successful.
-      //
-      // EMI or Manual mode both return to a clean fresh form.
-      //
-      // ======================================================
+        // Display-only evidence returned by the
+        // authenticated, committed server transaction.
+        // Never recalculate financial allocations here.
 
-      // PAISARULE_C142_R2_OWNER_ACK_AUTHORITY
-      // Successful persistence is complete, but the visible
-      // transaction remains intact until Owner acknowledges
-      // the success popup with OK.
+        const adjustmentEvidence =
+            saved.nextEmiAdjustment;
 
-      // ======================================================
-      // SUCCESS MESSAGE
-      // ======================================================
-
-      const loanClosed = updatedOutstanding === 0;
-
-      if (!printReceipt) {
-        // R64: Compare the Loan schedules captured before and
-        // after the successful collection commit.
-        const nextEmiAdjustment = (() => {
-          if (!isManualAtomic || !rawManualLoan) {
-            return undefined;
-          }
-
-          const beforeSchedule = (
-            rawManualLoan as unknown as {
-              schedule?: unknown;
-            }
-          ).schedule;
-
-          if (
-            !Array.isArray(beforeSchedule) ||
-            !Array.isArray(finoraRawSchedule)
-          ) {
-            return undefined;
-          }
-
-          type PopupEmiRow = {
-            installmentNumber?: unknown;
-            installmentAmount?: unknown;
-            paidAmount?: unknown;
-            waivedAmount?: unknown;
-            penaltyAmount?: unknown;
-            penaltyPaidAmount?: unknown;
-            penaltyWaivedAmount?: unknown;
-          };
-
-          const previousByNumber = new Map<number, PopupEmiRow>();
-
-          for (const item of beforeSchedule) {
-            if (!item || typeof item !== "object") {
-              return undefined;
-            }
-
-            const row = item as PopupEmiRow;
-            const number = Number(row.installmentNumber);
-
-            if (!Number.isSafeInteger(number) || number <= 0) {
-              return undefined;
-            }
-
-            if (previousByNumber.has(number)) {
-              return undefined;
-            }
-
-            previousByNumber.set(number, row);
-          }
-
-          const changed: {
-            number: number;
+        let nextEmiAdjustment: {
+            emiNumber: number;
             amount: number;
-            after: PopupEmiRow;
-          }[] = [];
+        } | undefined;
 
-          for (const item of finoraRawSchedule) {
-            if (!item || typeof item !== "object") {
-              return undefined;
+        if(
+            mode==="MANUAL" &&
+            adjustmentEvidence!==null &&
+            typeof adjustmentEvidence==="object" &&
+            !Array.isArray(adjustmentEvidence)
+        ){
+
+            const evidence =
+                adjustmentEvidence as Record<string, unknown>;
+
+            const emiNumber=evidence.emiNumber;
+            const amount=evidence.amount;
+
+            if(
+                typeof emiNumber==="number" &&
+                Number.isSafeInteger(emiNumber) &&
+                emiNumber>0 &&
+                typeof amount==="number" &&
+                Number.isFinite(amount) &&
+                amount>0 &&
+                amount<=Number(saved.paymentAmount) &&
+                Number.isSafeInteger(
+                    Math.round(amount*100)
+                ) &&
+                Math.abs(
+                    amount*100-Math.round(amount*100)
+                )<0.000001
+            ){
+
+                nextEmiAdjustment={
+                    emiNumber,
+                    amount
+                };
             }
-
-            const row = item as PopupEmiRow;
-            const number = Number(row.installmentNumber);
-            const before = previousByNumber.get(number);
-
-            if (!before) {
-              return undefined;
-            }
-
-            const oldPaid = Number(before.paidAmount ?? 0);
-            const newPaid = Number(row.paidAmount ?? 0);
-            const delta = Math.round((newPaid - oldPaid) * 100);
-
-            if (
-              !Number.isFinite(oldPaid) ||
-              !Number.isFinite(newPaid) ||
-              !Number.isSafeInteger(delta) ||
-              delta < 0
-            ) {
-              return undefined;
-            }
-
-            if (delta > 0) {
-              changed.push({
-                number,
-                amount: delta,
-                after: row,
-              });
-            }
-          }
-
-          // This label is for an exactly verified rollover
-          // from a completed EMI to the next partial EMI.
-          if (changed.length !== 2) {
-            return undefined;
-          }
-
-          changed.sort((a, b) => a.number - b.number);
-
-          const previous = changed[0];
-          const next = changed[1];
-
-          if (next.number !== previous.number + 1) {
-            return undefined;
-          }
-
-          const previousPaid = Number(
-            previous.after.paidAmount ?? 0,
-          );
-
-          const previousWaived = Number(
-            previous.after.waivedAmount ?? 0,
-          );
-
-          const previousRequired = Number(
-            previous.after.installmentAmount ?? 0,
-          );
-
-          const previousPenalty = Number(
-            previous.after.penaltyAmount ?? 0,
-          );
-
-          const previousPenaltyPaid = Number(
-            previous.after.penaltyPaidAmount ?? 0,
-          );
-
-          const previousPenaltyWaived = Number(
-            previous.after.penaltyWaivedAmount ?? 0,
-          );
-
-          const nextPaid = Number(next.after.paidAmount ?? 0);
-          const nextRequired = Number(
-            next.after.installmentAmount ?? 0,
-          );
-
-          const previousEmiClosed =
-            Number.isFinite(previousRequired) &&
-            previousRequired > 0 &&
-            Math.round(
-              (previousPaid + previousWaived) * 100,
-            ) === Math.round(previousRequired * 100);
-
-          const previousPenaltyClosed =
-            Number.isFinite(previousPenalty) &&
-            Math.round(
-              (previousPenaltyPaid + previousPenaltyWaived) * 100,
-            ) === Math.round(previousPenalty * 100);
-
-          const nextIsPartial =
-            Number.isFinite(nextRequired) &&
-            nextRequired > 0 &&
-            Number.isFinite(nextPaid) &&
-            nextPaid > 0 &&
-            nextPaid < nextRequired;
-
-          if (
-            !previousEmiClosed ||
-            !previousPenaltyClosed ||
-            !nextIsPartial
-          ) {
-            return undefined;
-          }
-
-          return {
-            emiNumber: next.number,
-            amount: next.amount / 100,
-          };
-        })();
+        }
 
         setSavedCollectionPopup({
-          nextEmiAdjustment,
-          amount: safeNumber(savedCollection.paymentAmount),
-          penalty: safeNumber(savedCollection.penaltyAmount),
-          discount: safeNumber(savedCollection.discountAmount),
-          customer: String(saveData.customerName || "--"),
-          number: String(savedCollection.collectionNumber),
-          paymentMode: String(saveData.paymentMethod || "cash"),
-          closed: loanClosed,
+
+            nextEmiAdjustment,
+
+            amount:
+                Number(saved.paymentAmount),
+
+            penalty:
+                Number(saved.penaltyAmount),
+
+            discount:
+                Number(saved.discountAmount),
+
+            customer:
+                String(
+                    saved.customerName ??
+                    reviewData.customerName ??
+                    "--"
+                ),
+
+            number:
+                collectionNumber,
+
+            paymentMode:
+                String(saved.paymentMethod),
+
+            closed:
+                outstanding===0
         });
-      }
-    } catch (error) {
-      if (
-        receiptWindow &&
-        !receiptRendered &&
-        !receiptWindow.closed
-      ) {
-        receiptWindow.close();
-      }
 
-      console.error("PAISARULE COLLECTION SAVE ERROR:", error);
+        if(receiptWindow){
 
-      void finoraError(
-        error instanceof Error
-          ? error.message
-          : "Collection could not be saved.",
-      );
-    } finally {
-      setNumberingPreviewVersion(
-        (current) => current + 1,
-      );
+            const receiptData={
 
+                ...buildSaveData(
+                    collectionNumber,
+                    receiptNumber
+                ),
+
+                receiptDate:savedDate,
+
+                paymentAmount:
+                    Number(saved.paymentAmount),
+
+                discountAmount:
+                    Number(saved.discountAmount),
+
+                penaltyAmount:
+                    Number(saved.penaltyAmount),
+
+                advanceAdjustment:
+                    Number(saved.advanceAdjustment),
+
+                outstandingBalance:
+                    outstanding,
+
+                paymentMethod:
+                    String(saved.paymentMethod),
+
+                paymentReference:
+                    String(saved.paymentReference),
+
+                remarks:
+                    String(saved.remarks),
+
+                createdAt:
+                    String(saved.createdAt),
+
+                updatedAt:
+                    String(saved.updatedAt),
+
+                receiptSnapshot:
+                    saved.receiptSnapshot
+            };
+
+            printCollectionReceipt(
+                receiptData,
+                receiptWindow
+            );
+        }
+
+    }catch(error){
+
+        if(
+            receiptWindow &&
+            !receiptWindow.closed
+        ){
+
+            receiptWindow.close();
+        }
+
+        void finoraError(
+            committed
+                ? "Collection saved. Receipt display failed. Do not save again."
+                : error instanceof Error
+                    ? error.message
+                    : "Collection could not be confirmed."
+        );
+
+    }finally{
+
+        stopFinoraProcessing(processingId);
+
+        setSaving(false);
+
+        collectionSaveLock.current=false;
+
+        if(recoveryMounted.current){
+
+            void refreshDurableRecovery();
+        }
     }
-    } catch (preflightError) {
-      console.error(
-        "PAISARULE COLLECTION PREFLIGHT ERROR:",
-        preflightError,
-      );
+}
 
-      void finoraError(
-        preflightError instanceof Error
-          ? preflightError.message
-          : "Collection validation could not be completed.",
-      );
-    } finally {
-      stopFinoraProcessing(processingId);
-      setSaving(false);
-      collectionSaveLock.current = false;
-    }
-  }
 
   // ==========================================================
   // PRINT RECEIPT
   // ==========================================================
 
   function printCollectionReceipt(
-    data: ReturnType<typeof buildSaveData>,
+    data: Omit<ReturnType<typeof buildSaveData>, "receiptSnapshot"> & {
+      receiptSnapshot?: unknown;
+    },
     receiptWindow: Window,
   ): void {
 
@@ -2547,8 +2483,200 @@ function handleRemarksChange(value: string): void {
         "PAISARULE",
       );
 
-    const settlementValue =
-      safeNumber(data.paymentAmount) + safeNumber(data.discountAmount);
+    const legacySettlementValue = safeNumber(data.paymentAmount) + safeNumber(data.discountAmount);
+
+    const snapshot =
+      data.receiptSnapshot &&
+      typeof data.receiptSnapshot === "object"
+        ? data.receiptSnapshot as Record<string, unknown>
+        : null;
+
+    if (
+      !snapshot ||
+      snapshot.version !== 1 ||
+      snapshot.amountReceived !== data.paymentAmount ||
+      snapshot.discountAmount !== data.discountAmount ||
+      typeof snapshot.remainingOutstanding !== "number" ||
+      !Number.isFinite(snapshot.remainingOutstanding) ||
+      snapshot.remainingOutstanding < 0
+    ) {
+      throw new Error("SERVER_RECEIPT_SNAPSHOT_INVALID");
+    }
+
+    const committedRemainingOutstanding =
+      snapshot.remainingOutstanding;
+
+    // New Preclose receipts contain immutable server
+    // evidence. Historical receipts retain legacy layout.
+
+    const isFullPrecloseReceipt=
+      Object.prototype.hasOwnProperty.call(
+        snapshot,"extraAmount"
+      ) &&
+      Object.prototype.hasOwnProperty.call(
+        snapshot,"futureInterestSaving"
+      ) &&
+      Object.prototype.hasOwnProperty.call(
+        snapshot,"principalReceived"
+      );
+
+    function receiptCents(
+      value:unknown
+    ):number{
+
+      if(
+        typeof value!=="number" ||
+        !Number.isFinite(value) ||
+        value<0 ||
+        !Number.isSafeInteger(
+          Math.round(value*100)
+        ) ||
+        Math.abs(
+          value*100-Math.round(value*100)
+        )>0.000001
+      ){
+        throw Error(
+          "PRECLOSE_RECEIPT_INVALID_MONEY"
+        );
+      }
+
+      return Math.round(value*100);
+    }
+
+    let settlementValue=
+      legacySettlementValue;
+
+    let precloseReceiptBreakdown="";
+
+    if(isFullPrecloseReceipt){
+
+      const principal=receiptCents(
+        snapshot.principalReceived
+      );
+
+      const interest=receiptCents(
+        snapshot.interestReceived
+      );
+
+      const penalty=receiptCents(
+        snapshot.penaltyReceived
+      );
+
+      const extra=receiptCents(
+        snapshot.extraAmount
+      );
+
+      const futureSaving=receiptCents(
+        snapshot.futureInterestSaving
+      );
+
+      const maximumExtra=receiptCents(
+        snapshot.maximumExtraAmount
+      );
+
+      const discount=receiptCents(
+        snapshot.discountAmount
+      );
+
+      const cash=receiptCents(
+        snapshot.amountReceived
+      );
+
+      const previous=receiptCents(
+        snapshot.previousOutstanding
+      );
+
+      const remaining=receiptCents(
+        snapshot.remainingOutstanding
+      );
+
+      const pendingInterestWaiver=
+        previous-remaining-
+        principal-interest-futureSaving;
+
+      const penaltyWaiver=
+        discount-pendingInterestWaiver;
+
+      if(
+
+        snapshot.principalWaiver!==0 ||
+
+        remaining!==0 ||
+
+        extra>maximumExtra ||
+
+        principal+interest+penalty+extra!==cash ||
+
+        pendingInterestWaiver<0 ||
+
+        penaltyWaiver<0
+
+      ){
+
+        throw Error(
+          "PRECLOSE_RECEIPT_RECONCILIATION_FAILED"
+        );
+      }
+
+      // Loan settlement excludes penalty income
+      // and additional collection.
+
+      settlementValue=
+        (previous-remaining)/100;
+
+      precloseReceiptBreakdown=`
+
+        <div style="
+          margin-top:10px;
+          margin-bottom:10px;
+          font-size:12px;
+          line-height:1.7;
+        ">
+
+          <strong>PRECLOSE BREAKDOWN</strong>
+
+          <div>
+            Principal received:
+            ${formatCurrency(principal/100)}
+          </div>
+
+          <div>
+            Interest received:
+            ${formatCurrency(interest/100)}
+          </div>
+
+          <div>
+            Penalty received:
+            ${formatCurrency(penalty/100)}
+          </div>
+
+          <div>
+            Interest discount:
+            ${formatCurrency(pendingInterestWaiver/100)}
+          </div>
+
+          <div>
+            Penalty discount:
+            ${formatCurrency(penaltyWaiver/100)}
+          </div>
+
+          <div>
+            Automatic interest saving:
+            ${formatCurrency(futureSaving/100)}
+          </div>
+
+          <div>
+            Extra collection:
+            ${formatCurrency(extra/100)}
+          </div>
+
+          <div>
+            <strong>Loan status: CLOSED</strong>
+          </div>
+
+        </div>
+      `;
+    }
 
     // ========================================================
     // RECEIPT DOCUMENT
@@ -2799,7 +2927,7 @@ function handleRemarksChange(value: string): void {
 
                 <br>
 
-                ${data.receiptNumber}
+                ${escapeReceiptHtml(data.receiptNumber)}
               </div>
 
               <div>
@@ -2809,7 +2937,7 @@ function handleRemarksChange(value: string): void {
 
                 <br>
 
-                ${receiptDate}
+                ${escapeReceiptHtml(receiptDate)}
               </div>
 
               <div>
@@ -2819,7 +2947,7 @@ function handleRemarksChange(value: string): void {
 
                 <br>
 
-                ${customerName}
+                ${escapeReceiptHtml(customerName)}
               </div>
 
               <div>
@@ -2829,7 +2957,7 @@ function handleRemarksChange(value: string): void {
 
                 <br>
 
-                ${loanNumber}
+                ${escapeReceiptHtml(loanNumber)}
               </div>
 
               <div>
@@ -2839,7 +2967,7 @@ function handleRemarksChange(value: string): void {
 
                 <br>
 
-                ${paymentMode}
+                ${escapeReceiptHtml(paymentMode)}
               </div>
 
               <div>
@@ -2849,7 +2977,7 @@ function handleRemarksChange(value: string): void {
 
                 <br>
 
-                ${data.paymentReference || "--"}
+                ${escapeReceiptHtml(data.paymentReference || "--")}
               </div>
 
             </div>
@@ -2902,10 +3030,18 @@ function handleRemarksChange(value: string): void {
 
             </div>
 
+            ${precloseReceiptBreakdown}
+
             <p class="muted">
               Actual amount received: ${formatCurrency(
                 data.paymentAmount,
               )}. Discount / waiver is not treated as customer payment.
+            </p>
+
+            <p class="muted">
+              Remaining Outstanding: ${formatCurrency(
+                committedRemainingOutstanding
+              )}.
             </p>
 
             <p class="muted">
@@ -3017,7 +3153,27 @@ function handleRemarksChange(value: string): void {
             Collection Date *
           </label>
 
-          <FinoraCalendar   value={reviewData.receiptDate}   onChange={handleCollectionBusinessDateChange}   min={minimumCollectionDate || undefined}   max={getCurrentLocalBusinessDate()}   allowClear={false}   showRelativeDay   placeholder="DD/MM/YYYY"   ariaLabel="Collection Date" />
+          {activeContext ? (
+            <FinoraCalendar
+              value={reviewData.receiptDate}
+              onChange={handleCollectionBusinessDateChange}
+              min={minimumCollectionDate}
+              max={maximumCollectionDate}
+              allowClear={false}
+              showRelativeDay
+              placeholder="DD/MM/YYYY"
+              ariaLabel="Collection Date"
+            />
+          ) : (
+            <input
+              type="text"
+              value=""
+              placeholder="DD/MM/YYYY"
+              aria-label="Collection Date"
+              readOnly
+              style={responsiveInputStyle}
+            />
+          )}
         </div>
 
         {/* ====================================================
@@ -3117,7 +3273,9 @@ function handleRemarksChange(value: string): void {
             ACTIONS
         ==================================================== */}
 
-                {savedCollectionPopup && (
+                {savedCollectionPopup &&
+                  recoveryConfirmation.current?.scopeKey===
+                    visibleRecoveryScope && (
           <div
             role="presentation"
             style={{
@@ -3308,8 +3466,8 @@ function handleRemarksChange(value: string): void {
                   <span style={{ color: "#667085" }}>
                     Payment Mode
                   </span>
-                  <strong style={{ textTransform: "capitalize" }}>
-                    {savedCollectionPopup.paymentMode}
+                  <strong style={{ textTransform: savedCollectionPopup.paymentMode.trim().toUpperCase() === "UPI" ? "none" : "capitalize" }}>
+                    {savedCollectionPopup.paymentMode.trim().toUpperCase() === "UPI" ? "UPI" : savedCollectionPopup.paymentMode}
                   </strong>
                 </div>
               </div>
@@ -3327,18 +3485,8 @@ function handleRemarksChange(value: string): void {
               <button
                 type="button"
                 autoFocus
-                onClick={() => {
-                  // PAISARULE_C142_R2_OWNER_OK
-                  // Owner acknowledgement is the UI boundary.
-                  setSavedCollectionPopup(null);
-                  resetTransactionForm();
-                  window.dispatchEvent(
-                    new Event("FINORA_LOAN_UPDATED"),
-                  );
-                  window.dispatchEvent(
-                    new Event("FINORA_COLLECTION_UPDATED"),
-                  );
-                }}
+                disabled={recoveryBusy}
+                onClick={() => void acknowledgeSavedPopup()}
                 style={{
                   width: "100%",
                   minHeight: 46,
@@ -3356,20 +3504,280 @@ function handleRemarksChange(value: string): void {
             </div>
           </div>
         )}
+        {(!savedCollectionPopup ||
+          recoveryConfirmation.current?.scopeKey!==
+            visibleRecoveryScope) &&
+          visibleRecovery?.state!=="EMPTY" &&
+          (
+            visibleRecovery?.state==="PREPARED" ||
+            visibleRecovery?.state==="COMMITTED" ||
+            (!recoveryBusy && Boolean(recoveryError))
+          ) && (
+
+          <div
+            role="presentation"
+            style={{
+              position:"fixed",
+              inset:0,
+              zIndex:2147483000,
+              background:"rgba(4, 12, 27, 0.75)",
+              display:"flex",
+              alignItems:"center",
+              justifyContent:"center",
+              padding:16,
+            }}
+          >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Collection Recovery"
+            aria-live="polite"
+            style={{
+              width:"100%",
+              maxWidth:410,
+              maxHeight:"calc(100vh - 32px)",
+              overflowY:"auto",
+              boxSizing:"border-box",
+              background:"var(--finora-theme-surface, #ffffff)",
+              color:"var(--finora-theme-text-primary, #192334)",
+              borderRadius:20,
+              padding:24,
+              boxShadow:"0 24px 80px rgba(0,0,0,0.35)",
+              display:"grid",
+              gap:10,
+            }}
+          >
+
+            <strong>
+              Collection Recovery
+            </strong>
+
+            {recoveryBusy && (
+              <div>
+                Checking server recovery status...
+              </div>
+            )}
+
+            {recoveryError && (
+              <div role="alert">
+                {recoveryError}
+              </div>
+            )}
+
+            {!visibleRecovery && !recoveryBusy && (
+              <div>
+                New collections are blocked until
+                server recovery status is confirmed.
+              </div>
+            )}
+
+            {visibleRecovery?.state==="PREPARED" && (
+              <>
+                <strong>
+                  Pending Collection
+                </strong>
+
+                <div>
+                  This payment has not been confirmed
+                  as committed. Review it before
+                  resuming or cancelling.
+                </div>
+
+                <div>
+                  Loan ID: {visibleRecovery.request.loanId}
+                </div>
+
+                <div>
+                  Receipt Date: {visibleRecovery.request.receiptDate}
+                </div>
+
+                <div>
+                  Payment: {formatCurrency(
+                    visibleRecovery.request.cashReceived
+                  )}
+                </div>
+
+                <div>
+                  Discount: {formatCurrency(
+                    visibleRecovery.request.discountAmount
+                  )}
+                </div>
+
+                <div>
+                  Late Fee: {formatCurrency(
+                    visibleRecovery.request.penaltyReceived
+                  )}
+                </div>
+
+                <div>
+                  Manual Principal: {formatCurrency(
+                    visibleRecovery.request.manualPrincipalAmount
+                  )}
+                </div>
+
+                <div>
+                  EMI: {
+                    visibleRecovery.request.selectedEmiNumbers.join(", ")
+                    || "--"
+                  }
+                </div>
+
+                <div>
+                  Mode: {visibleRecovery.request.mode}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={recoveryBusy || saving}
+                  style={responsiveSaveButtonStyle}
+                  onClick={() =>
+                    void executeRecoveryAction("RESUME")
+                  }
+                >
+                  RESUME COLLECTION
+                </button>
+
+                <button
+                  type="button"
+                  disabled={recoveryBusy || saving}
+                  style={{
+                    minHeight:40,
+                    border:"1px solid currentColor",
+                    borderRadius:8,
+                    background:"transparent",
+                    color:"inherit",
+                    cursor:"pointer",
+                  }}
+                  onClick={() =>
+                    void executeRecoveryAction("CANCEL")
+                  }
+                >
+                  CANCEL PENDING COLLECTION
+                </button>
+              </>
+            )}
+
+            {visibleRecovery?.state==="COMMITTED" && (
+              <>
+                <strong>
+                  Collection Recovered Successfully
+                </strong>
+
+                <div>
+                  This collection is already saved.
+                  Do not collect this payment again.
+                </div>
+
+                <div>
+                  Customer: {
+                    String(
+                      visibleRecovery.collection.customerName
+                      ?? "--"
+                    )
+                  }
+                </div>
+
+                <div>
+                  Loan: {
+                    String(
+                      visibleRecovery.collection.loanNumber
+                      ?? visibleRecovery.request.loanId
+                    )
+                  }
+                </div>
+
+                <div>
+                  Collection No: {
+                    String(
+                      visibleRecovery.collection.collectionNumber
+                    )
+                  }
+                </div>
+
+                <div>
+                  Receipt No: {
+                    String(
+                      visibleRecovery.collection.receiptNumber
+                    )
+                  }
+                </div>
+
+                <div>
+                  Date: {visibleRecovery.request.receiptDate}
+                </div>
+
+                <div>
+                  Amount Received: {formatCurrency(
+                    visibleRecovery.request.cashReceived
+                  )}
+                </div>
+
+                <div>
+                  Discount: {formatCurrency(
+                    visibleRecovery.request.discountAmount
+                  )}
+                </div>
+
+                <div>
+                  Outstanding: {formatCurrency(
+                    Number(
+                      visibleRecovery.collection.outstandingBalance
+                    )
+                  )}
+                </div>
+
+
+                <button
+                  type="button"
+                  disabled={recoveryBusy || saving}
+                  style={responsiveSaveButtonStyle}
+                  onClick={() =>
+                    void executeRecoveryAction("ACKNOWLEDGE")
+                  }
+                >
+                  ACKNOWLEDGE RECEIPT
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              disabled={recoveryBusy || saving}
+              style={{
+                minHeight:36,
+                border:"1px solid currentColor",
+                borderRadius:8,
+                background:"transparent",
+                color:"inherit",
+                cursor:"pointer",
+              }}
+              onClick={() =>
+                void refreshDurableRecovery()
+              }
+            >
+              REFRESH RECOVERY STATUS
+            </button>
+
+          </section>
+          </div>
+        )}
+
         <div style={responsiveActionsStyle}>
           <button
             type="button"
-            disabled={saving || manualMinimumBlocked || !refreshReady}
-            aria-disabled={saving || manualMinimumBlocked || !refreshReady}
+            disabled={saving || recoveryBlocksSave || manualMinimumBlocked || precloseQuoteBlocked || !refreshReady || !collectionDateLedgerReady}
+            aria-disabled={saving || recoveryBlocksSave || manualMinimumBlocked || precloseQuoteBlocked || !refreshReady || !collectionDateLedgerReady}
             title={
               manualMinimumBlocked
                 ? "Minimum Collection Amount required"
-                : undefined
+                : precloseQuoteBlocked
+                  ? "Waiting for verified Preclose quotation"
+                  : undefined
             }
             onClick={() => void handleSaveCollection(false)}
             style={{
               ...responsiveSaveButtonStyle,
-              ...(manualMinimumBlocked
+              ...((manualMinimumBlocked || precloseQuoteBlocked)
                 ? {
                     opacity: 1,
                     cursor: "not-allowed",

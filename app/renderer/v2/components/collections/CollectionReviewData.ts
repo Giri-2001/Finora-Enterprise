@@ -36,7 +36,42 @@
 // COLLECTION REVIEW DATA
 // ============================================================
 
+// PAISARULE_R199B_R88F5A
+// Immutable server-recorded allocation evidence.
+// Types only. Never infer missing historical values.
+
+export interface CollectionAllocationRow {
+  emiNumber: number;
+  dueDate: string;
+  scheduledAmount: number;
+  emiDueBefore: number;
+  penaltyDueBefore: number;
+  emiCashReceived: number;
+  penaltyCashReceived: number;
+  emiWaiver: number;
+  penaltyWaiver: number;
+  emiRemaining: number;
+  penaltyRemaining: number;
+}
+
+export interface CollectionAllocationEvidence {
+  version: 1;
+  mode: "MANUAL";
+  receiptDate: string;
+
+  // Due buckets cover allocated installments only.
+  todayDueBefore: number;
+  previousDueBefore: number;
+  futureDueBefore: number;
+
+  allocatedEmiNumbers: number[];
+  allocations: CollectionAllocationRow[];
+}
+
 export interface CollectionReviewData {
+
+  // Optional for existing historical collections.
+  allocationEvidence?: CollectionAllocationEvidence;
   // ==========================================================
   // CUSTOMER
   // ==========================================================
@@ -217,6 +252,11 @@ export interface CollectionReviewData {
    * Discount applied during settlement.
    */
   discountAmount: number;
+
+  // PAISARULE_R199B_R88F3_WAIVER_EVIDENCE
+  // Optional immutable server-recorded evidence.
+  emiWaiverAmount?: number;
+  penaltyWaiverAmount?: number;
 
   /**
    * Manual principal / advance adjustment value.

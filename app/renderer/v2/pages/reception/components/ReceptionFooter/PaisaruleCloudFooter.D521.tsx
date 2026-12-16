@@ -98,7 +98,7 @@ export default function PaisaruleCloudFooter({
           </span>
 
           <span style={metadataValueStyle}>
-            Cloud (Pending)
+            Cloud (Authenticated)
           </span>
 
         </div>

@@ -5,6 +5,10 @@ const ORIGIN="https://paisarule.com";
 export const MAX_BODY_BYTES=2101248;
 
 export const ROUTES=Object.freeze([
+    "/owner/storage/collections/save",
+    "/owner/storage/collections/list",
+    "/owner/storage/collections/recover",
+    "/owner/storage/collections/quote",
 
     "/owner/storage/loans/draft/create",
 
@@ -12,7 +16,8 @@ export const ROUTES=Object.freeze([
 
     "/owner/storage/loans/draft/get",
 
-    "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations", "/owner/storage/loans/draft/document-upload", "/owner/storage/loans/draft/document-download", "/owner/storage/loans/draft/document-recovery"
+    "/owner/storage/loans/draft/list", "/owner/storage/loans/draft/commit", "/owner/storage/loans/draft/recover", "/owner/storage/loans/draft/history", "/owner/storage/loans/draft/details", "/owner/storage/loans/draft/portfolio", "/owner/storage/loans/draft/confirmations", "/owner/storage/loans/draft/document-upload", "/owner/storage/loans/draft/document-download", "/owner/storage/loans/draft/document-recovery", "/owner/storage/loans/draft/document-preview", "/owner/storage/loans/draft/document-remove", "/owner/storage/loans/draft/rejected",
+    "/owner/storage/loans/draft/reject"
 ]);
 
 const encoder=new TextEncoder();
@@ -65,7 +70,7 @@ export async function signLoanDraft({
         !ROUTES.includes(route) ||
         !(rawBody instanceof Uint8Array) ||
         rawBody.byteLength<1 ||
-        rawBody.byteLength>((route.endsWith("/commit") || route.endsWith("/recover") || route.endsWith("/history") || route.endsWith("/details") || route.endsWith("/portfolio") || route.endsWith("/confirmations") || route.endsWith("/document-download") || route.endsWith("/document-recovery"))?1024:(route==="/owner/storage/loans/draft/document-upload"?11206656:MAX_BODY_BYTES)) ||
+        rawBody.byteLength>(route.startsWith("/owner/storage/collections/")?32768:(route.endsWith("/rejected") || route.endsWith("/commit") || route.endsWith("/recover") || route.endsWith("/history") || route.endsWith("/details") || route.endsWith("/portfolio") || route.endsWith("/confirmations") || route.endsWith("/document-download") || route.endsWith("/document-recovery") || route.endsWith("/document-preview") || route.endsWith("/document-remove"))?1024:(route==="/owner/storage/loans/draft/reject"?8192:(route==="/owner/storage/loans/draft/document-upload"?11206656:MAX_BODY_BYTES))) ||
         typeof trustedIp!=="string" ||
         trustedIp.length<1 ||
         trustedIp.length>45 ||

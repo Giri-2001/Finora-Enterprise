@@ -1,3 +1,4 @@
+import { getPaisaruleServerGeneratedAt } from "../reports/paisaruleServerClock";
 /* ===========================================================
    FINORA ENTERPRISE OS™
 
@@ -91,7 +92,7 @@ import {
   createFinoraPdf,
   finalizeAndDownloadFinoraPdf,
   finalizeAndShareFinoraPdf,
-  getReportGeneratedAt,
+
   printFinoraPdf,
 } from "../reports/reportPdfService";
 
@@ -337,14 +338,14 @@ function formatPdfTime(occurredAt: string): string {
 =========================================================== */
 
 function buildAccountsPdfFileName(request: AccountsDocumentRequest): string {
-  const generatedDate = new Date().toISOString().slice(0, 10);
+
 
   const period = request.period.label
     .replace(/[^a-zA-Z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 48);
 
-  const suffix = period || generatedDate;
+  const suffix = period || "Accounts";
 
   return `${ACCOUNTS_DOCUMENT_FILE_PREFIX}_${suffix}.pdf`;
 }
@@ -980,14 +981,14 @@ export async function buildAccountsPdf(
 ): Promise<AccountsPdfDocument> {
   const fileName = buildAccountsPdfFileName(request);
 
-  const generatedAt = request.generatedAt || getReportGeneratedAt();
+  const generatedAt = request.generatedAt || await getPaisaruleServerGeneratedAt();
 
   const document = createFinoraPdf({
     fileName,
 
     title: "Accounts Register",
 
-    subtitle: `Period: ${safeText(request.period.label)}`,
+    subtitle: `Period: ${safeText(request.period.label)} | Loans only - Collections excluded`,
 
     generatedAt,
   });

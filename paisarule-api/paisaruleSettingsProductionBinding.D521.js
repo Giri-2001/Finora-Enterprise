@@ -72,7 +72,8 @@ const ROUTES = new Set([
   "/owner/settings/profile",
   "/owner/settings/numbering",
   "/owner/settings/gold-storage",
-  "/owner/settings/gold-custody"
+  "/owner/settings/gold-custody",
+  "/owner/settings/gold-custody/release"
 ]);
 
 function createSettingsProductionBinding({
@@ -175,9 +176,24 @@ function createSettingsProductionBinding({
 
   }
 
+
+  const goldWriteAuthority = require(
+    "./paisaruleGoldProductionAuthority.D521.js"
+  ).createGoldProductionAuthority({env});
+
+  async function authorizeSettingsOperation(scope,req) {
+
+    if (req?.url === "/owner/settings/gold-custody/release") {
+
+      return goldWriteAuthority(scope,req);
+    }
+
+    return authorizeWrite(scope,req);
+  }
+
   const transactionWriteGuard =
     require("./paisaruleSettingsTransactionGuard.D521.js")
-      .createTransactionWriteGuard({authorizeWrite});
+      .createTransactionWriteGuard({authorizeWrite:authorizeSettingsOperation});
 
   const databaseBinding = {
     pool,
@@ -260,10 +276,13 @@ function createSettingsProductionBinding({
       authenticateOwner:
         sessionAdapter.authenticateOwner,
 
-      authorizeWrite,
+      authorizeWrite:authorizeSettingsOperation,
 
       settingsRepository,
       goldRepository,
+
+      goldCustodyReleaseEnabled:
+        env.PAISARULE_GOLD_CUSTODY_RELEASE_APPROVED === "1",
 
       customerSeriesService
 

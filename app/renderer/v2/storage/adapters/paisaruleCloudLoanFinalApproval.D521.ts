@@ -49,6 +49,60 @@ const UUID =
 const UUID_V4 =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
+
+function validFinalDocumentManifest(
+  value: unknown
+): value is Payload[] {
+
+  if (!Array.isArray(value)) return false;
+
+  const ids = new Set<string>();
+
+  for (const item of value) {
+
+    if (
+      !item ||
+      typeof item !== "object" ||
+      typeof item.mediaId !== "string" ||
+      !UUID.test(item.mediaId) ||
+      ids.has(item.mediaId)
+    ) {
+      return false;
+    }
+
+    ids.add(item.mediaId);
+  }
+
+  return true;
+}
+
+function matchesFinalDocuments(
+  expected: unknown,
+  loan: Payload
+): boolean {
+
+  if (
+    !validFinalDocumentManifest(expected) ||
+    !validFinalDocumentManifest(loan.documents) ||
+    loan.documentCount !== expected.length ||
+    loan.documents.length !== expected.length
+  ) {
+    return false;
+  }
+
+  const wanted = new Set(
+    expected.map(item => item.mediaId)
+  );
+
+  return loan.documents.every(item =>
+    wanted.has(item.mediaId) &&
+    item.loanId === loan.id &&
+    item.customerId === loan.customerId &&
+    item.persistenceMode === "cloud" &&
+    item.persisted === true
+  );
+}
+
 function canonical(value: unknown): string {
 
   if (Array.isArray(value)) {
@@ -166,6 +220,7 @@ export function createCloudLoanFinalApproval(
       loan.loanNumber.slice(11,17) !==
         String(payload.customerId).slice(-6) ||
       loan.status !== "ACTIVE" ||
+      !matchesFinalDocuments(payload.documents, loan) ||
       loan.amount !== Number(
         String(payload.loanAmount).replace(/,/g,"").trim()
       ) ||
@@ -231,8 +286,7 @@ export function createCloudLoanFinalApproval(
         payload.guarantorVerificationStatus.trim().toLowerCase()
           !== "verified" ||
         payload.disbursementDraftStatus !== "Draft" ||
-        !Array.isArray(payload.documents) ||
-        payload.documents.length !== 0
+        !validFinalDocumentManifest(payload.documents)
       ) {
         throw Error("FINAL_LOAN_PAYLOAD_NOT_READY");
       }

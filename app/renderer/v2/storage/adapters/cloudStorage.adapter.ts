@@ -70,6 +70,7 @@ const CLOUD_NOT_CONFIGURED_MESSAGE =
 
 import {
   readCloudCustomers,
+  probeCloudCustomerReadiness,
   verifyCloudCustomerSession,
 } from "./paisaruleCloudCustomerTransport.D521";
 
@@ -108,6 +109,60 @@ export class CloudStorageAdapter
   }> | null = null;
 
   private cloudGeneration = 0;
+
+  // PAISARULE_R88H14R7
+  // Share only concurrent verification requests.
+  // Never cache completed session results.
+
+  private sessionVerification: {
+    key: string;
+    promise: Promise<void>;
+  } | null = null;
+
+  private verifyScopedSession(
+    scope: Readonly<{
+      ownerId: string;
+      businessId: string;
+      branchId: string;
+      binding: string;
+    }>
+  ): Promise<void> {
+
+    const key = JSON.stringify([
+      this.cloudGeneration,
+      scope.ownerId,
+      scope.businessId,
+      scope.branchId,
+      scope.binding
+    ]);
+
+    const current = this.sessionVerification;
+
+    if (current && current.key === key) {
+      return current.promise;
+    }
+
+    const promise = (async () => {
+      await verifyCloudCustomerSession(scope);
+    })();
+
+    this.sessionVerification = {
+      key,
+      promise
+    };
+
+    const release = () => {
+      if (
+        this.sessionVerification?.promise === promise
+      ) {
+        this.sessionVerification = null;
+      }
+    };
+
+    void promise.then(release, release);
+
+    return promise;
+  }
 
   async readAuthenticatedSettingsIdentity(
     expected: Readonly<{
@@ -188,6 +243,8 @@ export class CloudStorageAdapter
 
     this.cloudGeneration++;
 
+    this.sessionVerification = null;
+
     this.cloudScope = null;
   }
 
@@ -223,7 +280,7 @@ export class CloudStorageAdapter
       ...scope
     });
 
-    await verifyCloudCustomerSession(next);
+    await this.verifyScopedSession(next);
 
     if (generation !== this.cloudGeneration) {
 
@@ -306,6 +363,41 @@ export class CloudStorageAdapter
   // backend has been configured.
   // ==========================================================
 
+  // PAISARULE_R88H14R8A
+
+  async probeAuthenticatedCustomerReadiness():
+    Promise<StorageResult<void>> {
+
+    const generation = this.cloudGeneration;
+
+    try {
+
+      const scope = this.requireCustomerScope({
+        entity: "CUSTOMER"
+      });
+
+      await probeCloudCustomerReadiness(scope);
+
+      if (
+        generation !== this.cloudGeneration ||
+        scope !== this.cloudScope
+      ) {
+        throw new Error(
+          "CLOUD_READINESS_CONTEXT_CHANGED"
+        );
+      }
+
+      return { success: true };
+
+    } catch {
+
+      return {
+        success: false,
+        error: "Cloud Customer readiness unavailable."
+      };
+    }
+  }
+
   async isAvailable(): Promise<boolean> {
 
     const generation = this.cloudGeneration;
@@ -316,7 +408,7 @@ export class CloudStorageAdapter
         entity: "CUSTOMER"
       });
 
-      await verifyCloudCustomerSession(scope);
+      await this.verifyScopedSession(scope);
 
       return (
         generation === this.cloudGeneration &&

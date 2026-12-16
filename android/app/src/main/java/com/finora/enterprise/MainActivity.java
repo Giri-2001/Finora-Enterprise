@@ -13,6 +13,7 @@ import com.finora.enterprise.control.FinoraInstallationBindingCrypto;
 import com.finora.enterprise.control.FinoraInstallationBindingService;
 import com.finora.enterprise.usb.FinoraUsbPlugin;
 import com.finora.enterprise.ui.FinoraFullscreenPlugin;
+import com.finora.enterprise.ui.PaisaruleSystemBarsPlugin;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity
@@ -62,6 +63,7 @@ public class MainActivity
         registerPlugin(
             FinoraFullscreenPlugin.class
         );
+        registerPlugin(PaisaruleSystemBarsPlugin.class);
 
         /*
          * Trusted Android development provisioning.

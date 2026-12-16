@@ -458,10 +458,247 @@ function createGoldStorageCloudRepository({
    * writes are enabled in this release foundation.
    */
 
+
+  async function release(scope,input){
+
+    const {
+      validateReleaseInput,
+      projectGoldRelease
+    }=require(
+      "./paisaruleGoldReleaseAuthority.D521.cjs"
+    );
+
+    const request=validateReleaseInput(input);
+
+    return transaction(
+
+      scope,
+
+      true,
+
+      async(client,parameters)=>{
+
+        // Lock financial Loan before custody transition.
+
+        const loanResult=await client.query(`
+          SELECT loan_payload
+          FROM public.paisarule_loans
+          WHERE owner_id=$1
+            AND business_id=$2
+            AND branch_id=$3
+            AND loan_id=$4::text
+          FOR UPDATE
+        `,[
+          ...parameters,
+          request.loanId
+        ]);
+
+        if(loanResult.rows.length!==1){
+
+          fail("GOLD_RELEASE_LOAN_NOT_FOUND");
+        }
+
+        let custodyResult=await client.query(`
+          SELECT allocation, revision::text AS revision
+          FROM public.paisarule_gold_custody_allocations
+          WHERE owner_id=$1
+            AND business_id=$2
+            AND branch_id=$3
+            AND allocation_id::text=$4
+          FOR UPDATE
+        `,[
+          ...parameters,
+          request.allocationId
+        ]);
+
+        let replayReadOnly=false;
+
+        // The UPDATE RLS policy permits locking
+        // OCCUPIED rows only.
+        //
+        // The financial Loan row is already locked.
+        // A RELEASED custody record is immutable under
+        // the existing release transition policy.
+
+        if(custodyResult.rows.length===0){
+
+          custodyResult=await client.query(`
+            SELECT allocation,
+                   revision::text AS revision
+
+            FROM public.paisarule_gold_custody_allocations
+
+            WHERE owner_id=$1
+
+              AND business_id=$2
+
+              AND branch_id=$3
+
+              AND allocation_id::text=$4
+
+              AND allocation->>'status'='RELEASED'
+          `,[
+            ...parameters,
+            request.allocationId
+          ]);
+
+          replayReadOnly=true;
+        }
+
+        if(custodyResult.rows.length!==1){
+
+          fail("GOLD_RELEASE_ALLOCATION_NOT_FOUND");
+        }
+
+        if(
+          replayReadOnly &&
+          custodyResult.rows[0].allocation?.status
+            !=="RELEASED"
+        ){
+
+          fail("GOLD_RELEASE_REPLAY_STATE_INVALID");
+        }
+
+        const current=
+          custodyResult.rows[0].allocation;
+
+        const currentRevision=
+          validateRevision(
+            custodyResult.rows[0].revision
+          );
+
+        if(
+          currentRevision===null ||
+          BigInt(currentRevision)>=
+            9223372036854775807n
+        ){
+
+          fail("GOLD_CUSTODY_REVISION_INVALID");
+        }
+
+        const clock=await client.query(`
+          SELECT clock_timestamp() AS server_timestamp
+        `);
+
+        if(clock.rows.length!==1){
+
+          fail("GOLD_RELEASE_SERVER_CLOCK_REQUIRED");
+        }
+
+        const result=projectGoldRelease({
+
+          loan:loanResult.rows[0].loan_payload,
+
+          allocation:current,
+
+          input:request,
+
+          ownerId:parameters[0],
+
+          serverTimestamp:new Date(
+            clock.rows[0].server_timestamp
+          ).toISOString()
+        });
+
+        if(result.replayed){
+
+          return result;
+        }
+
+        if(replayReadOnly){
+
+          fail("GOLD_RELEASE_REPLAY_WRITE_PROHIBITED");
+        }
+
+        /*
+         * SQL candidate only.
+         * Actual table columns, generated fields,
+         * constraints and RLS must be verified
+         * before enabling this operation.
+         */
+
+        const updated=await client.query(`
+          UPDATE public.paisarule_gold_custody_allocations
+          SET allocation=$5::jsonb,
+              revision=revision+1,
+              updated_at=clock_timestamp()
+          WHERE owner_id=$1
+            AND business_id=$2
+            AND branch_id=$3
+            AND allocation_id::text=$4
+            AND allocation=$6::jsonb
+            AND revision=$7::bigint
+            AND allocation->>'status'='OCCUPIED'
+          RETURNING
+            allocation,
+            revision::text AS revision,
+            updated_at
+        `,[
+          ...parameters,
+          request.allocationId,
+          JSON.stringify(result.allocation),
+          JSON.stringify(current),
+          currentRevision
+        ]);
+
+        if(updated.rows.length!==1){
+
+          fail("GOLD_RELEASE_CONCURRENT_CHANGE");
+        }
+
+        const committedRevision=
+          validateRevision(
+            updated.rows[0].revision
+          );
+
+        if(
+          committedRevision===null ||
+          BigInt(committedRevision)!==
+            BigInt(currentRevision)+1n
+        ){
+
+          fail("GOLD_RELEASE_REVISION_MISMATCH");
+        }
+
+        const updatedAt=new Date(
+          updated.rows[0].updated_at
+        ).getTime();
+
+        if(
+          !Number.isFinite(updatedAt) ||
+          updatedAt<Date.parse(
+            result.allocation.releasedAt
+          )
+        ){
+
+          fail("GOLD_RELEASE_TIMESTAMP_MISMATCH");
+        }
+
+        const {isDeepStrictEqual}=require("node:util");
+
+        if(!isDeepStrictEqual(
+          updated.rows[0].allocation,
+          result.allocation
+        )){
+
+          fail("GOLD_RELEASE_COMMIT_MISMATCH");
+        }
+
+        return {
+
+          replayed:false,
+
+          allocation:updated.rows[0].allocation
+        };
+      }
+    );
+  }
+
   return Object.freeze({
     read,
     readCustody,
-    save
+    save,
+    release
   });
 }
 

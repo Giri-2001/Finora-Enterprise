@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // FINORA ENTERPRISE OS™
 //
 // COLLECTIONS ENGINE™
@@ -76,6 +76,15 @@ import {
 import {
   collectionRepository,
 } from "../../repositories/collection/collectionRepository";
+
+import {
+  readCloudCollections,
+} from "../../storage/adapters/paisaruleCloudCollectionReader.D521";
+
+import {
+  requireCollectionCloudScope,
+  assertCollectionCloudScope,
+} from "../../storage/adapters/paisaruleCollectionRefresh.D521";
 
 import {
   getSession,
@@ -454,10 +463,59 @@ export async function updateCollection(
 //
 // ============================================================
 
+// PAISARULE T154-R148B
+// Permanent cloud collection read authority.
+// Preserve original server fields and record IDs.
+
+async function loadVerifiedCloudCollectionRecords(){
+
+  const scope=requireCollectionCloudScope();
+
+  const records=await readCloudCollections();
+
+  assertCollectionCloudScope(scope);
+
+  for(const row of records){
+
+    if(
+      typeof row.id!=="string" ||
+      !row.id.trim() ||
+      typeof row.loanId!=="string" ||
+      !row.loanId.trim() ||
+      typeof row.customerId!=="string" ||
+      !row.customerId.trim() ||
+      typeof row.collectionNumber!=="string" ||
+      !row.collectionNumber.trim() ||
+      typeof row.receiptNumber!=="string" ||
+      !row.receiptNumber.trim() ||
+      typeof row.receiptDate!=="string" ||
+      !row.receiptDate.trim() ||
+      typeof row.paymentAmount!=="number" ||
+      !Number.isFinite(row.paymentAmount) ||
+      row.paymentAmount<0 ||
+      typeof row.outstandingBalance!=="number" ||
+      !Number.isFinite(row.outstandingBalance) ||
+      row.outstandingBalance<0
+    ){
+
+      throw Error(
+        "CLOUD_COLLECTION_RECORD_INVALID"
+      );
+    }
+  }
+
+  assertCollectionCloudScope(scope);
+
+  return records;
+}
+
 export async function loadCollections():
   Promise<CollectionReviewData[]> {
 
-  return collectionRepository.getAll();
+  const records=
+    await loadVerifiedCloudCollectionRecords();
+
+  return records as unknown as CollectionReviewData[];
 }
 
 // ============================================================
@@ -472,9 +530,16 @@ export async function loadCollection(
     return null;
   }
 
-  return collectionRepository.findById(
-    id,
+  const records=
+    await loadVerifiedCloudCollectionRecords();
+
+  const exact=records.find(
+    record=>record.id===id
   );
+
+  return exact
+    ? exact as unknown as CollectionReviewData
+    : null;
 }
 
 // ============================================================

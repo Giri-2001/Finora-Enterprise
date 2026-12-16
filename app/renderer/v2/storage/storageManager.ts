@@ -740,20 +740,14 @@ export class StorageManager {
         );
       }
 
-      const probe = await cloudStorageAdapter.getAll({
-        entity: "CUSTOMER",
-        limit: 1
-      });
+      // PAISARULE_R88H14R8A
+      // PAISARULE_R88H14R11
+      // Reception requires verified identity and scope only.
+      // Department data is loaded when that department opens.
+      // No Customer records are requested during activation.
 
-      if (
-        !probe.success ||
-        !Array.isArray(probe.data) ||
-        revision !== this.lifecycleRevision
-      ) {
-
-        throw new Error(
-          "CLOUD_CUSTOMER_READ_NOT_READY"
-        );
+      if (revision !== this.lifecycleRevision) {
+        throw new Error("CLOUD_CONTEXT_CHANGED");
       }
 
       this.initialized = true;

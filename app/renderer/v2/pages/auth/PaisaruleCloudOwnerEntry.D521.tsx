@@ -1,10 +1,33 @@
-import { useEffect, useState } from "react";
+import GlobalLoadingOverlay from "../../components/common/feedback/GlobalLoadingOverlay";
+
+import React, { useEffect, useState } from "react";
 
 import { recoverCloudOwner }
   from "./paisaruleOwnerAuthClient.D521";
 
-import PaisaruleCloudReception
-  from "./PaisaruleCloudReception.D521";
+/* PAISARULE_R88H14R1
+ * Start downloading the existing Reception module
+ * while secure session recovery or login is running.
+ * No authentication or financial requests are bypassed.
+ */
+let receptionModule:
+  Promise<typeof import("./PaisaruleCloudReception.D521")>
+  | undefined;
+
+function preloadPaisaruleReception(){
+  if(!receptionModule){
+    receptionModule=import("./PaisaruleCloudReception.D521")
+      .catch(error=>{
+        receptionModule=undefined;
+        throw error;
+      });
+  }
+  return receptionModule;
+}
+
+const PaisaruleCloudReception=React.lazy(
+  preloadPaisaruleReception
+);
 
 import type {
   OwnerCloudSession
@@ -13,8 +36,14 @@ import type {
 import PaisaruleCloudLogin
   from "./PaisaruleCloudLogin";
 
-import PaisaruleOwnerPasswordSetup
-  from "./PaisaruleOwnerPasswordSetup";
+/* PAISARULE_R41B_LOGIN_FIRST */
+const PaisaruleOwnerPasswordSetup = React.lazy(
+  () => import("./PaisaruleOwnerPasswordSetup")
+);
+
+const FinoraDialogHost = React.lazy(
+  () => import("../../components/common/dialog/FinoraDialogHost")
+);
 
 const SETUP_PATH = "/setup-password";
 
@@ -99,6 +128,11 @@ export default function PaisaruleCloudOwnerEntry() {
 
     if(entry.setup)return;
 
+    // PAISARULE_R88H14R24A
+    // Login-first startup.
+    // Reception loads only after authenticated session recovery
+    // or successful owner login.
+
     let active=true;
 
     const controller=new AbortController();
@@ -110,10 +144,46 @@ export default function PaisaruleCloudOwnerEntry() {
 
     setRecovery("CHECKING");
 
-    void recoverCloudOwner(controller.signal)
+    // R195B: Keep the recovery screen pending during
+    // one bounded retry of an unavailable session read.
+    // NONE is authoritative and must not be retried.
+    async function recoverWithRetry() {
+
+      let result = await recoverCloudOwner(
+        controller.signal
+      );
+
+      if (
+        result.kind === "UNAVAILABLE" &&
+        active &&
+        !controller.signal.aborted &&
+        window.location.origin === "https://paisarule.com"
+      ) {
+
+        await new Promise<void>(resolve => {
+          window.setTimeout(resolve, 400);
+        });
+
+        if (active && !controller.signal.aborted) {
+          result = await recoverCloudOwner(
+            controller.signal
+          );
+        }
+      }
+
+      return result;
+    }
+
+    void recoverWithRetry()
       .then(result=>{
 
         if(!active)return;
+
+        if(controller.signal.aborted){
+          setSession(null);
+          setRecovery("UNAVAILABLE");
+          return;
+        }
 
         if(result.kind==="ACTIVE"){
 
@@ -130,6 +200,13 @@ export default function PaisaruleCloudOwnerEntry() {
           setSession(null);
           setRecovery("UNAVAILABLE");
         }
+
+      }).catch(()=>{
+
+        if(!active)return;
+
+        setSession(null);
+        setRecovery("UNAVAILABLE");
 
       }).finally(()=>{
 
@@ -179,7 +256,8 @@ export default function PaisaruleCloudOwnerEntry() {
   if (session) {
 
     return (
-      <PaisaruleCloudReception
+      <>
+<PaisaruleCloudReception
         session={session}
         onLogout={()=>{
 
@@ -191,118 +269,19 @@ export default function PaisaruleCloudOwnerEntry() {
 
         }}
       />
+<FinoraDialogHost />
+</>
     );
   }
 
-  if(recovery==="CHECKING" || recovery==="UNAVAILABLE"){
-
-    return (
-
-      <main style={{
-
-        minHeight:"100dvh",
-
-        display:"grid",
-
-        placeItems:"center",
-
-        padding:24,
-
-        textAlign:"center",
-
-        background:"#101827",
-
-        color:"#ffffff"
-
-      }}>
-
-        <section style={{
-    width:"100%",
-    maxWidth:420,
-    boxSizing:"border-box",
-    padding:"32px 24px",
-    textAlign:"center",
-    borderRadius:24,
-    border:"1px solid rgba(255,255,255,0.12)",
-    background:"rgba(255,255,255,0.035)",
-    boxShadow:"0 24px 64px rgba(0,0,0,0.24)"
-  }}>
-
-          <h2 style={{
-    margin:"0 0 24px",
-    fontSize:28,
-    fontWeight:800,
-    letterSpacing:"0.06em",
-    color:"var(--finora-theme-brand-accent, #D4AF37)"
-  }}>PAISARULE</h2>
-    <div aria-hidden="true" style={{
-      width:64,
-      height:64,
-      display:"flex",
-      alignItems:"center",
-      justifyContent:"center",
-      margin:"0 auto 20px",
-      borderRadius:"50%",
-      background:"rgba(255,255,255,0.06)",
-      color:"var(--finora-theme-brand-accent, #D4AF37)"
-    }}>
-      <svg width="30" height="30" viewBox="0 0 24 24"
-        fill="none" stroke="currentColor"
-        strokeWidth="1.6" strokeLinecap="round"
-        strokeLinejoin="round">
-        <path d="M20 16.5a4.5 4.5 0 0 0-2-8.5h-1.1A6 6 0 1 0 5 17h2"/>
-        <path d="m10 14 6 6M16 14l-6 6"/>
-      </svg>
-    </div>
-
-
-          <p role="status">
-
-            {recovery==="CHECKING"
-              ?"Checking your secure session..."
-              :"Cloud session verification is unavailable."}
-
-          </p>
-
-          {recovery==="UNAVAILABLE" && (
-
-            <button style={{
-    display:"block",
-    width:"100%",
-    minHeight:48,
-    marginTop:24,
-    padding:"12px 20px",
-    borderRadius:12,
-    border:"1px solid var(--finora-theme-brand-accent, #D4AF37)",
-    background:"var(--finora-theme-brand-accent, #D4AF37)",
-    color:"#101827",
-    fontFamily:"inherit",
-    fontSize:15,
-    fontWeight:700,
-    lineHeight:1.4,
-    cursor:"pointer",
-    boxShadow:"0 6px 18px rgba(0,0,0,0.18)"
-  }}
-
-              type="button"
-
-              onClick={()=>setRecoveryRetry(value=>value+1)}
-
-            >
-
-              Retry Connection
-
-            </button>
-          )}
-
-        </section>
-
-      </main>
-    );
-  }
-
+  // PAISARULE_R35B: Render login during recovery.
   return (
     <PaisaruleCloudLogin
+      sessionRecovery={recovery}
+      onRetrySession={()=>{
+        setRecovery("CHECKING");
+        setRecoveryRetry(value=>value+1);
+      }}
       enabled={
         window.location.origin ===
           "https://paisarule.com"

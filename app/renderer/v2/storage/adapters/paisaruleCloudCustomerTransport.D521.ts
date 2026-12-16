@@ -224,6 +224,59 @@ export async function verifyCloudCustomerSession(
     await readVerifiedCloudOwnerSession(expected);
 }
 
+// PAISARULE_R88H14R8A
+// Activation readiness only.
+// Never hydrate all Customers during login.
+
+export async function probeCloudCustomerReadiness(
+    scope: CloudOwnerScope
+): Promise<void> {
+
+    await verifyCloudCustomerSession(scope);
+
+    const parameters = new URLSearchParams({
+        limit: "1",
+        offset: "0"
+    });
+
+    const result = object(
+        await request(
+            CUSTOMERS + "?" + parameters.toString(),
+            {
+                "X-Paisarule-Session-Binding":
+                    scope.binding
+            }
+        )
+    );
+
+    if (
+        result.success !== true ||
+        !Array.isArray(result.data) ||
+        result.data.length > 1
+    ) {
+        throw new Error(
+            "INVALID_CUSTOMER_READINESS_RESULT"
+        );
+    }
+
+    for (const raw of result.data) {
+
+        const record = object(raw);
+
+        if (
+            typeof record.id !== "string" ||
+            record.id.length === 0 ||
+            record.entity !== "CUSTOMER"
+        ) {
+            throw new Error(
+                "INVALID_CUSTOMER_READINESS_RECORD"
+            );
+        }
+    }
+
+    await verifyCloudCustomerSession(scope);
+}
+
 export async function readCloudCustomers<T>(
 
     scope: CloudOwnerScope,

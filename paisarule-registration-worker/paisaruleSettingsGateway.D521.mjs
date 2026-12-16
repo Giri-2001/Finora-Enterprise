@@ -12,7 +12,8 @@ const ROUTES = new Set([
   "/owner/settings/profile",
   "/owner/settings/numbering",
   "/owner/settings/gold-storage",
-  "/owner/settings/gold-custody"
+  "/owner/settings/gold-custody",
+  "/owner/settings/gold-custody/release"
 ]);
 
 const PHOTO_LIMIT = 22 * 1024 * 1024;
@@ -199,6 +200,23 @@ export function createSettingsGateway({
 
       return denied;
 
+    }
+
+
+    if (
+
+      url.pathname === "/owner/settings/gold-custody/release" &&
+      request.method !== "PUT"
+
+    ) {
+
+      const denied=response(
+        405,"METHOD_NOT_ALLOWED"
+      );
+
+      denied.headers.set("Allow","PUT");
+
+      return denied;
     }
 
     const origin =

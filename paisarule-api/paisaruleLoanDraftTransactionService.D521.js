@@ -68,7 +68,8 @@ function createLoanDraftTransactionService(pool){
             "CREATE",
             "SAVE",
             "GET",
-            "LIST_UNFINISHED"
+            "LIST_UNFINISHED",
+            "REMOVE_DOCUMENT"
         ]);
 
         if(!allowed.has(operation)){
@@ -152,6 +153,11 @@ function createLoanDraftTransactionService(pool){
                 case "SAVE":
 
                     result=await repo.save(input);
+                    break;
+
+                case "REMOVE_DOCUMENT":
+
+                    result=await repo.removeDocument(input);
                     break;
 
                 case "GET":
@@ -240,6 +246,13 @@ function createLoanDraftTransactionService(pool){
 
             return execute(
                 scope,"SAVE",input
+            );
+        },
+
+        removeDocument(scope,input){
+
+            return execute(
+                scope,"REMOVE_DOCUMENT",input
             );
         },
 

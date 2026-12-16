@@ -507,6 +507,20 @@ export function createBrowserSessionGateway({
 
       if(cookie.kind!=="VALID"){
 
+        if(
+          path===SESSION &&
+          request.method==="GET" &&
+          request.headers.get(
+            "x-paisarule-session-status-only"
+          )==="1"
+        ){
+          return reply(200,{
+            success:true,
+            authenticated:false,
+            status:"NOT_AUTHENTICATED"
+          });
+        }
+
         return deny(401,"SESSION_REQUIRED");
       }
 

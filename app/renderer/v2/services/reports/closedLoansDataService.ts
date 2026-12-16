@@ -143,6 +143,10 @@ function safeString(value: unknown): string {
 // ============================================================
 
 export async function buildClosedLoansReport(): Promise<ClosedLoansReport> {
+  if (Boolean(true)) {
+    throw new Error("Closed Loans settlement report requires Cloud Collections integration.");
+  }
+
   // ==========================================================
   // LOAD CLOSED LOANS + CUSTOMERS
   // ==========================================================

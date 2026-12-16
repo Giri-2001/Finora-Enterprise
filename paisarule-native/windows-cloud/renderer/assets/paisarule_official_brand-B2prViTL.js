@@ -1,0 +1,1 @@
+var e=``+new URL(`paisarule_official_brand-C-ObEbZ4.png`,import.meta.url).href;export{e as t};

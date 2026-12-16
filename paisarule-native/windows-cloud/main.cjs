@@ -1,0 +1,107 @@
+"use strict";
+
+const path = require("node:path");
+const fs = require("node:fs");
+
+const {app} = require("electron");
+
+const {
+  registerScheme,
+  bootNativeCloudShell
+} = require("./cloudShell.cjs");
+
+const {
+  createNativeOwnerHttpsClient
+} = require("../client/nativeOwnerHttpsClient.R134.cjs");
+
+app.setName("PAISARULE");
+
+registerScheme();
+
+const bundleRoot = path.join(
+
+  __dirname,
+
+  "renderer"
+);
+
+if (!fs.existsSync(
+
+  path.join(bundleRoot,"index.html")
+
+)) {
+
+  console.error(
+    "PAISARULE_RELEASE_BUNDLE_MISSING"
+  );
+
+  app.exit(1);
+
+} else if (!app.requestSingleInstanceLock()) {
+
+  app.exit(0);
+
+} else {
+
+  app.whenReady().then(async () => {
+
+    const client =
+      createNativeOwnerHttpsClient({
+
+        enabled:true,
+
+        production:true
+      });
+
+    const release = await bootNativeCloudShell({
+
+      bundleRoot,
+
+      client,
+
+      icon:path.join(__dirname,"paisarule.ico"),
+
+      show:true
+    });
+
+    app.on("second-instance",() => {
+
+      const win = release.window;
+
+      if (win.isDestroyed()) return;
+
+      if (win.isMinimized()) win.restore();
+
+      win.show();
+
+      win.focus();
+    });
+
+  }).catch((error) => {
+
+    console.error(
+      "PAISARULE_STARTUP_UNAVAILABLE"
+    );
+
+    const detail = String(
+      error?.stack || error?.message || error
+    ).replace(
+      /Bearer\s+[A-Za-z0-9._-]+/gi,
+      "Bearer [REDACTED]"
+    ).replace(
+      /\b[a-f0-9]{64}\b/gi,
+      "[REDACTED]"
+    );
+
+    console.error(
+      "STARTUP_ERROR=" + detail
+    );
+
+    app.exit(1);
+  });
+}
+
+app.on("window-all-closed",() => {
+
+  app.quit();
+});

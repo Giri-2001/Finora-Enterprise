@@ -347,10 +347,9 @@ export function createLoanDraftGateway({
                 );
             }
 
-            const limit=
-                url.pathname.endsWith("/get") ||
-                url.pathname.endsWith("/list") || url.pathname.endsWith("/commit") || url.pathname.endsWith("/recover") || url.pathname.endsWith("/history") || url.pathname.endsWith("/details") || url.pathname.endsWith("/portfolio") || url.pathname.endsWith("/confirmations") || url.pathname.endsWith("/document-download") || url.pathname.endsWith("/document-recovery")
-                    ?1024:(url.pathname==="/owner/storage/loans/draft/document-upload", "/owner/storage/loans/draft/document-download", "/owner/storage/loans/draft/document-recovery"?11206656:MAX_BODY_BYTES);
+            const limit=url.pathname.startsWith("/owner/storage/collections/")?32768:url.pathname.endsWith("/get") ||
+                url.pathname.endsWith("/list") || url.pathname.endsWith("/rejected") || url.pathname.endsWith("/commit") || url.pathname.endsWith("/recover") || url.pathname.endsWith("/history") || url.pathname.endsWith("/details") || url.pathname.endsWith("/portfolio") || url.pathname.endsWith("/confirmations") || url.pathname.endsWith("/document-download") || url.pathname.endsWith("/document-recovery") || url.pathname.endsWith("/document-preview") || url.pathname.endsWith("/document-remove")
+                    ?1024:(url.pathname==="/owner/storage/loans/draft/reject"?8192:(url.pathname==="/owner/storage/loans/draft/document-upload"?11206656:MAX_BODY_BYTES));
 
             const declared=
                 request.headers.get("content-length");
@@ -480,7 +479,7 @@ export function createLoanDraftGateway({
 
             const bytes=await readBounded(
 
-                upstream.body, url.pathname.endsWith("/document-download") ? 11206656 : MAX_RESPONSE_BYTES,
+                upstream.body, (url.pathname.endsWith("/document-download") || url.pathname.endsWith("/document-preview")) ? 11206656 : MAX_RESPONSE_BYTES,
 
                 controller.signal
             );

@@ -141,6 +141,7 @@ export default function FinoraCalendar(
     disabled = false,
     allowClear = true,
     allowToday = true,
+    trustedToday,
     placeholder = "DD/MM/YYYY",
     ariaLabel = "Date",
     showRelativeDay = true,
@@ -422,9 +423,7 @@ export default function FinoraCalendar(
   const relativeDayIndicator =
     !rangeMode &&
     showRelativeDay
-      ? getRelativeDayIndicator(
-          selectedSingleValue,
-        )
+      ? (trustedToday !== undefined ? (parseIsoDate(trustedToday) ? getRelativeDayIndicator(selectedSingleValue, parseIsoDate(trustedToday)!) : null) : getRelativeDayIndicator(selectedSingleValue))
       : null;
 
   const fromDate =
@@ -704,13 +703,44 @@ export default function FinoraCalendar(
 
     setVisibleMonth(
       current =>
-        new Date(
-          current.getFullYear(),
-          current.getMonth() +
-            offset,
-          1,
+        clampTrustedCalendarMonth(
+          new Date(
+            current.getFullYear(),
+            current.getMonth() + offset,
+            1,
+          ),
         ),
     );
+  }
+
+  function clampTrustedCalendarMonth(
+    requested: Date,
+  ): Date {
+
+    if (trustedToday === undefined) {
+      return requested;
+    }
+
+    const minimum = parseIsoDate(min ?? "");
+    const maximum = parseIsoDate(max ?? "");
+
+    if (!minimum || !maximum) {
+      return requested;
+    }
+
+    const first = getMonthStart(minimum);
+    const last = getMonthStart(maximum);
+    const target = getMonthStart(requested);
+
+    if (target.getTime() < first.getTime()) {
+      return first;
+    }
+
+    if (target.getTime() > last.getTime()) {
+      return last;
+    }
+
+    return target;
   }
 
   function handleMonthChange(
@@ -719,10 +749,12 @@ export default function FinoraCalendar(
 
     setVisibleMonth(
       current =>
-        new Date(
-          current.getFullYear(),
-          monthIndex,
-          1,
+        clampTrustedCalendarMonth(
+          new Date(
+            current.getFullYear(),
+            monthIndex,
+            1,
+          ),
         ),
     );
 
@@ -735,10 +767,12 @@ export default function FinoraCalendar(
 
     setVisibleMonth(
       current =>
-        new Date(
-          year,
-          current.getMonth(),
-          1,
+        clampTrustedCalendarMonth(
+          new Date(
+            year,
+            current.getMonth(),
+            1,
+          ),
         ),
     );
 
@@ -1049,8 +1083,18 @@ export default function FinoraCalendar(
 
   function selectToday(): void {
 
+    if (disabled) {
+      return;
+    }
+
     const now =
-      new Date();
+      trustedToday !== undefined
+        ? parseIsoDate(trustedToday)
+        : new Date();
+
+    if (!now) {
+      return;
+    }
 
     const today =
       new Date(
@@ -1453,11 +1497,15 @@ export default function FinoraCalendar(
                     visibleMonth,
                   );
 
+                const referenceToday =
+                  trustedToday !== undefined
+                    ? parseIsoDate(trustedToday)
+                    : new Date();
+
                 const today =
-                  isSameDay(
-                    date,
-                    new Date(),
-                  );
+                  referenceToday
+                    ? isSameDay(date, referenceToday)
+                    : false;
 
                 const selected =
                   selectedDate

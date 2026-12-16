@@ -1,3 +1,5 @@
+import { createVerifiedCollectionTransport } from "../../../storage/adapters/paisaruleCloudCollectionTransport.D521";
+import { getPaisaruleVerifiedNumberingScope } from "../../../services/business/businessContextService";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -58,7 +60,7 @@
 // IMPORTS
 // ============================================================
 
-import { Capacitor } from "@capacitor/core";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -70,13 +72,7 @@ import { collectionEntryStyles } from "./CollectionEntry.styles";
 
 import { useCollectionController } from "../controller";
 
-import { fetchLoans } from "../../../services/loan/loanService";
-import { getSession } from "../../../store/authStore";
-
-import {
-  resolveBusinessDate,
-} from "../../../services/business/businessDateService";
-
+import { readAccountsCloudLoans as fetchLoans } from "../../../services/accounts/accountsCloudLoanReader";
 import { formatCurrency } from "../../../utils/currency/formatCurrency";
 
 import TextInput from "../../common/form/TextInput";
@@ -106,6 +102,7 @@ interface EmiRecord {
   status: string;
 
   paidAmount?: number;
+  waivedAmount?: number;
 
   penaltyAmount?: number;
   penaltyPaidAmount?: number;
@@ -130,6 +127,7 @@ interface EmiRecord {
 // ============================================================
 
 interface CollectionEntryProps {
+  maturityRequired: boolean;
   middleSlot?: ReactNode;
   onRefreshReadyChange?: (key: string, ready: boolean) => void;
 }
@@ -156,17 +154,8 @@ function safeNumber(value: unknown): number {
 // COLLECTION BUSINESS DATE
 // ============================================================
 
-function getCollectionBusinessDate(): string {
-  const session = getSession();
 
-  return String(
-    resolveBusinessDate(
-      session?.businessDate,
-    ) ?? "",
-  ).trim();
-}
 
-// ============================================================
 // OVERDUE CHECK
 // ============================================================
 
@@ -296,36 +285,62 @@ function getStatusLabel(status: string): string {
 // REMAINING EMI AMOUNT
 // ------------------------------------------------------------
 
-function getRemainingEmiAmount(installment: EmiRecord): number {
+function getRemainingPenalty(installment: EmiRecord): number {
   if (isLockedStatus(installment.status)) {
     return 0;
   }
 
-  const installmentAmount =
-    safeNumber(
-      installment.installmentAmount,
-    );
+  return Math.max(
+    0,
+    Math.round((
+      safeNumber(installment.penaltyAmount) -
+      safeNumber(installment.penaltyPaidAmount) -
+      safeNumber(installment.penaltyWaivedAmount)
+    ) * 100) / 100,
+  );
+}
 
-  const paidAmount =
-    safeNumber(
-      installment.paidAmount,
-    );
-
-  const remainingInstallmentAmount =
-    Math.max(
-      0,
-      installmentAmount - paidAmount,
-    );
-
-  const penaltyAmount =
-    safeNumber(
-      installment.penaltyAmount,
-    );
+function getRemainingContractualEmi(
+  installment: EmiRecord
+): number {
+  if (isLockedStatus(installment.status)) {
+    return 0;
+  }
 
   return Math.max(
     0,
-    remainingInstallmentAmount + penaltyAmount,
+    Math.round((
+      safeNumber(installment.installmentAmount) -
+      safeNumber(installment.paidAmount) -
+      safeNumber(installment.waivedAmount)
+    ) * 100) / 100,
   );
+}
+
+function getRemainingEmiAmount(installment: EmiRecord): number {
+  return Math.round((
+    getRemainingContractualEmi(installment) +
+    getRemainingPenalty(installment)
+  ) * 100) / 100;
+}
+
+// PAISARULE_R199B_R88_PAYABLE_DISPLAY
+function getPayableEmiDisplay(installment: EmiRecord): string {
+  if (isLockedStatus(installment.status)) {
+    const settledPenalty =
+      safeNumber(installment.penaltyPaidAmount);
+
+    return currency(installment.installmentAmount) +
+      (settledPenalty > 0
+        ? " + " + currency(settledPenalty)
+        : "");
+  }
+
+  const remaining = getRemainingContractualEmi(installment);
+  const penalty = getRemainingPenalty(installment);
+
+  return currency(remaining) +
+    (penalty > 0 ? " + " + currency(penalty) : "");
 }
 
 // ------------------------------------------------------------
@@ -355,7 +370,11 @@ function sanitizeMoneyInput(rawValue: string): string {
 // COMPONENT
 // ============================================================
 
-export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: CollectionEntryProps) {
+export default function CollectionEntry({
+  middleSlot,
+  onRefreshReadyChange,
+  maturityRequired
+}: CollectionEntryProps) {
   const { reviewData, updateField } = useCollectionController();
 
   // ==========================================================
@@ -421,6 +440,11 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
   const isManual = collectionMode === "manual";
 
   const [discountLimitWarning, setDiscountLimitWarning] = useState(false);
+
+  // PAISARULE_R199B_R85_DATE_WARNING_RESET
+  useEffect(() => {
+    setDiscountLimitWarning(false);
+  }, [reviewData.receiptDate]);
   // PAISARULE_C137_R89_DISCOUNT_FOCUS
   const [discountInputFocused, setDiscountInputFocused] = useState(false);
 
@@ -592,95 +616,194 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
       font,
     };
   }
+
   const [precloseQuote, setPrecloseQuote] = useState<{
-    loanId: string;
-    receiptDate: string;
-    amount: number;
-    penaltyIncluded: number;
+    loanId:string;
+    receiptDate:string;
+    amount:number;
+    penaltyIncluded:number;
+    protectedPrincipal:number;
+    futureInterestSaving:number;
+    maximumExtraAmount:number;
+    maximumDiscount:number;
+    revision:string;
+    scopeKey:string;
   } | null>(null);
 
-  useEffect(() => {
-    const activeLoanId = String(loanId).trim();
-    const activeDate = String(reviewData.receiptDate ?? "").trim();
+  function currentQuoteScopeKey():string {
+    const scope=getPaisaruleVerifiedNumberingScope();
+
+    return scope
+      ? JSON.stringify([
+          scope.ownerId,
+          scope.businessId,
+          scope.branchId,
+          scope.binding,
+          scope.revision
+        ])
+      : "";
+  }
+
+  const quoteScopeKey=currentQuoteScopeKey();
+
+  const [quoteRefresh,setQuoteRefresh]=useState(0);
+
+  useEffect(()=>{
+    const refresh=()=>{
+      setPrecloseQuote(null);
+      setQuoteRefresh(value=>value+1);
+    };
+
+    window.addEventListener(
+      "FINORA_LOAN_UPDATED",refresh
+    );
+
+    window.addEventListener(
+      "FINORA_COLLECTION_UPDATED",refresh
+    );
+
+    return ()=>{
+      window.removeEventListener(
+        "FINORA_LOAN_UPDATED",refresh
+      );
+
+      window.removeEventListener(
+        "FINORA_COLLECTION_UPDATED",refresh
+      );
+    };
+  },[]);
+
+  useEffect(()=>{
+    let cancelled=false;
+
+    const controller=new AbortController();
 
     setPrecloseQuote(null);
 
-    function receivePrecloseQuote(event: Event): void {
-      const detail = (event as CustomEvent<unknown>).detail;
+    const receiptDate=String(
+      reviewData.receiptDate ?? ""
+    );
 
-      if (!detail || typeof detail !== "object") {
-        return;
-      }
-
-      const quote = detail as Record<string, unknown>;
-      const incomingLoanId = String(quote.loanId ?? "").trim();
-      const incomingDate = String(quote.receiptDate ?? "").trim();
-      const amount = quote.amount;
-      const penaltyIncluded = quote.penaltyIncluded;
-
-      if (
-        !activeLoanId ||
-        !activeDate ||
-        incomingLoanId !== activeLoanId ||
-        incomingDate !== activeDate ||
-        typeof amount !== "number" ||
-        !Number.isFinite(amount) ||
-        amount <= 0 ||
-        // PAISARULE_C137_R55_PENALTY_AWARE
-        typeof penaltyIncluded !== "number" ||
-        !Number.isFinite(penaltyIncluded) ||
-        penaltyIncluded < 0 ||
-        penaltyIncluded > amount ||
-        !Number.isSafeInteger(Math.round(penaltyIncluded * 100)) ||
-        Math.abs(
-          penaltyIncluded * 100 -
-          Math.round(penaltyIncluded * 100)
-        ) > 0.000001 ||
-        !Number.isSafeInteger(Math.round(amount * 100)) ||
-        Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001
-      ) {
-        setPrecloseQuote(null);
-        return;
-      }
-
-      setPrecloseQuote({
-        loanId: incomingLoanId,
-        receiptDate: incomingDate,
-        amount,
-        penaltyIncluded,
-      });
+    if(!loanId || !receiptDate || !quoteScopeKey){
+      return;
     }
 
-    window.addEventListener(
-      "PAISARULE_PRECLOSE_CYCLE_QUOTE",
-      receivePrecloseQuote,
-    );
+    async function load(){
+      try{
 
-    // Request replay so mount order cannot silently lose the quote.
-    window.dispatchEvent(
-      new CustomEvent("PAISARULE_PRECLOSE_CYCLE_QUOTE_REQUEST", {
-        detail: {
-          loanId: activeLoanId,
-          receiptDate: activeDate,
-        },
-      }),
-    );
+        const result=await
+          createVerifiedCollectionTransport().quote({
 
-    return () => {
-      window.removeEventListener(
-        "PAISARULE_PRECLOSE_CYCLE_QUOTE",
-        receivePrecloseQuote,
-      );
+            loanId,
+            receiptDate,
+
+            mode:"PRECLOSE",
+
+            selectedEmiNumbers:[],
+
+            discountAmount:0
+          },controller.signal);
+
+        if(
+          cancelled ||
+          currentQuoteScopeKey()!==quoteScopeKey
+        ){
+          return;
+        }
+
+        if(
+          result.httpStatus!==200 ||
+          result.data.success!==true
+        ){
+          return;
+        }
+
+        const q=result.data.quote as Record<string,unknown>;
+
+        const total=Number(q.totalPayable);
+
+        const maximum=Number(q.maximumDiscount);
+
+        const penalty=Number(q.penaltyAmount);
+
+        const protectedPrincipal=
+          Number(q.protectedPrincipal);
+
+        const futureInterestSaving=
+          Number(q.futureInterestSaving);
+
+        const maximumExtraAmount=
+          Number(q.maximumExtraAmount);
+
+        const amount=Number(q.normalTotalPayable);
+
+        if(
+          q.loanId!==loanId ||
+          q.receiptDate!==receiptDate ||
+          q.outstanding!==reviewData.outstandingBalance ||
+          typeof q.revision!=="string" ||
+          ![total,maximum,penalty,amount,protectedPrincipal,futureInterestSaving,maximumExtraAmount].every(
+            value=>Number.isFinite(value) && value>=0
+          ) ||
+          amount<Number(q.protectedPrincipal)
+        ){
+          return;
+        }
+
+        setPrecloseQuote({
+
+          loanId,
+          receiptDate,
+
+          amount,
+
+          penaltyIncluded:penalty,
+
+          protectedPrincipal,
+
+          futureInterestSaving,
+
+          maximumExtraAmount,
+
+          maximumDiscount:maximum,
+
+          revision:q.revision,
+
+          scopeKey:quoteScopeKey
+        });
+
+      }catch{
+
+        if(!cancelled){
+          setPrecloseQuote(null);
+        }
+      }
+    }
+
+    void load();
+
+    return ()=>{
+      cancelled=true;
+      controller.abort();
     };
-  }, [loanId, reviewData.receiptDate]);
+
+  },[
+    loanId,
+    reviewData.receiptDate,
+    reviewData.outstandingBalance,
+    quoteScopeKey,
+    quoteRefresh
+  ]);
 
   const visiblePrecloseAmount =
+    precloseQuote?.scopeKey===quoteScopeKey &&
     precloseQuote?.loanId === String(loanId).trim() &&
     precloseQuote?.receiptDate === String(reviewData.receiptDate ?? "").trim()
       ? precloseQuote.amount
       : null;
 
   const visiblePreclosePenalty =
+    precloseQuote?.scopeKey===quoteScopeKey &&
     precloseQuote?.loanId === String(loanId).trim() &&
     precloseQuote?.receiptDate === String(reviewData.receiptDate ?? "").trim()
       ? precloseQuote.penaltyIncluded
@@ -713,10 +836,6 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
 
   // FINORA_AP03_R014_EMI_HEADER_WIDTH
   // Header and EMI rows share the same Android scroll width.
-  const isAndroidMobileEmi =
-    Capacitor.isNativePlatform() &&
-    Capacitor.getPlatform() === "android" &&
-    viewport === "mobile";
 
   // ==========================================================
   // SELECT ALL CHECKBOX REF
@@ -805,7 +924,7 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
           );
 
         const collectionBusinessDate =
-          reviewData.receiptDate || getCollectionBusinessDate();
+          String(reviewData.receiptDate ?? "");
 
 
         const rawSchedule = Array.isArray(
@@ -875,9 +994,49 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
                 normalizedStatus === "overdue paid" ||
                 normalizedStatus === "preclosed";
 
-              const fullyPaid =
+              // PAISARULE_R199B_R88G3A
+              // Contractual settlement includes cash and waiver.
+              const waivedAmount =
+                safeNumber(installment.waivedAmount);
+
+              const contractualSettled =
                 installmentAmount > 0 &&
-                paidAmount >= installmentAmount;
+                Math.round(paidAmount * 100) +
+                  Math.round(waivedAmount * 100) >=
+                  Math.round(installmentAmount * 100);
+
+              // Contractual settlement does not imply that
+              // a separately assessed penalty is settled.
+              const penaltyEvidenceVerified =
+                existingPenaltyAmount === 0 ||
+                (
+                  typeof installment.penaltyPaidAmount === "number" &&
+                  typeof installment.penaltyWaivedAmount === "number" &&
+                  Number.isFinite(installment.penaltyPaidAmount) &&
+                  Number.isFinite(installment.penaltyWaivedAmount) &&
+                  installment.penaltyPaidAmount >= 0 &&
+                  installment.penaltyWaivedAmount >= 0 &&
+                  Math.round(installment.penaltyPaidAmount * 100) +
+                    Math.round(installment.penaltyWaivedAmount * 100) <=
+                    Math.round(existingPenaltyAmount * 100)
+                );
+
+              const assessedPenaltySettled =
+                penaltyEvidenceVerified &&
+                (
+                  existingPenaltyAmount === 0 ||
+                  Math.round(
+                    safeNumber(installment.penaltyPaidAmount) * 100
+                  ) +
+                  Math.round(
+                    safeNumber(installment.penaltyWaivedAmount) * 100
+                  ) ===
+                  Math.round(existingPenaltyAmount * 100)
+                );
+
+              const fullyPaid =
+                contractualSettled &&
+                assessedPenaltySettled;
 
               const overdue =
                 !finalStatus &&
@@ -888,7 +1047,8 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
                 );
 
               const penaltyAmount =
-                overdue
+                overdue &&
+                !contractualSettled
                   ? (
                       existingPenaltyAmount > 0
                         ? existingPenaltyAmount
@@ -897,12 +1057,19 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
                   : existingPenaltyAmount;
 
               const status =
-                normalizedStatus === "overdue paid"
-                  ? "Overdue Paid"
-                  : overdue
-                    ? "Overdue"
-                    : fullyPaid
-                      ? "Paid"
+                finalStatus
+                  ? existingStatus
+                  : fullyPaid
+                    ? (
+                        isOverdueInstallment(
+                          dueDate,
+                          collectionBusinessDate,
+                        )
+                          ? "Overdue Paid"
+                          : "Paid"
+                      )
+                    : overdue
+                      ? "Overdue"
                       : existingStatus;
 
               return {
@@ -915,6 +1082,7 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
                 status,
 
                 paidAmount,
+                waivedAmount,
 
                 penaltyAmount,
 
@@ -960,7 +1128,7 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
         const overduePenaltyTotal = normalizedSchedule.reduce(
           (total, installment) =>
             normalizeStatus(installment.status) === "overdue"
-              ? total + safeNumber(installment.penaltyAmount)
+              ? total + getRemainingPenalty(installment)
               : total,
           0,
         );
@@ -995,7 +1163,7 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
               (total, item) =>
                 validNumbers.includes(item.installmentNumber) &&
                 normalizeStatus(item.status) === "overdue"
-                  ? total + safeNumber(item.penaltyAmount)
+                  ? total + getRemainingPenalty(item)
                   : total,
               0,
             );
@@ -1201,20 +1369,25 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
   );
 
   const manualGrossMinimum = manualMinimumEmi
-    ? getRemainingEmiAmount(manualMinimumEmi)
+    ? Math.min(
+        getRemainingEmiAmount(manualMinimumEmi),
+        Math.ceil(
+          Math.round(
+            safeNumber(manualMinimumEmi.installmentAmount)*100
+          )*30/100
+        )/100
+      )
     : 0;
 
-  const manualMinimumAmount = Math.max(
-    0,
-    manualGrossMinimum - discountAmount,
-  );
+  const manualMinimumAmount = manualGrossMinimum;
 
   const manualAmountBelowMinimum =
+    precloseStage!=="confirmed" &&
     isManual &&
-    paymentAmount > 0 &&
+    paymentAmount-manualPrincipal > 0 &&
     manualMinimumAmount > 0 &&
-    Math.round(paymentAmount * 100) <
-      Math.round(manualMinimumAmount * 100);
+    Math.round((paymentAmount-manualPrincipal)*100) <
+      Math.round(manualMinimumAmount*100);
 
   // ==========================================================
   // SELECTED EMI AMOUNT
@@ -1238,43 +1411,305 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
 
   // C132: Discount is allowed only against unpaid overdue.
   // Save must independently verify against authoritative records.
-  const eligibleOverdueDiscount = useMemo(() => {
-    const rows =
-      selectedEmiNumbers.length > 0
-        ? emiSchedule.filter(
-            (installment) =>
-              selectedEmiNumbers.includes(installment.installmentNumber) &&
-              !isLockedStatus(installment.status),
+
+  const [selectedCloudQuote,setSelectedCloudQuote]=
+    useState<{
+      key:string;
+      totalPayable:number;
+      maximumDiscount:number;
+      penaltyAmount:number;
+    } | null>(null);
+
+  const selectedQuoteKey=JSON.stringify([
+    quoteScopeKey,
+    loanId,
+    reviewData.receiptDate,
+    reviewData.outstandingBalance,
+    selectedEmiNumbers,
+    quoteRefresh,
+    maturityRequired
+  ]);
+
+  useEffect(()=>{
+
+    let cancelled=false;
+
+    const controller=new AbortController();
+
+    setSelectedCloudQuote(null);
+
+    if(
+      !loanId ||
+      !quoteScopeKey ||
+      isManual ||
+      precloseStage!=="off" ||
+      selectedEmiNumbers.length===0
+    ){
+      return;
+    }
+
+    const selection=[...selectedEmiNumbers];
+
+    async function load(){
+
+      try{
+
+        const result=await
+          createVerifiedCollectionTransport().quote({
+
+            loanId,
+
+            receiptDate:reviewData.receiptDate,
+
+            mode:maturityRequired
+              ? "MATURITY"
+              : selection.length===1
+                ? "WAIVER"
+                : "EMI",
+
+            selectedEmiNumbers:selection,
+
+            discountAmount:0
+
+          },controller.signal);
+
+        if(
+          cancelled ||
+          currentQuoteScopeKey()!==quoteScopeKey
+        ){
+          return;
+        }
+
+        if(
+          result.httpStatus!==200 ||
+          result.data.success!==true
+        ){
+          return;
+        }
+
+        const q=result.data.quote as Record<string,unknown>;
+
+        if(
+          q.loanId!==loanId ||
+          q.receiptDate!==reviewData.receiptDate ||
+          q.mode!==(
+            maturityRequired
+              ? "MATURITY"
+              : selection.length===1
+                ? "WAIVER"
+                : "EMI"
+          ) ||
+          JSON.stringify(q.selectedEmiNumbers)!==
+            JSON.stringify(selection) ||
+          q.outstanding!==reviewData.outstandingBalance ||
+          ![
+            q.totalPayable,
+            q.maximumDiscount,
+            q.penaltyAmount
+          ].every(value=>
+            typeof value==="number" &&
+            Number.isFinite(value) &&
+            value>=0
           )
-        : manualMinimumEmi
-          ? [manualMinimumEmi]
-          : [];
+        ){
+          return;
+        }
 
-    const cents = rows.reduce((total, installment) => {
-      const penalty = safeNumber(installment.penaltyAmount);
+        setSelectedCloudQuote({
 
-      const penaltyPaid = safeNumber(
-        (installment as EmiRecord & {
-          penaltyPaidAmount?: number;
-        }).penaltyPaidAmount,
-      );
+          key:selectedQuoteKey,
 
-      const penaltyWaived = safeNumber(
-        (installment as EmiRecord & {
-          penaltyWaivedAmount?: number;
-        }).penaltyWaivedAmount,
-      );
+          totalPayable:Number(q.totalPayable),
 
-      return total + Math.max(
-        0,
-        Math.round(penalty * 100) -
-          Math.round(penaltyPaid * 100) -
-          Math.round(penaltyWaived * 100),
-      );
-    }, 0);
+          maximumDiscount:Number(q.maximumDiscount),
 
-    return cents / 100;
-  }, [emiSchedule, selectedEmiNumbers, manualMinimumEmi]);
+          penaltyAmount:Number(q.penaltyAmount)
+        });
+
+                // Server quote is the selected gross payable authority.
+        updateFieldRef.current(
+          "selectedEmiAmount",Number(q.totalPayable)
+        );
+
+        updateFieldRef.current(
+          "paymentAmount",Number(q.totalPayable)
+        );
+
+        updateFieldRef.current(
+          "penaltyAmount",Number(q.penaltyAmount)
+        );
+
+        updateFieldRef.current(
+          "discountAmount",0
+        );
+
+      }catch{
+
+        if(!cancelled){
+          setSelectedCloudQuote(null);
+        }
+      }
+    }
+
+    void load();
+
+    return ()=>{
+      cancelled=true;
+      controller.abort();
+    };
+
+  },[
+    selectedQuoteKey,
+    isManual,
+    precloseStage,
+    maturityRequired
+  ]);
+
+  const activeSelectedQuote=
+    selectedCloudQuote?.key===selectedQuoteKey
+      ? selectedCloudQuote
+      : null;
+
+  // Preserve the existing variable used by
+  // the Discount field and warning presentation.
+  // R199: Server-authoritative Manual Discount eligibility.
+  const [manualDiscountQuote,setManualDiscountQuote]=
+    useState<{
+      key:string;
+      maximumDiscount:number;
+    } | null>(null);
+
+  const manualDiscountKey=JSON.stringify([
+    quoteScopeKey,
+    loanId,
+    reviewData.receiptDate,
+    reviewData.outstandingBalance,
+    paymentAmount,
+    manualPrincipal,
+    quoteRefresh
+  ]);
+
+  useEffect(()=>{
+
+    let cancelled=false;
+
+    const controller=new AbortController();
+
+    setManualDiscountQuote(null);
+
+    if(
+      !isManual ||
+      precloseStage!=="off" ||
+      maturityRequired ||
+      !loanId ||
+      !quoteScopeKey ||
+      manualPrincipal!==0 ||
+      paymentAmount<=0 ||
+      manualAmountBelowMinimum
+    ){
+      return;
+    }
+
+    const timer=setTimeout(()=>{
+
+      async function load(){
+
+        try{
+
+          const result=await
+            createVerifiedCollectionTransport().quote({
+
+              loanId,
+
+              receiptDate:String(
+                reviewData.receiptDate ?? ""
+              ),
+
+              mode:"MANUAL",
+
+              selectedEmiNumbers:[],
+
+              discountAmount:0,
+
+              cashReceived:paymentAmount,
+
+              manualPrincipalAmount:0
+
+            },controller.signal);
+
+          if(
+            cancelled ||
+            currentQuoteScopeKey()!==quoteScopeKey ||
+            result.httpStatus!==200 ||
+            result.data.success!==true
+          ){
+            return;
+          }
+
+          const q=result.data.quote as Record<string,unknown>;
+
+          if(
+            q.mode!=="MANUAL" ||
+            q.loanId!==loanId ||
+            q.receiptDate!==reviewData.receiptDate ||
+            q.outstanding!==reviewData.outstandingBalance ||
+            q.cashReceived!==paymentAmount ||
+            q.principalWaiver!==0 ||
+            typeof q.maximumDiscount!=="number" ||
+            !Number.isFinite(q.maximumDiscount) ||
+            q.maximumDiscount<0
+          ){
+            return;
+          }
+
+          setManualDiscountQuote({
+
+            key:manualDiscountKey,
+
+            maximumDiscount:q.maximumDiscount
+
+          });
+
+        }catch{
+
+          if(!cancelled){
+            setManualDiscountQuote(null);
+          }
+        }
+      }
+
+      void load();
+
+    },300);
+
+    return ()=>{
+
+      cancelled=true;
+
+      clearTimeout(timer);
+
+      controller.abort();
+    };
+
+  },[
+    manualDiscountKey,
+    isManual,
+    precloseStage,
+    maturityRequired,
+    manualAmountBelowMinimum
+  ]);
+
+  const activeManualDiscountQuote=
+    manualDiscountQuote?.key===manualDiscountKey
+      ? manualDiscountQuote
+      : null;
+
+  const eligibleOverdueDiscount=
+    precloseStage==="confirmed" &&
+    visiblePrecloseAmount!==null
+      ? precloseQuote?.maximumDiscount ?? 0
+      : !isManual ? activeSelectedQuote?.maximumDiscount ?? 0 : activeManualDiscountQuote?.maximumDiscount ?? 0;
+
   const allEligibleSelected =
     eligibleEmis.length > 0 &&
     eligibleEmis.every((installment) =>
@@ -1303,6 +1738,7 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
   // ==========================================================
 
   function handleModeChange(mode: "emi" | "manual"): void {
+    if(precloseStage!=="off"){return;}
     console.log("FINORA STEP 4 MODE:", mode);
 
     setCollectionMode(mode);
@@ -1346,34 +1782,236 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
         ? 0
         : safeNumber(sanitized);
 
-    if (field === "discountAmount") {
-      if (
+
+    if(precloseStage==="confirmed"){
+
+      const q=precloseQuote;
+
+      if(
+        !q ||
+        visiblePrecloseAmount===null ||
+        currentQuoteScopeKey()!==quoteScopeKey ||
         !Number.isFinite(value) ||
-        value < 0 ||
-        Math.round(value * 100) >
-          Math.round(eligibleOverdueDiscount * 100)
-      ) {
+        value<0
+      ){
+        setDiscountLimitWarning(true);
+        return;
+      }
+
+      const gross=Math.round(q.amount*100);
+
+      const principal=Math.round(
+        q.protectedPrincipal*100
+      );
+
+      const maxDiscount=Math.round(
+        q.maximumDiscount*100
+      );
+
+      const maxExtra=Math.round(
+        q.maximumExtraAmount*100
+      );
+
+      const entered=Math.round(value*100);
+
+      if(field==="advanceAdjustment"){
+        return;
+      }
+
+      if(field==="paymentAmount"){
+
+        if(
+          entered<principal ||
+          entered>gross+maxExtra
+        ){
+
+          // Allow intermediate typing.
+          // Invalid amounts cannot pass the server quote.
+
+          updateField("paymentAmount",entered/100);
+
+          updateField("discountAmount",0);
+
+          updateField(
+            "penaltyAmount",
+            q.penaltyIncluded
+          );
+
+          setDiscountLimitWarning(true);
+
+          return;
+        }
+
+        const nextDiscount=Math.max(
+          0,gross-entered
+        );
+
+        if(nextDiscount>maxDiscount){
+          setDiscountLimitWarning(true);
+          return;
+        }
+
+        const nextPenalty=Math.max(
+          0,
+          Math.round(q.penaltyIncluded*100)-
+            nextDiscount
+        );
+
+        setDiscountLimitWarning(false);
+
+        updateField("paymentAmount",entered/100);
+
+        updateField("discountAmount",nextDiscount/100);
+
+        updateField("penaltyAmount",nextPenalty/100);
+
+        return;
+      }
+
+      if(field==="discountAmount"){
+
+        if(entered>maxDiscount){
+          setDiscountLimitWarning(true);
+          return;
+        }
+
+        const cash=gross-entered;
+
+        if(cash<principal){
+          setDiscountLimitWarning(true);
+          return;
+        }
+
+        const penalty=Math.max(
+          0,
+          Math.round(q.penaltyIncluded*100)-entered
+        );
+
+        setDiscountLimitWarning(false);
+
+        updateField("discountAmount",entered/100);
+
+        updateField("paymentAmount",cash/100);
+
+        updateField("penaltyAmount",penalty/100);
+
+        return;
+      }
+
+      return;
+    }
+
+    if (field === "discountAmount") {
+
+      if(isManual && precloseStage==="off"){
+
+        if(value===0){
+
+          setDiscountLimitWarning(false);
+          updateField("discountAmount",0);
+
+          return;
+        }
+
+        if(
+          !activeManualDiscountQuote ||
+          currentQuoteScopeKey()!==quoteScopeKey ||
+          manualPrincipal!==0 ||
+          Math.round(value*100)>
+            Math.round(
+              activeManualDiscountQuote.maximumDiscount*100
+            )
+        ){
+
+          setDiscountLimitWarning(true);
+
+          return;
+        }
+
+        setDiscountLimitWarning(false);
+
+        // Keep actual cash entered by the Owner.
+        // PaymentDetails refreshes the server projection.
+        updateField("discountAmount",value);
+
+        return;
+      }
+
+
+      const preclose=false;
+
+      const active=preclose
+        ? precloseQuote
+        : activeSelectedQuote;
+
+      if(
+        !active ||
+        currentQuoteScopeKey()!==quoteScopeKey ||
+        (preclose && visiblePrecloseAmount===null) ||
+        (!preclose && isManual) ||
+        Math.round(value*100)>
+          Math.round(eligibleOverdueDiscount*100)
+      ){
+
+        setDiscountLimitWarning(true);
+        return;
+      }
+
+      const gross=preclose
+        ? Number(visiblePrecloseAmount)+
+          Number(precloseQuote?.maximumDiscount)
+        : Number(activeSelectedQuote?.totalPayable);
+
+      const penalty=preclose
+        ? Number(visiblePreclosePenalty)
+        : Number(activeSelectedQuote?.penaltyAmount);
+
+      if(
+        !Number.isFinite(gross) ||
+        !Number.isFinite(penalty) ||
+        value>gross
+      ){
         setDiscountLimitWarning(true);
         return;
       }
 
       setDiscountLimitWarning(false);
 
-      const grossAmount =
-        selectedEmiNumbers.length > 0
-          ? selectedEmiAmount
-          : paymentAmount + discountAmount;
+      const nextCash=
+        (
+          Math.round(gross*100)-
+          Math.round(value*100)
+        )/100;
 
-      const nextCashAmount =
-        Math.max(
-          0,
-          Math.round((grossAmount - value) * 100) / 100,
-        );
+      // Preclose discount applies to eligible
+      // future interest, not to penalty.
+      const nextPenalty=preclose
+        ? penalty
+        : Math.max(
+            0,
+            Math.round(penalty*100)-
+            Math.round(value*100)
+          )/100;
 
-      updateField("discountAmount", value);
-      updateField("paymentAmount", nextCashAmount);
+      updateField("discountAmount",value);
+
+      updateField("paymentAmount",nextCash);
+
+      updateField("penaltyAmount",nextPenalty);
 
       return;
+    }
+
+    
+
+    if(isManual && (
+      field==="paymentAmount" ||
+      field==="advanceAdjustment"
+    )){
+
+      updateField("discountAmount",0);
+
+      setDiscountLimitWarning(false);
     }
 
     updateField(field, value);
@@ -1384,6 +2022,7 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
   // ==========================================================
 
   function handleEmiSelection(installment: EmiRecord): void {
+    if(precloseStage!=="off"){return;}
     if (isLockedStatus(installment.status)) {
       return;
     }
@@ -1419,7 +2058,7 @@ export default function CollectionEntry({ middleSlot, onRefreshReadyChange }: Co
         return (
           total +
           (normalizeStatus(currentInstallment.status) === "overdue"
-            ? safeNumber(currentInstallment.penaltyAmount)
+            ? getRemainingPenalty(currentInstallment)
             : 0)
         );
       },
@@ -1449,6 +2088,7 @@ console.log(
   // ==========================================================
 
   function handleSelectAllEmis(): void {
+    if(precloseStage!=="off"){return;}
     if (eligibleEmis.length === 0) {
       return;
     }
@@ -1485,7 +2125,7 @@ console.log(
         return (
           total +
           (normalizeStatus(installment.status) === "overdue"
-            ? safeNumber(installment.penaltyAmount)
+            ? getRemainingPenalty(installment)
             : 0)
         );
       },
@@ -1531,6 +2171,9 @@ console.log(
   // ==========================================================
 
   function ensureManualMode(): void {
+    if(precloseStage!=="off"){
+      return;
+    }
     if (!isManual) {
       handleModeChange("manual");
     }
@@ -1566,7 +2209,20 @@ console.log(
             opacity: 1;
           }
         `}</style>
-      <div style={responsiveModeWorkspaceStyle}>
+      <div style={{
+        ...responsiveModeWorkspaceStyle,
+        ...((viewport === "mobile" || viewport === "tablet")
+          ? {
+              height: "auto",
+              minHeight: 0,
+              maxHeight: "none",
+              gridAutoRows: "auto",
+              alignItems: "start",
+              overflow: "visible",
+              minWidth: 0,
+            }
+          : {}),
+      }}>
         {/* ==================================================
             LEFT — EMI COLLECTION
         ================================================== */}
@@ -1576,6 +2232,18 @@ console.log(
             ...collectionEntryStyles.modeCard,
 
             ...createCollectionEntryEmiCardStyle(viewport),
+
+            ...((viewport === "mobile" || viewport === "tablet")
+              ? {
+                  height: "auto",
+                  minHeight: 0,
+                  maxHeight: "none",
+                  alignSelf: "stretch",
+                  overflow: "visible",
+                  minWidth: 0,
+                  boxSizing: "border-box" as const,
+                }
+              : {}),
 
             ...(!isManual
               ? collectionEntryStyles.modeCardActive
@@ -1595,11 +2263,15 @@ console.log(
 
               <div style={collectionEntryStyles.modeCardHeadingGroup}>
                 <h2 style={collectionEntryStyles.modeCardTitle}>
-                  EMI COLLECTION
+                  {maturityRequired
+                    ? "MATURITY SETTLEMENT"
+                    : "EMI COLLECTION"}
                 </h2>
 
                 <p style={collectionEntryStyles.modeCardSubtitle}>
-                  Select one or more eligible EMI installments.
+                  {maturityRequired
+                    ? "Select the final EMI. Verified server quote required."
+                    : "Select one or more eligible EMI installments."}
                 </p>
               </div>
             </div>
@@ -1625,12 +2297,49 @@ console.log(
               EMI BODY
           ================================================ */}
 
-          <div style={collectionEntryStyles.modeCardBody}>
+          <div style={{
+            ...collectionEntryStyles.modeCardBody,
+            ...((viewport === "mobile" || viewport === "tablet")
+              ? {
+                  height: "auto",
+                  minHeight: 0,
+                  maxHeight: "none",
+                  flex: "0 0 auto",
+                  overflow: "visible",
+                  minWidth: 0,
+                }
+              : {}),
+          }}>
+            {maturityRequired &&
+              selectedEmiNumbers.length>0 &&
+              !activeSelectedQuote && (
+                <div
+                  role="status"
+                  style={collectionEntryStyles.errorSchedule}
+                >
+                  Maturity quote unavailable or loading.
+                  Verified contract evidence and final EMI
+                  selection are required.
+                </div>
+            )}
             {/* ==============================================
                 EMI SELECTOR
             ============================================== */}
 
-            <div style={collectionEntryStyles.emiDropdown}>
+            <div style={{
+              ...collectionEntryStyles.emiDropdown,
+              ...((viewport === "mobile" || viewport === "tablet")
+                ? {
+                    height: "auto",
+                    minHeight: 0,
+                    maxHeight: "none",
+                    width: "100%",
+                    minWidth: 0,
+                    flex: "0 0 auto",
+                    overflow: "visible",
+                  }
+                : {}),
+            }}>
               <button
                 type="button"
                 aria-haspopup="listbox"
@@ -1665,6 +2374,29 @@ console.log(
                   style={{
                     ...collectionEntryStyles.emiDropdownPanel,
 
+                    /* PAISARULE_R88H13G_RESPONSIVE_EMI_FLOW */
+                    ...((viewport === "mobile" || viewport === "tablet")
+                      ? {
+                          position: "relative" as const,
+                          top: "auto",
+                          bottom: "auto",
+                          left: "auto",
+                          right: "auto",
+                          transform: "none",
+                          height: "auto",
+                          minHeight: 0,
+                          maxHeight: "none",
+                          width: "100%",
+                          maxWidth: "100%",
+                          minWidth: 0,
+                          flex: "0 0 auto",
+                          marginTop: 8,
+                          boxSizing: "border-box" as const,
+                          overflowX: "auto" as const,
+                          overflowY: "auto" as const,
+                        }
+                      : {}),
+
                     ...(viewport === "mobile"
                       ? {
                           width: "100%",
@@ -1680,10 +2412,10 @@ console.log(
                   <div
                     style={{
                       ...collectionEntryStyles.emiDropdownHeader,
-                      ...(viewport === "mobile"
+                      ...(viewport === "mobile" || viewport === "tablet"
                         ? {
-                            width: "430px",
-                            minWidth: "430px",
+                            width: "100%",
+                            minWidth: "520px",
                             maxWidth: "none",
                             boxSizing: "border-box",
                             justifyContent: "space-between",
@@ -1732,18 +2464,13 @@ console.log(
                       style={{
                         ...collectionEntryStyles.emiDropdownList,
 
-                        ...(isAndroidMobileEmi
+                        ...(viewport === "mobile" || viewport === "tablet"
                           ? {
-                              width: "430px",
-                              minWidth: "430px",
+                              width: "100%",
+                              minWidth: "520px",
                               maxWidth: "none",
                             }
-                          : viewport === "mobile"
-                            ? {
-                                width: "max-content",
-                                minWidth: "430px",
-                              }
-                            : {}),
+                          : {}),
                       }}
                     >
                       {emiSchedule.map((installment) => {
@@ -1779,6 +2506,13 @@ console.log(
                             style={{
                               ...collectionEntryStyles.emiDropdownRow,
 
+                              ...(viewport === "mobile" || viewport === "tablet"
+                                ? {
+                                    gridTemplateColumns:
+                                      "minmax(55px, 0.65fr) minmax(90px, 1fr) minmax(145px, 1.55fr) minmax(100px, 1fr) 42px",
+                                  }
+                                : {}),
+
                               ...(selected
                                 ? collectionEntryStyles.selectedRow
                                 : {}),
@@ -1793,36 +2527,46 @@ console.log(
                             </span>
 
                             <span
-                              style={collectionEntryStyles.scheduleTableCell}
+                              style={{
+                                ...collectionEntryStyles.scheduleTableCell,
+                                ...(viewport === "mobile" || viewport === "tablet"
+                                  ? {
+                                      whiteSpace: "nowrap" as const,
+                                      textOverflow: "clip",
+                                      overflow: "visible",
+                                    }
+                                  : {}),
+                              }}
                             >
                               {formatEmiDate(installment.dueDate)}
                             </span>
 
                             <strong
-                              style={collectionEntryStyles.emiAmount}
+                              style={{
+                                ...collectionEntryStyles.emiAmount,
+                                ...(viewport === "mobile" || viewport === "tablet"
+                                  ? {
+                                      whiteSpace: "normal" as const,
+                                      overflowWrap: "anywhere" as const,
+                                      textOverflow: "clip",
+                                    }
+                                  : {}),
+                              }}
                               title={
                                 locked
                                   ? "Remaining ₹0"
                                   : `Remaining ${currency(remainingAmount)}`
                               }
                             >
-                                {safeNumber(installment.penaltyAmount) > 0                                   ? `${currency(                                       normalizedStatus === "overdue paid"                                         ? safeNumber(installment.installmentAmount)                                         : Math.max(                                             0,                                             safeNumber(installment.installmentAmount) -                                               safeNumber(installment.paidAmount),                                           ),                                     )} + ${currency(                                       safeNumber(installment.penaltyAmount),                                     )}`
-                                : normalizedStatus === "partial"
-                                  ? `${currency(safeNumber(installment.installmentAmount))} - ${currency(safeNumber(installment.paidAmount))}`
-                                  : currency(installment.installmentAmount)}
+                                {getPayableEmiDisplay(installment)}
                             </strong>
 
                             <span
                               style={{
                                 ...statusStyle,
-                                ...(viewport === "mobile"
+                                ...(viewport === "mobile" || viewport === "tablet"
                                   ? {
-                                      width: "max-content",
-                                      maxWidth: "none",
-                                      minWidth: "max-content",
-                                      marginLeft: "-32px",
-                                      position: "relative" as const,
-                                      zIndex: 1,
+                                      marginLeft: 0,
                                       whiteSpace: "nowrap" as const,
                                       flexShrink: 0,
                                     }
@@ -1863,10 +2607,10 @@ console.log(
                       <div
                         style={{
                           ...collectionEntryStyles.emiTotalRow,
-                          ...(viewport === "mobile"
+                          ...(viewport === "mobile" || viewport === "tablet"
                             ? {
                                 gridTemplateColumns:
-                                  "minmax(115px, 1fr) minmax(90px, 1fr) minmax(75px, 0.8fr) 36px",
+                                  "minmax(55px, 0.65fr) minmax(90px, 1fr) minmax(145px, 1.55fr) minmax(100px, 1fr) 42px",
                               }
                             : {}),
                         }}
@@ -1874,8 +2618,11 @@ console.log(
                         <strong
                           style={{
                             ...collectionEntryStyles.emiTotalLabel,
-                            ...(viewport === "mobile"
-                              ? { gridColumn: "1" }
+                            ...(viewport === "mobile" || viewport === "tablet"
+                              ? {
+                                  gridColumn: "1 / 3",
+                                  textOverflow: "clip",
+                                }
                               : {}),
                           }}
                         >
@@ -1885,7 +2632,7 @@ console.log(
                         <span
                           style={{
                             ...collectionEntryStyles.emiTotalSpacer,
-                            ...(viewport === "mobile"
+                            ...(viewport === "mobile" || viewport === "tablet"
                               ? { display: "none" }
                               : {}),
                           }}
@@ -1894,8 +2641,13 @@ console.log(
                         <strong
                           style={{
                             ...collectionEntryStyles.emiTotalAmount,
-                            ...(viewport === "mobile"
-                              ? { transform: "translateX(14px)" }
+                            ...(viewport === "mobile" || viewport === "tablet"
+                              ? {
+                                  transform: "none",
+                                  textOverflow: "clip",
+                                  whiteSpace: "normal" as const,
+                                  overflowWrap: "anywhere" as const,
+                                }
                               : {}),
                           }}
                         >
@@ -1952,7 +2704,12 @@ console.log(
                 </span>
 
                 <strong style={collectionEntryStyles.compactValueValue}>
-                  {currency(isManual ? 0 : selectedEmiAmount)}
+                  {currency(
+                    isManual
+                      ? 0
+                      : activeSelectedQuote?.totalPayable ??
+                        selectedEmiAmount
+                  )}
                 </strong>
               </div>
             </div>
@@ -2131,7 +2888,7 @@ console.log(
                     aria-label="Discount"
                     onFocus={() => setDiscountInputFocused(true)}
                     onBlur={() => setDiscountInputFocused(false)}
-                    disabled={eligibleOverdueDiscount <= 0}
+                    disabled={eligibleOverdueDiscount <= 0 && discountAmount===0}
                   />
 
                 </label>
@@ -2185,7 +2942,7 @@ console.log(
                     {discountLimitWarning
                       ? "Discount Exceeds Eligible Limit. Maximum: "
                       : "Maximum Eligible Discount: "}
-                    {currency(eligibleOverdueDiscount)} (Overdue Only)
+                    {currency(eligibleOverdueDiscount)}
                   </span>
                 </div>
               )}
@@ -2320,27 +3077,13 @@ console.log(
                   <TextInput
                     id="paisarule-preclose-saved-interest"
                     type="text"
-                    value={(() => {
-                      const outstanding = Number(
-                        reviewData.outstandingBalance,
-                      );
-                      if (
-                        visiblePrecloseAmount === null || visiblePreclosePenalty === null ||
-                        !Number.isFinite(outstanding) ||
-                        outstanding < visiblePrecloseAmount ||
-                        !Number.isSafeInteger(
-                          Math.round(outstanding * 100),
-                        )
-                      ) {
-                        return "";
-                      }
-
-                      return currency(
-                        Math.round(
-                          (outstanding - visiblePrecloseAmount + visiblePreclosePenalty) * 100,
-                        ) / 100,
-                      );
-                    })()}
+                    value={
+                      visiblePrecloseAmount===null
+                        ? ""
+                        : currency(
+                            precloseQuote?.futureInterestSaving ?? 0
+                          )
+                    }
                     placeholder="Not calculated"
                     style={{
                       ...collectionEntryStyles.manualInput,
@@ -2633,7 +3376,7 @@ console.log(
                                 !Number.isFinite(quote) ||
                                 quote <= 0 ||
                                 !Number.isFinite(outstanding) ||
-                                outstanding < quote
+                                outstanding + visiblePreclosePenalty < quote
                               ) {
                                 setPrecloseStage("off");
                                 setPrecloseDialogOpen(false);
@@ -2641,10 +3384,7 @@ console.log(
                                 return;
                               }
 
-                              const futureInterestWaiver =
-                                Math.round(
-                                  (outstanding - quote + visiblePreclosePenalty) * 100,
-                                ) / 100;
+                              const futureInterestWaiver = 0;
 
                               preclosePreviousValuesRef.current = {
                                 loanId: String(reviewData.loanId ?? ""),
@@ -2663,7 +3403,11 @@ console.log(
                               };
 
                               // Select existing Manual Collection mode.
-                              handleModeChange("manual");
+                              setCollectionMode("manual");
+                              setSelectedEmiNumbers([]);
+                              updateField("selectedEmiNumbers", []);
+                              updateField("selectedEmiAmount", 0);
+                              updateField("penaltyAmount", visiblePreclosePenalty);
 
                               // Populate the same controller fields as
                               // Settlement Entry's existing inputs.
@@ -2713,7 +3457,7 @@ console.log(
                 }}
               >
                 {precloseStage === "confirmed"
-                  ? "PRECLOSE CONFIRMED — Atomic Preclose Save integration is pending."
+                  ? "PRECLOSE CONFIRMED — Review settlement before saving."
                   : precloseStage === "pending"
                     ? "PRECLOSE PENDING — Owner confirmation required."
                     : "PRECLOSE OFF — Normal Collection mode."}

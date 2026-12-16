@@ -6,7 +6,8 @@ const ROUTES = Object.freeze({
   "/owner/settings/profile": "OWNER",
   "/owner/settings/numbering": "NUMBERING",
   "/owner/settings/gold-storage": "GOLD_STORAGE",
-  "/owner/settings/gold-custody": "GOLD_CUSTODY"
+  "/owner/settings/gold-custody": "GOLD_CUSTODY",
+  "/owner/settings/gold-custody/release": "GOLD_CUSTODY_RELEASE"
 });
 
 const UUID =
@@ -220,6 +221,7 @@ function createSettingsNumberingHttp({
   settingsRepository,
   customerSeriesService,
   goldRepository = null,
+  goldCustodyReleaseEnabled = false,
   verifyGateway,
   verifyRequestBody,
   authenticateOwner,
@@ -282,7 +284,7 @@ function createSettingsNumberingHttp({
       }
 
       if (
-        ["GOLD_STORAGE","GOLD_CUSTODY"].includes(section) &&
+        ["GOLD_STORAGE","GOLD_CUSTODY","GOLD_CUSTODY_RELEASE"].includes(section) &&
         !goldRepository
       ) {
         failure(res,503,"GOLD_SERVICE_DISABLED");
@@ -319,6 +321,35 @@ function createSettingsNumberingHttp({
         res.setHeader("Allow","GET");
         failure(res,405,"METHOD_NOT_ALLOWED");
         return true;
+      }
+
+
+      if (section === "GOLD_CUSTODY_RELEASE") {
+
+        if (
+
+          goldCustodyReleaseEnabled !== true ||
+          typeof goldRepository?.release !== "function"
+
+        ) {
+
+          failure(
+            res,503,"GOLD_CUSTODY_RELEASE_DISABLED"
+          );
+
+          return true;
+        }
+
+        if (req.method !== "PUT") {
+
+          res.setHeader("Allow","PUT");
+
+          failure(
+            res,405,"METHOD_NOT_ALLOWED"
+          );
+
+          return true;
+        }
       }
 
       // The real gateway binding must verify the
@@ -428,6 +459,144 @@ function createSettingsNumberingHttp({
         throw httpError(
           403,"OWNER_WRITE_NOT_AUTHORIZED"
         );
+      }
+
+
+      if (section === "GOLD_CUSTODY_RELEASE") {
+
+        const {
+          validateReleaseInput
+        }=require(
+          "./paisaruleGoldReleaseAuthority.D521.cjs"
+        );
+
+        let request;
+
+        try {
+
+          request=validateReleaseInput(body);
+
+        } catch {
+
+          throw httpError(
+            400,"INVALID_GOLD_RELEASE_INPUT"
+          );
+        }
+
+        let data;
+
+        try {
+
+          data=await goldRepository.release(
+            latest,request
+          );
+
+        } catch(error) {
+
+          const code=String(
+            error?.code ?? error?.message ?? ""
+          );
+
+          if (
+
+            [
+              "ACTIVE_GOLD_SCOPE_REQUIRED",
+              "GOLD_SCOPE_MISMATCH"
+            ].includes(code) ||
+
+            /^TRANSACTION_[A-Z_]+$/.test(code)
+
+          ) {
+
+            throw httpError(
+              403,"OWNER_WRITE_NOT_AUTHORIZED"
+            );
+          }
+
+          if (
+
+            [
+              "GOLD_RELEASE_ALLOCATION_NOT_FOUND",
+              "GOLD_RELEASE_LOAN_NOT_FOUND"
+            ].includes(code)
+
+          ) {
+
+            throw httpError(
+              409,"GOLD_RELEASE_RECORD_UNAVAILABLE"
+            );
+          }
+
+          if (
+
+            [
+              "GOLD_RELEASE_REQUIRES_FULL_SETTLEMENT",
+              "GOLD_RELEASE_UNSETTLED_EMI",
+              "GOLD_RELEASE_UNSETTLED_PENALTY",
+              "GOLD_RELEASE_EMI_STATUS_NOT_SETTLED",
+              "GOLD_RELEASE_PRINCIPAL_WAIVER_DENIED"
+            ].includes(code)
+
+          ) {
+
+            throw httpError(
+              409,"GOLD_RELEASE_SETTLEMENT_REQUIRED"
+            );
+          }
+
+          if (
+
+            [
+              "GOLD_RELEASE_REPLAY_CONFLICT",
+              "GOLD_RELEASE_CONCURRENT_CHANGE",
+              "GOLD_RELEASE_ALLOCATION_MISMATCH",
+              "GOLD_RELEASE_REQUIRES_OCCUPIED_CUSTODY"
+            ].includes(code)
+
+          ) {
+
+            throw httpError(
+              409,"GOLD_RELEASE_STATE_CONFLICT"
+            );
+          }
+
+          // Unknown errors never expose SQL,
+          // credentials or internal stack details.
+
+          throw error;
+        }
+
+        if (
+
+          !data ||
+          typeof data.replayed !== "boolean" ||
+          !data.allocation ||
+          data.allocation.status !== "RELEASED" ||
+          data.allocation.id !== request.allocationId ||
+          data.allocation.loanId !== request.loanId ||
+          data.allocation.releasedBy !== latest.ownerId ||
+          data.allocation.releaseRemarks !== request.remarks ||
+          !Number.isFinite(
+            Date.parse(data.allocation.releasedAt)
+          )
+
+        ) {
+
+          throw Error(
+            "GOLD_RELEASE_RESPONSE_UNCONFIRMED"
+          );
+        }
+
+        send(res,200,{
+
+          success:true,
+
+          section,
+
+          data
+        });
+
+        return true;
       }
 
       if (section === "GOLD_STORAGE") {

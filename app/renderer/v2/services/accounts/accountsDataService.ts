@@ -1,3 +1,17 @@
+import { readApprovedCloudCollections } from "../collection/collectionDepartmentReader.D521";
+
+import {
+    readAccountsCloudLoans
+} from "./accountsCloudLoanReader";
+
+import {
+    getPaisaruleVerifiedNumberingScope
+} from "../business/businessContextService";
+
+import type {
+    CollectionReviewData
+} from "../../components/collections/CollectionReviewData";
+
 /* ===========================================================
    FINORA ENTERPRISE OS™
    ACCOUNTS ENGINE™
@@ -51,15 +65,15 @@ import { mapCollectionsToAccountEntries } from "../../mappers/accounts/collectio
 
 import { mapLoansToAccountEntries } from "../../mappers/accounts/loanAccount.mapper";
 
-import { collectionRepository } from "../../repositories/collection/collectionRepository";
 
-import { getLoans } from "../../repositories/loan/loanRepository";
 
-import { loadPersistedGoldStorageState } from "../gold-loan/goldCustodyPersistenceService";
 
-import { storageManager } from "../../storage/storageManager";
 
-import { StorageAvailability } from "../../storage/storage.types";
+
+
+
+
+
 
 import type {
   AccountDataIssue,
@@ -91,20 +105,171 @@ function safeText(value: unknown, fallback = ""): string {
    - Preserve the active authenticated storage mode.
 =========================================================== */
 
-async function assertAccountsStorageReady(): Promise<void> {
-  const status = await storageManager.getStatus();
 
-  if (status.availability === StorageAvailability.READY) {
-    return;
-  }
+function readAccountsScopeKey(): string {
 
-  throw new Error(
-    safeText(
-      status.message,
-      "PAISARULE storage is not ready. Please reconnect the configured storage and try again.",
-    ),
-  );
+    const scope =
+        getPaisaruleVerifiedNumberingScope();
+
+    return scope
+        ? JSON.stringify([
+            scope.ownerId,
+            scope.businessId,
+            scope.branchId,
+            scope.binding,
+            scope.revision
+        ])
+        : "";
 }
+
+// Explicit fail-closed integration boundaries.
+// Never substitute unavailable data with empty arrays.
+
+async function readAccountsCloudCollections(): Promise<CollectionReviewData[]> {
+    return readApprovedCloudCollections();
+}
+
+
+async function readAccountsCloudGoldHistory():
+    Promise<Set<string>> {
+
+    const expectedScope =
+        readAccountsScopeKey();
+
+    if (!expectedScope) {
+        throw new Error(
+            "VERIFIED_ACCOUNTS_SCOPE_REQUIRED"
+        );
+    }
+
+    if (
+        window.location.origin !==
+            "https://paisarule.com"
+    ) {
+        throw new Error(
+            "PAISARULE_CLOUD_ORIGIN_REQUIRED"
+        );
+    }
+
+    const assertCurrent = (): void => {
+
+        if (
+            readAccountsScopeKey() !==
+                expectedScope
+        ) {
+            throw new Error(
+                "ACCOUNTS_CLOUD_SCOPE_CHANGED"
+            );
+        }
+    };
+
+    assertCurrent();
+
+    const response = await fetch(
+        "https://paisarule.com/owner/settings/gold-custody",
+        {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            redirect: "error",
+            referrerPolicy: "no-referrer",
+            signal: AbortSignal.timeout(30000),
+            headers: {
+                Accept: "application/json"
+            }
+        }
+    );
+
+    assertCurrent();
+
+    const contentType = (
+        response.headers.get("content-type") ?? ""
+    ).split(";")[0].trim().toLowerCase();
+
+    if (
+        contentType !== "application/json"
+    ) {
+        throw new Error(
+            "INVALID_GOLD_CLOUD_RESPONSE"
+        );
+    }
+
+    const envelope: unknown =
+        await response.json();
+
+    assertCurrent();
+
+    if (
+        !envelope ||
+        typeof envelope !== "object" ||
+        Array.isArray(envelope)
+    ) {
+        throw new Error(
+            "INVALID_GOLD_CLOUD_ENVELOPE"
+        );
+    }
+
+    const result =
+        envelope as Record<string, unknown>;
+
+    if (
+        response.status !== 200 ||
+        result.success !== true
+    ) {
+        throw new Error(
+            "CLOUD_GOLD_CUSTODY_UNAVAILABLE"
+        );
+    }
+
+    if (
+        result.section !== "GOLD_CUSTODY" ||
+        !Array.isArray(result.data)
+    ) {
+        throw new Error(
+            "INVALID_GOLD_CUSTODY_CONTRACT"
+        );
+    }
+
+    const goldLoanIds = new Set<string>();
+
+    for (const raw of result.data) {
+
+        if (
+            !raw ||
+            typeof raw !== "object" ||
+            Array.isArray(raw)
+        ) {
+            throw new Error(
+                "INVALID_GOLD_CUSTODY_RECORD"
+            );
+        }
+
+        const allocation =
+            raw as Record<string, unknown>;
+
+        if (
+            typeof allocation.loanId !== "string" ||
+            !allocation.loanId.trim()
+        ) {
+            throw new Error(
+                "INVALID_GOLD_CUSTODY_LOAN_ID"
+            );
+        }
+
+        // All historical custody statuses are retained.
+        // RELEASED / RELOCATED loans remain Gold Loans.
+
+        goldLoanIds.add(
+            allocation.loanId.trim()
+        );
+    }
+
+    assertCurrent();
+
+    return goldLoanIds;
+}
+
+
 
 /* ===========================================================
    ENTRY TIME
@@ -363,96 +528,52 @@ export function buildAccountsDataResult(
    No Accounts entity is created or persisted.
 =========================================================== */
 
-export async function loadAccountsData(): Promise<AccountsDataResult> {
-  /* =========================================================
-     STORAGE READINESS PRE-FLIGHT
 
-     Prevent repository read failures from being interpreted
-     as an empty Accounts ledger.
-  ========================================================= */
 
-  await assertAccountsStorageReady();
+export async function loadAccountsData():
+    Promise<AccountsDataResult> {
 
-  /* =========================================================
-     AUTHORITATIVE SOURCE LOAD
-  ========================================================= */
+    const expectedScope =
+        readAccountsScopeKey();
 
-  const [loans, collections, goldStorageResult] = await Promise.all([
-    getLoans(),
-
-    collectionRepository.getAll(),
-
-    loadPersistedGoldStorageState(),
-  ]);
-
-  /* =========================================================
-     STORAGE READINESS POST-FLIGHT
-
-     USB may be removed while repository reads are running.
-
-     Re-check after the source reads so a mid-read disconnect
-     cannot become a fake empty Accounts result.
-  ========================================================= */
-
-  await assertAccountsStorageReady();
-
-  /* =========================================================
-     AUTHORITATIVE GOLD LOAN HISTORY
-
-     IMPORTANT:
-
-     A Loan remains a Gold Loan in Accounts history even after
-     custody is RELEASED or RELOCATED.
-
-     Therefore every persisted Gold custody allocation is used
-     to establish permanent historical Gold identity.
-  ========================================================= */
-
-  const goldLoanIds = new Set<string>();
-
-  if (goldStorageResult.success && goldStorageResult.state) {
-    for (const allocation of goldStorageResult.state.allocations) {
-      const loanId = String(allocation.loanId ?? "").trim();
-
-      if (loanId) {
-        goldLoanIds.add(loanId);
-      }
+    if (!expectedScope) {
+        throw new Error(
+            "Verified PAISARULE Cloud session required."
+        );
     }
-  } else {
-    console.warn(
-      "PAISARULE ACCOUNTS GOLD HISTORY LOAD WARNING:",
-      goldStorageResult.error ?? "Unable to load Gold custody history.",
+
+    // T152 - Loans to Accounts.
+    // Collections integration belongs to the next task.
+
+    const [loans, collections] = await Promise.all([
+        readAccountsCloudLoans(),
+        readAccountsCloudCollections(),
+    ]);
+
+    if (
+        readAccountsScopeKey() !== expectedScope
+    ) {
+        throw new Error(
+            "ACCOUNTS_CLOUD_SCOPE_CHANGED"
+        );
+    }
+
+    // Existing mapper retains Loan Type / Title
+    // classification for persisted Loan records.
+    // Full custody history integration remains pending.
+
+    const loanMapping =
+        mapLoansToAccountEntries(loans);
+
+    const collectionMapping = mapCollectionsToAccountEntries(collections, loans);
+    return buildAccountsDataResult(
+        loanMapping.entries,
+        collectionMapping.entries,
+        [...loanMapping.issues, ...collectionMapping.issues]
     );
-  }
-
-  /* =========================================================
-     LOAN → MONEY OUT
-  ========================================================= */
-
-  const loanMapping = mapLoansToAccountEntries(loans, goldLoanIds);
-
-  /* =========================================================
-     COLLECTION → MONEY IN
-  ========================================================= */
-
-  const collectionMapping = mapCollectionsToAccountEntries(
-    collections,
-    loans,
-    goldLoanIds,
-  );
-
-  /* =========================================================
-     ACCOUNTS READ MODEL
-  ========================================================= */
-
-  return buildAccountsDataResult(
-    loanMapping.entries,
-
-    collectionMapping.entries,
-
-    [...loanMapping.issues, ...collectionMapping.issues],
-  );
 }
+
+
 /* ===========================================================
    COMPATIBILITY / SEMANTIC ALIAS
 

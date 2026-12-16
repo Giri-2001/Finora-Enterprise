@@ -1,3 +1,4 @@
+import { readCloudCollections } from "../../storage/adapters/paisaruleCloudCollectionReader.D521";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -319,20 +320,10 @@ export class CollectionRepository {
   // ==========================================================
 
   async getAll(): Promise<CollectionReviewData[]> {
-    try {
-      const result = await storageManager.getAll<CollectionStorageRecord>(
-        buildCollectionQuery(),
-      );
+        const records=await readCloudCollections();
 
-      if (!result.success || !result.data) {
-        return [];
-      }
-
-      return result.data.map(toCollectionReviewData);
-    } catch {
-      return [];
+        return records as unknown as CollectionReviewData[];
     }
-  }
 
   // ==========================================================
   // SAVE
@@ -361,33 +352,10 @@ export class CollectionRepository {
   // ==========================================================
 
   async save(collection: CollectionReviewData): Promise<CollectionReviewData> {
-    if (!collection.loanId) {
-      throw new Error(
-        "Collection loan ID is required before saving a collection.",
-      );
-    }
-
-    // PAISARULE_C125_R238
-    // Existing save path uses the same canonical preparation.
-    const newCollection =
-      prepareCollectionRecordForSettlement(collection);
-    const result =
-      await storageManager.save<CollectionStorageRecord>(newCollection);
-
-    if (!result.success) {
-      throw new Error(result.error ?? "Unable to save collection.");
-    }
-
-    // --------------------------------------------------------
-    // Return the application record.
-    //
-    // The runtime object retains the internal id so an exact
-    // transaction can be identified later without changing
-    // the public TypeScript contract.
-    // --------------------------------------------------------
-
-    return toCollectionReviewData(newCollection);
-  }
+            throw Error(
+                "LEGACY_COLLECTION_WRITE_DISABLED"
+            );
+        }
 
   // ==========================================================
   // UPDATE
@@ -413,109 +381,10 @@ export class CollectionRepository {
   async update(
     collection: CollectionReviewData,
   ): Promise<CollectionReviewData> {
-    if (!collection.loanId) {
-      throw new Error(
-        "Collection loan ID is required before updating a collection.",
-      );
-    }
-
-    const runtimeCollection = collection as CollectionReviewData & {
-      id?: string;
-    };
-
-    let collectionId = String(runtimeCollection.id ?? "").trim();
-
-    // --------------------------------------------------------
-    // Resolve an exact existing record when the application
-    // object does not carry its repository ID.
-    // --------------------------------------------------------
-
-    if (!collectionId) {
-      const allResult = await storageManager.getAll<CollectionStorageRecord>(
-        buildCollectionQuery(),
-      );
-
-      if (allResult.success && allResult.data) {
-        // ----------------------------------------------------
-        // Receipt number is the strongest application-level
-        // identifier available in the current contract.
-        // ----------------------------------------------------
-
-        const receiptNumber = String(collection.receiptNumber ?? "").trim();
-
-        if (receiptNumber) {
-          const receiptMatch = allResult.data.find(
-            (record) =>
-              String(record.receiptNumber ?? "").trim() === receiptNumber &&
-              String(record.loanId ?? "") === String(collection.loanId),
-          );
-
-          if (receiptMatch) {
-            collectionId = String(receiptMatch.id ?? "").trim();
-          }
+            throw Error(
+                "LEGACY_COLLECTION_WRITE_DISABLED"
+            );
         }
-
-        // ----------------------------------------------------
-        // Legacy fallback:
-        //
-        // Match loanId + createdAt when no receipt match is
-        // available.
-        // ----------------------------------------------------
-
-        if (!collectionId) {
-          const createdAt = String(collection.createdAt ?? "").trim();
-
-          const legacyMatch = allResult.data.find(
-            (record) =>
-              String(record.loanId ?? "") === String(collection.loanId) &&
-              (!createdAt || String(record.createdAt ?? "") === createdAt),
-          );
-
-          if (legacyMatch) {
-            collectionId = String(legacyMatch.id ?? "").trim();
-          }
-        }
-      }
-    }
-
-    // --------------------------------------------------------
-    // An old record may have used loanId itself as its storage
-    // ID. Preserve compatibility for that case.
-    // --------------------------------------------------------
-
-    if (!collectionId) {
-      collectionId = String(collection.loanId).trim();
-    }
-
-    if (!collectionId) {
-      throw new Error("Collection storage ID could not be resolved.");
-    }
-
-    const updatedCollection: CollectionStorageRecord = {
-      ...collection,
-
-      id: collectionId,
-
-      // ------------------------------------------------------
-      // STORAGE ENTITY
-      //
-      // Required by USB update validation.
-      // ------------------------------------------------------
-
-      entity: COLLECTION_ENTITY,
-
-      updatedAt: new Date().toISOString(),
-    };
-
-    const result =
-      await storageManager.update<CollectionStorageRecord>(updatedCollection);
-
-    if (!result.success) {
-      throw new Error(result.error ?? "Unable to update collection.");
-    }
-
-    return toCollectionReviewData(updatedCollection);
-  }
 
   // ==========================================================
   // FIND BY ID
@@ -535,28 +404,40 @@ export class CollectionRepository {
   // ==========================================================
 
   async findById(id: string): Promise<CollectionReviewData | null> {
-    if (!id) {
-      return null;
-    }
+                const records=await this.getAll();
 
-    // --------------------------------------------------------
-    // PRIMARY LOOKUP — EXACT COLLECTION STORAGE ID
-    // --------------------------------------------------------
+                const requested=String(id);
 
-    const result = await storageManager.get<CollectionStorageRecord>(
-      buildCollectionQuery(id),
-    );
+                const exact=records.find(
+                    record=>
+                        String(
+                            (
+                                record as CollectionReviewData & {
+                                    id?:string;
+                                }
+                            ).id ?? ""
+                        )===requested
+                );
 
-    if (result.success && result.data) {
-      return toCollectionReviewData(result.data);
-    }
+                if(exact){
 
-    // --------------------------------------------------------
-    // LEGACY COMPATIBILITY — LOAN ID
-    // --------------------------------------------------------
+                    return exact;
+                }
 
-    return findLegacyCollectionByLoanId(id);
-  }
+                const matches=records.filter(
+                    record=>
+                        String(record.loanId)===requested
+                );
+
+                if(matches.length>1){
+
+                    throw Error(
+                        "AMBIGUOUS_COLLECTION_LOOKUP"
+                    );
+                }
+
+                return matches[0] ?? null;
+            }
 
   // ==========================================================
   // DELETE
@@ -576,16 +457,10 @@ export class CollectionRepository {
   // ==========================================================
 
   async delete(id: string): Promise<void> {
-    if (!id) {
-      return;
-    }
-
-    const result = await storageManager.delete(buildCollectionQuery(id));
-
-    if (!result.success) {
-      throw new Error(result.error ?? "Unable to delete collection.");
-    }
-  }
+            throw Error(
+                "LEGACY_COLLECTION_WRITE_DISABLED"
+            );
+        }
 }
 
 // ============================================================

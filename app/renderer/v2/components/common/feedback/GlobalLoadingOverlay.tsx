@@ -1,4 +1,4 @@
-﻿/* ===========================================================
+/* ===========================================================
    FINORA ENTERPRISE OS™
 
    GLOBAL PREMIUM LOADING OVERLAY™
@@ -402,6 +402,12 @@ export default function GlobalLoadingOverlay({
     <>
       <style>
         {loadingAnimationCss}
+        {`
+          /* PAISARULE_R88H13T21 */
+          body > .finora-loading-backdrop:has(~ .finora-loading-backdrop) {
+            display: none !important;
+          }
+        `}
       </style>
 
       <div

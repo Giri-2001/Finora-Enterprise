@@ -33,7 +33,7 @@
 //   = SUM(Collection.discountAmount)
 //
 // Liability Reduction
-//   = Total Collected + Total Discount
+//   = SUM(verified receipt snapshot previousOutstanding - remainingOutstanding)
 //
 // Historical Collection.outstandingBalance is displayed only
 // as a transaction snapshot.
@@ -63,6 +63,8 @@ export interface MonthlyPaymentModeSummary {
 
   totalDiscount: number;
 
+  totalPenalty: number;
+
   liabilityReduction: number;
 }
 
@@ -90,6 +92,8 @@ export interface MonthlyCollectionsReport {
   totalCollected: number;
 
   totalDiscount: number;
+
+  totalPenalty: number;
 
   liabilityReduction: number;
 
@@ -213,6 +217,14 @@ function normalizePaymentMethod(value: unknown): string {
 // BUILD PAYMENT MODE SUMMARY
 // ============================================================
 
+function recordedReduction(collection: ReportCollectionRecord): number {
+  const value = collection.historicalLiabilityReduction;
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error("MONTHLY_RECEIPT_BALANCE_EVIDENCE_UNAVAILABLE");
+  }
+  return value;
+}
+
 function buildPaymentModeSummary(
   collections: ReportCollectionRecord[],
 ): MonthlyPaymentModeSummary[] {
@@ -234,7 +246,8 @@ function buildPaymentModeSummary(
 
       existing.totalDiscount += discountAmount;
 
-      existing.liabilityReduction += paymentAmount + discountAmount;
+      existing.totalPenalty += safeNumber(collection.penaltyAmount);
+      existing.liabilityReduction += recordedReduction(collection);
 
       continue;
     }
@@ -248,7 +261,8 @@ function buildPaymentModeSummary(
 
       totalDiscount: discountAmount,
 
-      liabilityReduction: paymentAmount + discountAmount,
+      totalPenalty: safeNumber(collection.penaltyAmount),
+      liabilityReduction: recordedReduction(collection),
     });
   }
 
@@ -297,7 +311,8 @@ export async function buildMonthlyCollectionsReport(
   // LIABILITY REDUCTION
   // ==========================================================
 
-  const liabilityReduction = totalCollected + totalDiscount;
+  const totalPenalty = collections.reduce((total, collection) => total + safeNumber(collection.penaltyAmount), 0);
+  const liabilityReduction = collections.reduce((total, collection) => total + Math.round(recordedReduction(collection) * 100), 0) / 100;
 
   // ==========================================================
   // UNIQUE CUSTOMERS
@@ -350,6 +365,8 @@ export async function buildMonthlyCollectionsReport(
     totalCollected,
 
     totalDiscount,
+
+    totalPenalty,
 
     liabilityReduction,
 

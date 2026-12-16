@@ -104,6 +104,8 @@ interface LoanFormProps {
 
 
   loanDate?: string;
+  trustedServerDateRequired?: boolean;
+  trustedServerDate?: string;
   collectionDate: string;
   repaymentType: string;
 
@@ -208,6 +210,8 @@ export default function LoanForm({
 
 
   loanDate = "",
+  trustedServerDateRequired = false,
+  trustedServerDate = "",
   collectionDate,
   duration,
 
@@ -616,7 +620,21 @@ export default function LoanForm({
               <FinoraCalendar
                 value={loanDate}
                 onChange={onLoanDateChange}
-                max={getCurrentLocalBusinessDate()}
+                min="2026-01-01"
+                max={
+                  trustedServerDateRequired
+                    ? trustedServerDate || "2026-01-01"
+                    : getCurrentLocalBusinessDate()
+                }
+                disabled={
+                  trustedServerDateRequired &&
+                  !trustedServerDate
+                }
+                trustedToday={
+                  trustedServerDateRequired
+                    ? trustedServerDate
+                    : undefined
+                }
                 allowClear={false}
                 showRelativeDay
                 placeholder="DD/MM/YYYY"

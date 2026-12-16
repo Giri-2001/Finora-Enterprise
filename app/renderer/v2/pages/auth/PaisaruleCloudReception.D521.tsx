@@ -1,8 +1,10 @@
-import SettingsPage from "../settings/SettingsPage";
-import ReportsPage from "../reports/ReportsPage";
-import AccountsOffice from "../accounts/AccountsOffice";
-import CollectionsOffice from "../collections/CollectionsOffice";
-import CollectionStudioPage from "../../components/collections/collectionStudio/CollectionStudioPage";
+import GlobalLoadingOverlay from "../../components/common/feedback/GlobalLoadingOverlay";
+import { lazy, Suspense } from "react";
+const SettingsPage = lazy(() => import("../settings/SettingsPage"));
+const ReportsPage = lazy(() => import("../reports/ReportsPage"));
+const AccountsOffice = lazy(() => import("../accounts/AccountsOffice"));
+const CollectionsOffice = lazy(() => import("../collections/CollectionsOffice"));
+const CollectionStudioPage = lazy(() => import("../../components/collections/collectionStudio/CollectionStudioPage"));
 
 import {
   setPaisaruleAuthenticatedCloudContext,
@@ -11,11 +13,9 @@ import {
 
 import AppShell from "../../layouts/AppShell";
 
-import CustomerDepartment
-  from "../../components/customers/hub/CustomerDepartment";
+const CustomerDepartment = lazy(() => import("../../components/customers/hub/CustomerDepartment"));
 
-import LoansPage
-  from "../loans/LoansPage";
+const LoansPage = lazy(() => import("../loans/LoansPage"));
 
 import PaisaruleCloudFooter
   from "../reception/components/ReceptionFooter/PaisaruleCloudFooter.D521";
@@ -73,6 +73,86 @@ export default function PaisaruleCloudReception({
   const [collectionStudioOpen, setCollectionStudioOpen] =
     useState(false);
 
+  // PAISARULE_R88H13T16C
+  // Navigation metadata only. No financial data or credentials.
+  const navigationKey =
+    "PAISARULE_ACTIVE_PAGE_V1";
+
+  const navigationScope = session.loginAt
+    ? JSON.stringify([
+        session.ownerId,
+        session.branchId,
+        session.loginAt
+      ])
+    : "";
+
+  function clearReloadNavigation(): void {
+    try {
+      window.sessionStorage.removeItem(navigationKey);
+    } catch {
+      // Storage availability must not block navigation.
+    }
+  }
+
+  function restoreReloadNavigation(): void {
+    if (!navigationScope) return;
+
+    try {
+      const raw =
+        window.sessionStorage.getItem(navigationKey);
+
+      if (!raw) return;
+
+      const saved = JSON.parse(raw);
+
+      if (saved?.scope !== navigationScope) {
+        clearReloadNavigation();
+        return;
+      }
+
+      switch (saved.page) {
+        case "reception":
+        case "customerDepartment":
+        case "loans":
+        case "collections":
+        case "accounts":
+        case "reports":
+        case "settings":
+          setPage(saved.page);
+          setCollectionStudioOpen(
+            saved.page === "collections" &&
+            saved.collectionStudioOpen === true
+          );
+          break;
+        default:
+          clearReloadNavigation();
+      }
+    } catch {
+      clearReloadNavigation();
+    }
+  }
+
+  useEffect(() => {
+    if (phase !== "READY" || !navigationScope) {
+      return;
+    }
+
+    try {
+      window.sessionStorage.setItem(
+        navigationKey,
+        JSON.stringify({
+          scope: navigationScope,
+          page,
+          collectionStudioOpen:
+            page === "collections" &&
+            collectionStudioOpen
+        })
+      );
+    } catch {
+      // Navigation works normally without browser storage.
+    }
+  }, [phase, page, collectionStudioOpen, navigationScope]);
+
   const [collectionsRefreshKey, setCollectionsRefreshKey] =
     useState(0);
 
@@ -96,39 +176,45 @@ export default function PaisaruleCloudReception({
 
     function handleLoanBusinessDateChanged(event: Event): void {
 
-      const selectedDate =
-        (event as CustomEvent<{ businessDate?: string }>)
-          .detail?.businessDate;
+      const detail = (
+        event as CustomEvent<{
+          businessDate?: string;
+          serverBusinessDate?: string;
+        }>
+      ).detail;
 
-      if (
-        typeof selectedDate !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
-      ) {
+      const selectedDate = detail?.businessDate;
+
+      const serverDate = detail?.serverBusinessDate;
+
+      if (!selectedDate) {
+
+        setCloudLoanBusinessDate(undefined);
+
         return;
       }
 
-      const parsedDate =
-        new Date(`${selectedDate}T00:00:00.000Z`);
-
       if (
-        !Number.isFinite(parsedDate.getTime()) ||
-        parsedDate.toISOString().slice(0, 10) !== selectedDate
-      ) {
-        return;
-      }
-
-      const now = new Date();
-
-      const today =
-        String(now.getFullYear()).padStart(4, "0") +
-        "-" +
-        String(now.getMonth() + 1).padStart(2, "0") +
-        "-" +
-        String(now.getDate()).padStart(2, "0");
-
-      if (
+        typeof serverDate !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(serverDate) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ||
         selectedDate < "2026-01-01" ||
-        selectedDate > today
+        selectedDate > serverDate
+      ) {
+        return;
+      }
+
+      const parsed =
+        new Date(selectedDate + "T00:00:00.000Z");
+
+      const parsedServer =
+        new Date(serverDate + "T00:00:00.000Z");
+
+      if (
+        !Number.isFinite(parsed.getTime()) ||
+        !Number.isFinite(parsedServer.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== selectedDate ||
+        parsedServer.toISOString().slice(0, 10) !== serverDate
       ) {
         return;
       }
@@ -567,6 +653,93 @@ export default function PaisaruleCloudReception({
     AbortController | null
   >(null);
 
+  // PAISARULE_R88H14R20
+  // Initial activation uses the recovered identity as
+  // expected scope, never as a substitute for server auth.
+  // Cloud binding still performs a fresh server verification.
+  async function activateInitialCloud(
+    signal: AbortSignal
+  ): Promise<Result> {
+
+    if (
+      window.location.origin !== "https://paisarule.com" ||
+      signal.aborted ||
+      !mountedRef.current ||
+      logoutRef.current ||
+      logoutPendingRef.current
+    ) {
+      return "UNAVAILABLE";
+    }
+
+    const businessId = session.businessId;
+
+    if (
+      typeof businessId !== "string" ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(businessId)
+    ) {
+      return "INVALID";
+    }
+
+    const abortActivation = () => {
+      invalidateCloudContext();
+    };
+
+    signal.addEventListener(
+      "abort",
+      abortActivation,
+      { once: true }
+    );
+
+    try {
+
+      const activated =
+        await setPaisaruleAuthenticatedCloudContext({
+          ownerId: session.ownerId,
+          businessId,
+          branchId: session.branchId,
+          binding: session.binding
+        });
+
+      if (
+        signal.aborted ||
+        !mountedRef.current ||
+        logoutRef.current ||
+        logoutPendingRef.current
+      ) {
+        return "UNAVAILABLE";
+      }
+
+      if (!activated.success) {
+        invalidateCloudContext();
+        return "UNAVAILABLE";
+      }
+
+      cloudBusinessRef.current = businessId;
+
+      return "OK";
+
+    } catch {
+
+      if (
+        mountedRef.current &&
+        !signal.aborted &&
+        !logoutRef.current &&
+        !logoutPendingRef.current
+      ) {
+        invalidateCloudContext();
+      }
+
+      return "UNAVAILABLE";
+
+    } finally {
+
+      signal.removeEventListener(
+        "abort",
+        abortActivation
+      );
+    }
+  }
+
   async function request(
     operation: "validate" | "touch" | "logout",
     signal: AbortSignal
@@ -676,7 +849,7 @@ export default function PaisaruleCloudReception({
         const businessId=data.businessId;
 
         if(
-          typeof businessId!=="string" ||
+          typeof businessId!=="string" || businessId!==session.businessId ||
           !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(businessId)
         ){
 
@@ -772,10 +945,19 @@ export default function PaisaruleCloudReception({
     let busy=false;
 
     let authorized=false;
+    let restorePageOnReady=true;
+    let initialFastPath=true;
 
     let terminal=false;
 
+    // R189B: Keep verification pending until the initial
+    // authoritative result or bounded transient retry completes.
+    // PAISARULE_R88H14R2A: bounded validation retry
+
+    let networkLocked=false;
+
     let lastTouch=performance.now();
+    let lastVerifiedAt=-Infinity;
 
     let timeout:
       ReturnType<typeof setTimeout> | null=null;
@@ -802,6 +984,10 @@ export default function PaisaruleCloudReception({
 
       busy=true;
 
+      if(networkLocked && operation==="validate"){
+        setPhase("CHECKING");
+      }
+
       const controller=new AbortController();
 
       requestRef.current=controller;
@@ -814,16 +1000,65 @@ export default function PaisaruleCloudReception({
 
       try{
 
-        const result=await request(
-          operation,
-          controller.signal
-        );
+        const useInitialFastPath =
+          initialFastPath &&
+          operation==="validate" &&
+          cloudBusinessRef.current===null;
+
+        initialFastPath=false;
+
+        let result = useInitialFastPath
+          ? await activateInitialCloud(controller.signal)
+          : await request(operation, controller.signal);
+
+        // Retry an unavailable validation once.
+        // Never retry INVALID or bypass identity verification.
+        // The existing request deadline remains authoritative.
+        if(
+          operation==="validate" &&
+          result==="UNAVAILABLE" &&
+          active &&
+          !controller.signal.aborted &&
+          !logoutRef.current &&
+          !logoutPendingRef.current
+        ){
+          await new Promise<void>(resolve=>{
+            window.setTimeout(resolve,400);
+          });
+
+          if(
+            active &&
+            !controller.signal.aborted &&
+            !logoutRef.current &&
+            !logoutPendingRef.current
+          ){
+            result=await request(
+              "validate",
+              controller.signal
+            );
+          }
+        }
 
         if(!active || logoutRef.current || logoutPendingRef.current)return;
 
+
+
+        // A timed-out response must never unlock Reception.
+        if(controller.signal.aborted && result==="OK"){
+          result="UNAVAILABLE";
+        }
+
         if(result==="OK"){
+          lastVerifiedAt=performance.now();
 
           authorized=true;
+
+          networkLocked=false;
+
+          if (restorePageOnReady) {
+            restorePageOnReady=false;
+            restoreReloadNavigation();
+          }
 
           setPhase("READY");
 
@@ -832,6 +1067,10 @@ export default function PaisaruleCloudReception({
           authorized=false;
 
           terminal=true;
+
+          networkLocked=false;
+
+          clearReloadNavigation();
 
           invalidateCloudContext();
 
@@ -842,6 +1081,10 @@ export default function PaisaruleCloudReception({
         }else{
 
           authorized=false;
+
+          networkLocked=true;
+
+          restorePageOnReady=true;
 
           invalidateCloudContext();
 
@@ -902,6 +1145,17 @@ export default function PaisaruleCloudReception({
     };
 
     const resume=()=>{
+
+      // PAISARULE_R88H14R2A
+      // Coalesce closely spaced focus events.
+
+      if(
+        authorized &&
+        !networkLocked &&
+        performance.now()-lastVerifiedAt<1000
+      ){
+        return;
+      }
 
       if(
 
@@ -997,6 +1251,8 @@ export default function PaisaruleCloudReception({
 
     logoutPendingRef.current=true;
 
+    clearReloadNavigation();
+
     invalidateCloudContext();
 
     setLoggingOut(true);
@@ -1048,7 +1304,19 @@ export default function PaisaruleCloudReception({
     }
   }
 
+  // PAISARULE_R88H14R2A
   if(phase!=="READY"){
+
+    const usePremiumSessionLoader =
+      String(phase)==="CHECKING";
+
+    if(usePremiumSessionLoader){
+      return (
+        <GlobalLoadingOverlay
+          message="Loading PAISARULE..."
+        />
+      );
+    }
 
     return (
 
@@ -1429,7 +1697,10 @@ export default function PaisaruleCloudReception({
           </p>
         )}
 
-        {page==="customerDepartment" ? (
+        <Suspense fallback={
+  <GlobalLoadingOverlay message="Loading workspace..." />
+}>
+{page==="customerDepartment" ? (
 
           <CustomerDepartment
             authenticatedCloud={true}
@@ -1484,7 +1755,8 @@ export default function PaisaruleCloudReception({
 
         )}
 
-      </AppShell>
+      </Suspense>
+</AppShell>
 
     </div>
   );

@@ -548,7 +548,7 @@ export default function GlobalHeader({
     !isTablet &&
     !useTwoRowHeader &&
     typeof window !== "undefined" &&
-    (cloudPreview || typeof window.finora?.loginSession?.validate === "function") &&
+    (!cloudPreview && typeof window.finora?.loginSession?.validate === "function") &&
     window.innerWidth >= 1024; // FINORA_R197_C_EXE_BRIDGE
   return (
 

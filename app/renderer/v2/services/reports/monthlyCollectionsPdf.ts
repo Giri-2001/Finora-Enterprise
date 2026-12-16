@@ -314,7 +314,7 @@ function resolveBusinessReportTitle(
 function formatMoney(value: number): string {
   const safeValue = Number.isFinite(value) ? Math.max(0, value) : 0;
 
-  return `INR ${Math.round(safeValue).toLocaleString("en-IN")}`;
+  return `INR ${safeValue.toLocaleString("en-IN", {maximumFractionDigits: 2})}`;
 }
 
 // ============================================================
@@ -532,147 +532,58 @@ interface PdfTableColumn {
 // FIT TABLE TEXT
 // ============================================================
 
-function fitTableText(
-  document: jsPDF,
-
-  value: string,
-
-  maxWidth: number,
-): {
-  text: string;
-
-  fontSize: number;
-} {
-  const text = safeText(value);
-
-  let fontSize = 7;
-
-  document.setFontSize(fontSize);
-
-  while (fontSize > 4.5 && document.getTextWidth(text) > maxWidth) {
-    fontSize -= 0.25;
-
-    document.setFontSize(fontSize);
+// R186B: proportional columns, consistent 7pt text and wrapped rows.
+function tableCells(document: jsPDF, columns: PdfTableColumn[], values: string[], header: boolean) {
+  document.setFont("helvetica", header ? "bold" : "normal");
+  document.setFontSize(7);
+  const total = columns.reduce((sum, column) => sum + column.width, 0);
+  return columns.map((column, index) => {
+    const width = column.width * getPageContentWidth(document) / total;
+    const lines = document.splitTextToSize(values[index] ?? "--", width - 4) as string[];
+    return { width, lines, align: column.align ?? "left" };
+  });
+}
+function tableHeight(cells: ReturnType<typeof tableCells>): number {
+  return Math.max(8, 4 + Math.max(...cells.map(cell => cell.lines.length)) * 3.5);
+}
+function drawCells(document: jsPDF, cells: ReturnType<typeof tableCells>, y: number): void {
+  let x = PAGE_MARGIN_X;
+  for (const cell of cells) {
+    const textX = cell.align === "right" ? x + cell.width - 2 : cell.align === "center" ? x + cell.width / 2 : x + 2;
+    cell.lines.forEach((line, index) => document.text(line, textX, y + 4.5 + index * 3.5, {align: cell.align}));
+    x += cell.width;
   }
-
-  return {
-    text,
-
-    fontSize,
-  };
 }
-
-// ============================================================
-// TABLE HEADER
-// ============================================================
-
-function drawTableHeader(
-  document: jsPDF,
-
-  columns: PdfTableColumn[],
-
-  currentY: number,
-): number {
-  const rowHeight = 8;
-
-  let x = PAGE_MARGIN_X;
-
-  document.setFillColor(240, 242, 245);
-
-  document.rect(
-    PAGE_MARGIN_X,
-    currentY,
-    getPageContentWidth(document),
-    rowHeight,
-    "F",
-  );
-
+function drawTableHeader(document: jsPDF, columns: PdfTableColumn[], currentY: number): number {
+  const cells = tableCells(document, columns, columns.map(column => column.label), true);
+  const height = tableHeight(cells);
+  const y = ensurePageSpace(document, currentY, height + 8);
   document.setFont("helvetica", "bold");
-
   document.setFontSize(7);
-
+  document.setFillColor(240,242,245);
+  document.rect(PAGE_MARGIN_X, y, getPageContentWidth(document), height, "F");
   document.setTextColor(60);
-
-  columns.forEach((column) => {
-    const align = column.align ?? "left";
-
-    const textX =
-      align === "right"
-        ? x + column.width - 2
-        : align === "center"
-          ? x + column.width / 2
-          : x + 2;
-
-    document.text(column.label, textX, currentY + 5, {
-      align,
-    });
-
-    x += column.width;
-  });
-
+  drawCells(document, cells, y);
   document.setTextColor(0);
-
-  return currentY + rowHeight;
+  return y + height;
 }
-
-// ============================================================
-// TABLE ROW
-// ============================================================
-
-function drawTableRow(
-  document: jsPDF,
-
-  columns: PdfTableColumn[],
-
-  values: string[],
-
-  currentY: number,
-
-  rowHeight = 8,
-): number {
-  let x = PAGE_MARGIN_X;
-
-  document.setDrawColor(225);
-
-  document.line(
-    PAGE_MARGIN_X,
-    currentY + rowHeight,
-    document.internal.pageSize.getWidth() - PAGE_MARGIN_X,
-    currentY + rowHeight,
-  );
-
+function drawTableRow(document: jsPDF, columns: PdfTableColumn[], values: string[], currentY: number, rowHeight = 8): number {
+  const cells = tableCells(document, columns, values, false);
+  const height = Math.max(rowHeight, tableHeight(cells));
+  let y = currentY;
+  const bottom = document.internal.pageSize.getHeight() - PAGE_BOTTOM_RESERVED;
+  if (y + height > bottom) {
+    y = drawTableHeader(document, columns, addContinuationPage(document));
+  }
+  if (y + height > bottom) throw new Error("REPORT_ROW_EXCEEDS_PAGE_HEIGHT");
   document.setFont("helvetica", "normal");
-
-  document.setTextColor(35);
-
-  columns.forEach((column, index) => {
-    const align = column.align ?? "left";
-
-    const rawValue = values[index] ?? "--";
-
-    const fitted = fitTableText(document, rawValue, column.width - 4);
-
-    const textX =
-      align === "right"
-        ? x + column.width - 2
-        : align === "center"
-          ? x + column.width / 2
-          : x + 2;
-
-    document.setFontSize(fitted.fontSize);
-
-    document.text(fitted.text, textX, currentY + 5, {
-      align,
-    });
-
-    x += column.width;
-  });
-
   document.setFontSize(7);
-
+  document.setTextColor(35);
+  drawCells(document, cells, y);
+  document.setDrawColor(225);
+  document.line(PAGE_MARGIN_X, y + height, PAGE_MARGIN_X + getPageContentWidth(document), y + height);
   document.setTextColor(0);
-
-  return currentY + rowHeight;
+  return y + height;
 }
 
 // ============================================================
@@ -718,6 +629,10 @@ function getSummaryMetrics(report: MonthlyCollectionsReport): PdfMetric[] {
     },
 
     {
+      label: "Late Fee Received",
+      value: formatMoney(report.totalPenalty),
+    },
+    {
       label: "Liability Reduction",
 
       value: formatMoney(report.liabilityReduction),
@@ -743,43 +658,12 @@ function drawPaymentModeSummary(
   currentY: number,
 ): number {
   const columns: PdfTableColumn[] = [
-    {
-      label: "Payment Mode",
-
-      width: 45,
-    },
-
-    {
-      label: "Transactions",
-
-      width: 30,
-
-      align: "center",
-    },
-
-    {
-      label: "Collected",
-
-      width: 35,
-
-      align: "right",
-    },
-
-    {
-      label: "Discount",
-
-      width: 35,
-
-      align: "right",
-    },
-
-    {
-      label: "Liability Reduction",
-
-      width: 35,
-
-      align: "right",
-    },
+    {label: "Payment Mode", width: 33},
+    {label: "Transactions", width: 23, align: "center"},
+    {label: "Collected", width: 31, align: "right"},
+    {label: "Discount", width: 26, align: "right"},
+    {label: "Late Fee", width: 28, align: "right"},
+    {label: "Liability Reduction", width: 39, align: "right"},
   ];
 
   let y = ensurePageSpace(
@@ -830,6 +714,7 @@ function drawPaymentModeSummary(
         formatMoney(mode.totalCollected),
 
         formatMoney(mode.totalDiscount),
+        formatMoney(mode.totalPenalty),
 
         formatMoney(mode.liabilityReduction),
       ],
@@ -852,53 +737,13 @@ function drawCollectionHistory(
   currentY: number,
 ): number {
   const columns: PdfTableColumn[] = [
-    {
-      label: "Date",
-
-      width: 24,
-    },
-
-    {
-      label: "Receipt",
-
-      width: 28,
-    },
-
-    {
-      label: "Customer",
-
-      width: 30,
-    },
-
-    {
-      label: "Loan",
-
-      width: 35,
-    },
-
-    {
-      label: "Mode",
-
-      width: 18,
-
-      align: "center",
-    },
-
-    {
-      label: "Collected",
-
-      width: 25,
-
-      align: "right",
-    },
-
-    {
-      label: "Discount",
-
-      width: 20,
-
-      align: "right",
-    },
+    {label: "Date", width: 22},
+    {label: "Receipt", width: 39, align: "left"},
+    {label: "Customer", width: 27},
+    {label: "Loan", width: 36},
+    {label: "Mode", width: 14, align: "center"},
+    {label: "Collected", width: 23, align: "right"},
+    {label: "Discount", width: 19, align: "right"},
   ];
 
   let y = ensurePageSpace(document, currentY, collections.length > 0 ? 29 : 20);
@@ -958,6 +803,7 @@ function drawCollectionHistory(
       `Customer ID: ${displayMonthlyPaisaruleId(collection.customerId)}`,
       `Phone: ${safeText(collection.customerPhone)}`,
       `Collection Type: ${safeText(collection.collectionType)}`,
+      `Late Fee: ${formatMoney(collection.penaltyAmount)}`,
       `Status: ${safeText(collection.status)}`,
       `Payment Reference: ${safeText(collection.paymentReference)}`,
       `Remarks: ${safeText(collection.remarks)}`,
@@ -973,6 +819,7 @@ function drawCollectionHistory(
       getPageContentWidth(document) - 6,
     ) as string[];
 
+    y += 2;
     for (const detailLine of detailLines) {
       const pageHeight = document.internal.pageSize.getHeight();
 
@@ -984,11 +831,11 @@ function drawCollectionHistory(
         document.setTextColor(91, 102, 117);
       }
 
-      document.text(detailLine, PAGE_MARGIN_X + 3, y + 3.4);
-      y += 4.4;
+      document.text(detailLine, PAGE_MARGIN_X + 3, y + 3.8);
+      y += 4.8;
     }
 
-    y += 2;
+    y += 3;
 
     document.setTextColor(0);
   }
@@ -1006,7 +853,7 @@ function drawCollectionHistory(
   document.setTextColor(100);
 
   const note = document.splitTextToSize(
-    "Collected represents actual customer payment. Discount is reported separately and is not counted as cash collected. Historical collection outstanding balances are not summed to calculate current receivables.",
+    "Collected includes received late fees. Liability reduction uses the verified difference between each receipt’s pre-payment and post-payment loan balances. Discounts are reported separately.",
     getPageContentWidth(document),
   );
 
@@ -1064,7 +911,7 @@ function drawFinalTotal(
   document.text(
     `Discount: ${formatMoney(
       report.totalDiscount,
-    )}  |  Liability Reduction: ${formatMoney(report.liabilityReduction)}`,
+    )}  |  Late Fee: ${formatMoney(report.totalPenalty)}  |  Liability Reduction: ${formatMoney(report.liabilityReduction)}`,
     PAGE_MARGIN_X + 4,
     y + 20,
   );

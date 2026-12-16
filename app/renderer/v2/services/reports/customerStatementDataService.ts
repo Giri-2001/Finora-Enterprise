@@ -1,3 +1,9 @@
+import { readApprovedCloudCollections } from "../collection/collectionDepartmentReader.D521";
+import { requireCollectionCloudScope, assertCollectionCloudScope } from "../../storage/adapters/paisaruleCollectionRefresh.D521";
+
+/**
+ * R175: authenticated cloud loans and approved collections.
+ */
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -51,11 +57,17 @@ import type { CustomerProfile } from "../../types/customers";
 
 import type { Loan } from "../../components/customers/office/CustomerOffice/types";
 
-import { customerService } from "../customer/customerService";
+import {
+  getPaisaruleVerifiedNumberingScope
+} from "../business/businessContextService";
 
-import { fetchLoans } from "../loan/loanService";
+import {
+  readCloudCustomers
+} from "../../storage/adapters/paisaruleCloudCustomerTransport.D521";
 
-import { loadCollections } from "../collection/collectionService";
+import { readAccountsCloudLoans as fetchLoans } from "../accounts/accountsCloudLoanReader";
+
+
 
 import type { CollectionReviewData } from "../../components/collections/CollectionReviewData";
 
@@ -339,7 +351,7 @@ function resolveLoanTotalPayable(loan: Loan): number {
 
 function getCollectionTimestamp(collection: CollectionReviewData): number {
   const source =
-    safeString(collection.createdAt) || safeString(collection.receiptDate);
+    safeString(collection.receiptDate);
 
   const timestamp = new Date(source).getTime();
 
@@ -598,11 +610,13 @@ export async function buildCustomerReportStatement(
   // LOAD AUTHORITATIVE DATA
   // ==========================================================
 
+  const collectionScope = requireCollectionCloudScope();
   const [customerResult, loans, collections] = await Promise.all([
-    customerService.getAll(),
+    readReportCloudCustomers(),
     fetchLoans(),
-    loadCollections(),
+    readApprovedCloudCollections(),
   ]);
+  assertCollectionCloudScope(collectionScope);
 
   if (!customerResult.success) {
     throw new Error(customerResult.error ?? "Unable to load Customer records.");
@@ -644,7 +658,7 @@ export async function buildCustomerReportStatement(
   // ==========================================================
 
   const customerCollections = collections
-    .filter((collection) => customerLoanIds.has(safeString(collection.loanId)))
+    .filter((collection) => customerLoanIds.has(safeString(collection.loanId)) && safeString(collection.customerId) === normalizedCustomerId)
     .sort(
       (left, right) =>
         getCollectionTimestamp(left) - getCollectionTimestamp(right),
@@ -850,7 +864,7 @@ export async function buildCustomerReportStatement(
 export async function loadCustomerReportCustomers(): Promise<
   CustomerProfile[]
 > {
-  const result = await customerService.getAll();
+  const result = await readReportCloudCustomers();
 
   if (!result.success) {
     throw new Error(result.error ?? "Unable to load Customer records.");
@@ -873,3 +887,50 @@ export async function loadCustomerReportCustomers(): Promise<
 // ============================================================
 // END
 // ============================================================
+
+
+async function readReportCloudCustomers() {
+
+  const scope = getPaisaruleVerifiedNumberingScope();
+
+  if (!scope) {
+    throw new Error("Verified PAISARULE session required.");
+  }
+
+  const expected = JSON.stringify([
+    scope.ownerId,
+    scope.businessId,
+    scope.branchId,
+    scope.binding,
+    scope.revision
+  ]);
+
+  const data = await readCloudCustomers<CustomerProfile>({
+    ownerId: scope.ownerId,
+    businessId: scope.businessId,
+    branchId: scope.branchId,
+    binding: scope.binding
+  });
+
+  const current = getPaisaruleVerifiedNumberingScope();
+
+  const actual = current
+    ? JSON.stringify([
+        current.ownerId,
+        current.businessId,
+        current.branchId,
+        current.binding,
+        current.revision
+      ])
+    : "";
+
+  if (actual !== expected) {
+    throw new Error("PAISARULE Reports session changed.");
+  }
+
+  return {
+    success: true as const,
+    data,
+    error: undefined
+  };
+}

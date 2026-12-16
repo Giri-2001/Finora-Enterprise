@@ -372,7 +372,9 @@ export default function PaisaruleBusinessRegistration({
         setShowSuccessPopup(false);
 
         void finoraSuccess(
-          "Your PAISARULE registration has been received successfully. Your application is pending approval. We aim to complete the approval process within 24 hours. After approval, please check your Gmail for your secure password setup link.",
+          automaticRegistrationUiEnabled
+            ? "Your PAISARULE business account has been created successfully. Continue to Subscription to activate your business workspace."
+            : "Your PAISARULE registration has been received successfully. Your application is pending approval. We aim to complete the approval process within 24 hours. After approval, please check your Gmail for your secure password setup link.",
           {
             heading: automaticRegistrationUiEnabled ? "Business Registered Successfully" : "Registration Submitted Successfully",
             confirmLabel: "OK, Thank You"

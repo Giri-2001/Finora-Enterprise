@@ -43,3 +43,7 @@ _finora-*-backup-*/
 # PAISARULE C125 - generated build outputs
 /release-c125-r92/
 /release-c125-r93-android/
+
+# PAISARULE archived Windows renderer snapshots
+/paisarule-native/windows-cloud/renderer-r169a-original-df08077b82cf445b9a70304b8cb5de54/
+/paisarule-native/windows-cloud/renderer-r184-original-d88df85d7bab4073b8eaa1b0eecd3b4a/

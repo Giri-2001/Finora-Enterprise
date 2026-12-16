@@ -65,6 +65,7 @@ import { storageManager } from "../../storage/storageManager";
 import { StorageMode } from "../../storage/storage.types";
 
 import RejectedLoanApplicationsPage from "./RejectedLoanApplicationsPage";
+import CloudRejectedLoanApplicationsPage from "./CloudRejectedLoanApplicationsPage";
 
 import LoanStudio from "../../components/customers/office/CustomerOffice/components/LoanStudio";
 
@@ -576,7 +577,48 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
   const [workspace, setWorkspace] =
     useState<LoansWorkspace>(
       () =>
-        cloudStandardLoanMode ? "LOANS_OFFICE" : resolveInitialLoansWorkspace(
+        cloudStandardLoanMode
+          ? (() : LoansWorkspace => {
+
+              // PAISARULE_R88H13T21
+
+              if(!cloudStandardLoanEntryAllowed){
+                return "LOANS_OFFICE";
+              }
+
+              try{
+
+                const scope=getPaisaruleVerifiedNumberingScope();
+
+                if(!scope)return "LOANS_OFFICE";
+
+                const key=JSON.stringify([
+                  scope.ownerId,
+                  scope.businessId,
+                  scope.branchId
+                ]);
+
+                const raw=sessionStorage.getItem(
+                  LOANS_WORKSPACE_SESSION_KEY
+                );
+
+                const stored=raw ? JSON.parse(raw) : null;
+
+                if(
+                  stored?.scope===key &&
+                  stored?.workspace==="REJECTED_APPLICATIONS"
+                ){
+                  return "REJECTED_APPLICATIONS";
+                }
+
+              }catch{
+                // Invalid session navigation is ignored.
+              }
+
+              return "LOANS_OFFICE";
+
+            })()
+          : resolveInitialLoansWorkspace(
           initialActiveLoanDraft,
           initialGoldLoanHandoff,
         ),
@@ -887,9 +929,39 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
 
       if (cloudStandardLoanMode) {
 
-        void finoraError(
-          "Cloud Rejected Applications are not available in this release."
-        );
+        if (!canEnterCloudStandardLoan()) {
+
+          void finoraError(
+            "Verified PAISARULE Owner Cloud session is required."
+          );
+
+          return;
+        }
+
+        try{
+
+          const scope=getPaisaruleVerifiedNumberingScope();
+
+          if(scope){
+
+            sessionStorage.setItem(
+              LOANS_WORKSPACE_SESSION_KEY,
+              JSON.stringify({
+                scope:JSON.stringify([
+                  scope.ownerId,
+                  scope.businessId,
+                  scope.branchId
+                ]),
+                workspace:"REJECTED_APPLICATIONS"
+              })
+            );
+          }
+
+        }catch{
+          // Navigation storage is optional.
+        }
+
+        setWorkspace("REJECTED_APPLICATIONS");
 
         return;
       }
@@ -1457,6 +1529,23 @@ window.removeEventListener(
     workspace ===
     "REJECTED_APPLICATIONS"
   ) {
+    if (cloudStandardLoanMode) {
+
+      if (!canEnterCloudStandardLoan()) {
+        return (
+          <section role="status">
+            Verified PAISARULE Owner Cloud session is required.
+          </section>
+        );
+      }
+
+      return (
+        <CloudRejectedLoanApplicationsPage
+          onBack={handleCloseRejectedApplications}
+        />
+      );
+    }
+
     return (
       <RejectedLoanApplicationsPage
         onBack={

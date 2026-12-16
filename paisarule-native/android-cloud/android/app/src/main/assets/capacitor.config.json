@@ -1,0 +1,17 @@
+{
+    "appId":  "com.paisarule.cloud",
+    "appName":  "PAISARULE",
+    "webDir":  "www",
+    "android":  {
+                    "allowMixedContent":  false,
+                    "webContentsDebuggingEnabled":  false
+                },
+    "server":  {
+                   "hostname":  "localhost",
+                   "androidScheme":  "https",
+                   "cleartext":  false,
+                   "allowNavigation":  [
+
+                                       ]
+               }
+}

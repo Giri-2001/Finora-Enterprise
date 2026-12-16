@@ -202,49 +202,86 @@ export default function CustomerPhotoUploader({
           </span>
 
         )}
-        {originalFileRequired && photoBusy && (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{
-              position: "absolute",
-              inset: 0,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 3,
-              background: "rgba(8,15,26,.82)",
-              color: "#FFFFFF",
-              fontFamily: "Inter, sans-serif",
-              fontWeight: 700,
-              pointerEvents: "none"
-            }}
-          >
-            <span style={{fontSize: 19}}>
-              {photoStatus.match(/\d+%/)?.[0] ?? "0%"}
+        
+{originalFileRequired && photoBusy && (
+    <div
+        role="status"
+        aria-live="polite"
+        style={{
+            position:"absolute",
+            inset:0,
+            display:"grid",
+            placeItems:"center",
+            background:"rgba(8,15,26,.65)",
+            pointerEvents:"none"
+        }}
+    >
+        
+    <span style={{
+        display:"flex",
+        flexDirection:"column",
+        alignItems:"center",
+        justifyContent:"center",
+        gap:4,
+        color:"#FFFFFF",
+        pointerEvents:"none"
+    }}>
+        <span style={{
+            position:"relative",
+            width:48,
+            height:48,
+            display:"grid",
+            placeItems:"center",
+            flexShrink:0
+        }}>
+            <svg
+                viewBox="0 0 56 56"
+                width="48"
+                height="48"
+                aria-hidden="true"
+                style={{
+                    position:"absolute",
+                    inset:0
+                }}
+            >
+                <circle
+                    cx="28" cy="28" r="24"
+                    fill="none"
+                    stroke="rgba(255,255,255,.28)"
+                    strokeWidth="4"
+                />
+                <circle
+                    cx="28" cy="28" r="24"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    pathLength={100}
+                    strokeDasharray={100}
+                    strokeDashoffset={100-(Math.min(99,Math.max(0,Number(photoStatus.match(/(\d+)%/)?.[1] ?? 0))))}
+                    transform="rotate(-90 28 28)"
+                />
+            </svg>
+            <span style={{
+                fontSize:14,
+                fontWeight:800,
+                color:"#FFFFFF"
+            }}>
+                {Math.min(99,Math.max(0,Number(photoStatus.match(/(\d+)%/)?.[1] ?? 0)))}%
             </span>
-            <span style={{fontSize: 10}}>
-              {photoStatus.includes("99%")
+        </span>
+        <span style={{
+            fontSize:10,
+            fontWeight:700,
+            color:"#FFFFFF"
+        }}>
+            {Math.min(99,Math.max(0,Number(photoStatus.match(/(\d+)%/)?.[1] ?? 0))) >= 99
                 ? "Verifying"
                 : "Uploading"}
-            </span>
-            <div style={{
-              width: "74%",
-              height: 3,
-              background: "rgba(255,255,255,.24)",
-              borderRadius: 4,
-              overflow: "hidden"
-            }}>
-              <div style={{
-                height: "100%",
-                width: photoStatus.match(/\d+%/)?.[0] ?? "0%",
-                background: "var(--finora-theme-brand-accent, #D4AF37)",
-                transition: "width .2s ease"
-              }}/>
-            </div>
-          </div>
-        )}
+        </span>
+    </span>
+    </div>
+)}
 
         {originalFileRequired &&
          !photoBusy &&
@@ -272,22 +309,112 @@ export default function CustomerPhotoUploader({
               height: "100%"
             }}
           >
-            <span style={{
-              display: "grid",
-              placeItems: "center",
-              width: 34,
-              height: 34,
-              borderRadius: "50%",
-              background: "var(--finora-theme-danger, #DC2626)",
-              color: "#FFFFFF",
-              fontSize: 27,
-              fontWeight: 700,
-              lineHeight: 1
-            }}>
-              {"\u00D7"}
-            </span>
-          </button>
+    <span style={{
+        display:"flex",
+        flexDirection:"column",
+        alignItems:"center",
+        justifyContent:"center",
+        gap:5,
+        pointerEvents:"none"
+    }}>
+        <span style={{
+            width:34,
+            height:34,
+            borderRadius:"50%",
+            background:"#FFFFFF",
+            color:"#DC2626",
+            display:"grid",
+            placeItems:"center",
+            flexShrink:0
+        }}>
+            <svg
+                viewBox="0 0 24 24"
+                width="23"
+                height="23"
+                aria-hidden="true"
+            >
+                <path
+                    d="M6 6L18 18M18 6L6 18"
+                    fill="none"
+                    stroke="#DC2626"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                />
+            </svg>
+        </span>
+        <span style={{
+            background:"#B91C1C",
+            color:"#FFFFFF",
+            borderRadius:5,
+            padding:"4px 10px",
+            fontSize:11,
+            fontWeight:800,
+            whiteSpace:"nowrap"
+        }}>
+            {canRetryPhoto ? "Retry" : "Reselect"}
+        </span>
+    </span></button>
         )}
+
+{originalFileRequired &&
+ !photoBusy &&
+ Boolean(imageUrl) &&
+ photoStatus === "Uploaded: 100%" && (
+    
+    <>
+        <span
+            title="Upload verified"
+            aria-label="Upload verified"
+            style={{
+                position:"absolute",
+                top:4,
+                right:4,
+                width:23,
+                height:23,
+                background:"#15803D",
+                color:"#FFFFFF",
+                border:"2px solid #FFFFFF",
+                borderRadius:"50%",
+                display:"grid",
+                placeItems:"center",
+                boxSizing:"border-box",
+                pointerEvents:"none"
+            }}
+        >
+            <svg
+                viewBox="0 0 24 24"
+                width="15"
+                height="15"
+                aria-hidden="true"
+            >
+                <path
+                    d="M5 12L10 17L19 7"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                />
+            </svg>
+        </span>
+        <span style={{
+            position:"absolute",
+            bottom:4,
+            left:"50%",transform:"translateX(-50%)",
+            background:"#15803D",
+            color:"#FFFFFF",
+            borderRadius:5,
+            padding:"3px 5px",
+            fontSize:10,
+            fontWeight:800,
+            textAlign:"center",
+            overflowWrap:"normal",
+            whiteSpace:"nowrap",
+            pointerEvents:"none"
+        }}>Verified</span>
+    </>
+)}
+
 
 
       </div>

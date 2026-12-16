@@ -939,11 +939,27 @@ const prPrivateAdminBrowserRoute = (() => {
 
 // PAISARULE_D521_R35_OWNER_AUTH_BINDING
 
+const prRemoteLogoutRequested =
+  process.env.PAISARULE_REMOTE_LOGOUT_RELEASE_APPROVED === "1";
+
+const prConnectRemoteListener =
+  prRemoteLogoutRequested
+    ? require(
+        "./remote-logout/remoteLogoutDedicatedListener.R117.js"
+      ).createDedicatedRemoteListener({
+        connectionString: process.env.DATABASE_URL,
+        ssl: dbPool?.options?.ssl
+      })
+    : undefined;
+
 const prOwnerAuthServerBinding =
-  require("./ownerAuthServerBinding.D521.js")
+  require("./ownerAuthServerBinding.R116.js")
     .createOwnerAuthServerBinding({
-      pool: dbPool
+      pool: dbPool,
+      connectRemoteListener: prConnectRemoteListener
     });
+
+// END PAISARULE R117 REMOTE LOGOUT RELEASE CANDIDATE
 
 const prCustomerCloudBinding =
   require("./paisaruleCustomerProductionBinding.D521.js")
@@ -2297,7 +2313,69 @@ function initializeUsernameRetention() {
   }
 }
 
+// PAISARULE_R198V2_REMOTE_LOGOUT_SHUTDOWN
+
+let prRemoteLogoutStopPromise = null;
+
+function stopRemoteLogoutOnce() {
+
+  if (!prOwnerAuthServerBinding.remoteLogoutEnabled) {
+
+    return Promise.resolve();
+  }
+
+  if (!prRemoteLogoutStopPromise) {
+
+    prRemoteLogoutStopPromise = Promise.resolve()
+      .then(() =>
+        prOwnerAuthServerBinding.stopRemoteLogout()
+      );
+  }
+
+  return prRemoteLogoutStopPromise;
+}
+
+// Fallback for server close outside signal shutdown.
+
+server.once("close",()=>{
+
+  void stopRemoteLogoutOnce().catch(()=>{
+
+    console.error(
+      "REMOTE_LOGOUT_LISTENER_STOP=FAILED"
+    );
+  });
+});
+
 server.listen(parsedPort, HOST, () => {
+
+  // PAISARULE R117: Start only when release approved.
+
+  if(prOwnerAuthServerBinding.remoteLogoutEnabled){
+
+    Promise.resolve()
+      .then(()=>
+        prOwnerAuthServerBinding.startRemoteLogout()
+      )
+      .then(ready=>{
+
+        console.log(
+
+          ready===true
+
+            ? "REMOTE_LOGOUT_LISTENER=READY"
+
+            : "REMOTE_LOGOUT_LISTENER=REVALIDATION_REQUIRED"
+        );
+      })
+      .catch(()=>{
+
+        console.log(
+          "REMOTE_LOGOUT_LISTENER=UNAVAILABLE"
+        );
+      });
+  }
+
   prProductionOwnerReview.start();
 
 
@@ -2334,6 +2412,12 @@ function shutdown() {
     ? usernameRetentionScheduler.stop()
     : Promise.resolve();
 
+  // Close remote event subscriptions concurrently
+  // with HTTP shutdown, instead of waiting for the
+  // HTTP close event before stopping the listener.
+
+  const remoteLogoutStop = stopRemoteLogoutOnce();
+
   const httpStop = new Promise((resolve, reject) => {
 
     server.close(error => {
@@ -2354,6 +2438,7 @@ function shutdown() {
 
   Promise.allSettled([
     retentionStop,
+    remoteLogoutStop,
     httpStop
   ]).then(async outcomes => {
 

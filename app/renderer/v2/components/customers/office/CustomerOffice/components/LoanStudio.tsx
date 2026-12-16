@@ -1,3 +1,22 @@
+import {
+  DocumentUploadStatusContext
+} from "../../../../loans/documents/DocumentsStudio.parts";
+import { createPortal } from "react-dom";
+import { Info } from "lucide-react";
+import {
+  actionRowStyle,
+  backdropStyle,
+  brandTitleStyle,
+  cancelButtonStyle,
+  cardStyle,
+  createConfirmButtonStyle,
+  createIconStyle,
+  dialogAnimationCss,
+  headingStyle,
+  messageStyle,
+  titleDividerStyle,
+} from "../../../../common/dialog/FinoraDialog.styles";
+
 import { useLayoutEffect as useLoanLoadingEffect, useState as useLoanLoadingState } from "react";
 import GlobalLoadingOverlay from "../../../../common/feedback/GlobalLoadingOverlay";
 // ============================================================
@@ -78,80 +97,157 @@ export default function LoanStudio(props: LoanStudioProps) {
     const recoveryState =
       viewModel.cloudRecoveryState;
 
-    return (
-      <section
-        aria-label="Loan Draft Recovery"
-        aria-live="polite"
-      >
-        <h2>Loan Application</h2>
+    const available = recoveryState === "AVAILABLE";
 
-        {recoveryState === "AVAILABLE" ? (
-          <>
-            <p>
-              An unfinished Loan Application is available.
-              Resume it to continue your saved work.
-            </p>
+    const reconcile =
+      recoveryState === "RECONCILIATION_REQUIRED";
 
-            <button
-              type="button"
-              disabled={!viewModel.cloudRecoveryCanResume}
-              onClick={() => {
-                void viewModel.resumeCloudLoanDraft();
-              }}
+    const failed = recoveryState === "ERROR";
+
+    const recovering =
+      recoveryState === "RESUMING" ||
+      recoveryState === "RECONCILING";
+
+    return createPortal(
+      <>
+        <style>{dialogAnimationCss}</style>
+
+        <div
+          className="finora-dialog-backdrop"
+          style={backdropStyle}
+        >
+          <section
+            className="finora-dialog-card"
+            style={cardStyle}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="paisarule-loan-draft-heading"
+            aria-describedby="paisarule-loan-draft-message"
+            aria-busy={recovering}
+          >
+            <div style={brandTitleStyle}>
+              PAISARULE
+            </div>
+
+            <div style={titleDividerStyle} />
+
+            <div
+              className="finora-dialog-icon"
+              style={createIconStyle(
+                available ? "confirm" : "warning"
+              )}
+              aria-hidden="true"
             >
-              Resume Loan Application
-            </button>
-          </>
-        ) : recoveryState === "RECONCILIATION_REQUIRED" ? (
-          <>
-            <p role="alert">
-              The previous Save could not be
-              confirmed. A new Loan Application
-              will not be created.
-            </p>
+              <Info size={28} strokeWidth={2.2} />
+            </div>
 
-            <p>
-              Reconcile the previous Save to restore
-              the confirmed server version. Unsaved
-              changes may not be included.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => {
-                void viewModel.reconcileCloudLoanDraft();
-              }}
+            <h2
+              id="paisarule-loan-draft-heading"
+              style={headingStyle}
             >
-              Reconcile Previous Save
-            </button>
-          </>
-        ) : recoveryState === "ERROR" ? (
-          <>
-            <p role="alert">
-              The Loan Application could not be
-              recovered. Your existing draft has not
-              been replaced.
+              Loan Application
+            </h2>
+
+            <p
+              id="paisarule-loan-draft-message"
+              style={messageStyle}
+            >
+              {available
+                ? "An existing Loan Application draft was found. Continue your saved application."
+                : reconcile
+                  ? "The previous Save could not be confirmed. Reconcile the previous Save before starting another Loan Application. Unsaved changes may not be included."
+                  : failed
+                    ? "The Loan Application could not be recovered. Your existing draft has not been replaced."
+                    : recovering
+                      ? "Recovering Loan Application..."
+                      : "Unable to complete loading. Please check again."}
             </p>
 
-            <button
-              type="button"
-              onClick={() => {
-                void viewModel.discoverCloudLoanDraft();
-              }}
-            >
-              Check Again
-            </button>
-          </>
-        ) : (
-          <p role="status">
-            {recoveryState === "RESUMING"
-              ? "Restoring Loan Application..."
-              : recoveryState === "RECONCILING"
-                ? "Confirming Previous Save..."
-                : "Unable to complete loading. Return to Loans and try again."}
-          </p>
-        )}
-      </section>
+            <div style={{
+              ...actionRowStyle,
+              flexDirection: "column",
+              alignItems: "stretch"
+            }}>
+
+              {available && (
+                <>
+                  <button
+                    type="button"
+                    className="finora-dialog-button"
+                    style={createConfirmButtonStyle("confirm")}
+                    disabled={!viewModel.cloudRecoveryCanResume}
+                    onClick={() => {
+                      void viewModel.resumeCloudLoanDraft();
+                    }}
+                  >
+                    Continue Draft 1
+                  </button>
+
+                  <button
+                    type="button"
+                    className="finora-dialog-button"
+                    style={cancelButtonStyle}
+                    disabled
+                    title="Resolve the existing Loan Application first."
+                  >
+                    New Loan Application
+                  </button>
+                </>
+              )}
+
+              {reconcile && (
+                <button
+                  type="button"
+                  className="finora-dialog-button"
+                  style={createConfirmButtonStyle("confirm")}
+                  onClick={() => {
+                    void viewModel.reconcileCloudLoanDraft();
+                  }}
+                >
+                  Reconcile Previous Save
+                </button>
+              )}
+
+              {!available && !reconcile && !recovering && (
+                <button
+                  type="button"
+                  className="finora-dialog-button"
+                  style={createConfirmButtonStyle("confirm")}
+                  onClick={() => {
+                    void viewModel.discoverCloudLoanDraft();
+                  }}
+                >
+                  Retry
+                </button>
+              )}
+
+            </div>
+
+            <div style={actionRowStyle}>
+              <button
+                type="button"
+                className="finora-dialog-button"
+                disabled={recovering}
+                style={cancelButtonStyle}
+                onClick={() => {
+                  if (recovering) return;
+
+                  window.dispatchEvent(
+                    new Event(
+                      "FINORA_V2_LOANS_GLOBAL_BACK"
+                    )
+                  );
+                }}
+              >
+                <span style={{ color: "#DC2626" }}>
+                  Close
+                </span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </>,
+      document.body
     );
   }
 
@@ -161,9 +257,7 @@ export default function LoanStudio(props: LoanStudioProps) {
       viewModel.cloudAutosaveStatus;
 
     const message =
-      viewModel.cloudAutosaveDocumentsPending
-        ? "Document synchronization is not available yet."
-        : status === "SAVING"
+      status === "SAVING"
           ? "Saving..."
           : status === "PENDING"
             ? "Changes awaiting Save..."
@@ -175,13 +269,23 @@ export default function LoanStudio(props: LoanStudioProps) {
 
     return (
       <>
-        {message && (
+        {message && status === "BLOCKED" &&
+          !viewModel.cloudAutosaveDocumentsPending && (
         <div role="status" aria-live="polite">
           {message}
         </div>
       )}
 
-        <LoanStudioView {...viewModel} />
+        <DocumentUploadStatusContext.Provider
+          value={{
+            itemId: viewModel.cloudDocumentUploadItemId,
+            progress: viewModel.cloudDocumentUploadProgress,
+            failed: viewModel.cloudDocumentUploadFailed,
+            retry: viewModel.retryCloudDocumentUpload
+          }}
+        >
+          <LoanStudioView {...viewModel} />
+        </DocumentUploadStatusContext.Provider>
       </>
     );
   }

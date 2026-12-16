@@ -463,6 +463,10 @@ export async function buildCustomerClosedLoanNocPdf(
   customerId: string,
   loanId: string,
 ): Promise<{ document: jsPDF; fileName: string }> {
+  if (Boolean(true)) {
+    throw new Error("Closed Loan NOC requires verified Cloud Collections settlement.");
+  }
+
   const loan = await loadVerifiedClosedLoan(customerId, loanId);
   const issuer = await resolveNocIssuer();
   const issuedAt = getReportGeneratedAt();

@@ -1,0 +1,579 @@
+"use strict";
+
+const {
+  contextBridge,
+  ipcRenderer
+} = require("electron");
+
+// Dedicated PAISARULE Cloud Owner preload.
+// No USB, LOCAL, filesystem, admin or generic IPC APIs.
+
+const CHANNELS = Object.freeze({
+
+  LOGIN:
+    "paisarule:cloud:login",
+
+  VERIFY:
+    "paisarule:cloud:verify-session",
+
+  TOUCH:
+    "paisarule:cloud:touch-session",
+
+  LOGOUT:
+    "paisarule:cloud:logout",
+
+  RECOVERY_SEND:
+    "paisarule:cloud:remote-logout-send",
+
+  RECOVERY_VERIFY:
+    "paisarule:cloud:remote-logout-verify",
+
+  RECOVERY_CANCEL:
+    "paisarule:cloud:remote-logout-cancel",
+
+  SESSION_EVENT:
+    "paisarule:cloud:session-event"
+});
+
+function failure(status) {
+
+  return Object.freeze({
+
+    success: false,
+
+    status
+  });
+}
+
+async function invoke(channel, ...args) {
+
+  try {
+
+    return await ipcRenderer.invoke(
+      channel,
+      ...args
+    );
+
+  } catch {
+
+    return failure("OWNER_AUTH_UNAVAILABLE");
+  }
+}
+
+function login(credentials) {
+
+  if (
+
+    !credentials ||
+
+    typeof credentials !== "object" ||
+
+    Array.isArray(credentials) ||
+
+    Object.keys(credentials).sort().join(",") !==
+      "password,username" ||
+
+    typeof credentials.username !== "string" ||
+
+    typeof credentials.password !== "string" ||
+
+    credentials.username.length < 1 ||
+
+    credentials.username.length > 128 ||
+
+    credentials.password.length < 1 ||
+
+    credentials.password.length > 128
+
+  ) {
+
+    return Promise.resolve(
+
+      failure("INVALID_CREDENTIALS")
+    );
+  }
+
+  return invoke(
+
+    CHANNELS.LOGIN,
+
+    {
+
+      username: credentials.username,
+
+      password: credentials.password
+    }
+  );
+}
+
+function verifyRemoteLogoutOtp(code) {
+
+  if (
+
+    typeof code !== "string" ||
+
+    !/^[0-9]{6}$/.test(code)
+
+  ) {
+
+    return Promise.resolve(
+
+      failure("INVALID_OTP_FORMAT")
+    );
+  }
+
+  return invoke(
+
+    CHANNELS.RECOVERY_VERIFY,
+
+    code
+  );
+}
+
+function onSessionEvent(callback) {
+
+  if (typeof callback !== "function") {
+
+    throw Error("INVALID_EVENT_CALLBACK");
+  }
+
+  let active = true;
+
+  const listener = (_electronEvent, value) => {
+
+    if (
+
+      !active ||
+
+      !value ||
+
+      ![
+
+        "SESSION_REVOKED",
+
+        "SESSION_REVALIDATION_REQUIRED"
+
+      ].includes(value.status) ||
+
+      typeof value.binding !== "string" ||
+
+      !/^[a-f0-9]{64}$/.test(value.binding)
+
+    ) {
+
+      return;
+    }
+
+    // Never forward Electron's event object.
+
+    callback(Object.freeze({
+
+      status: value.status,
+
+      binding: value.binding
+    }));
+  };
+
+  ipcRenderer.on(
+
+    CHANNELS.SESSION_EVENT,
+
+    listener
+  );
+
+  return () => {
+
+    if (!active) return;
+
+    active = false;
+
+    ipcRenderer.removeListener(
+
+      CHANNELS.SESSION_EVENT,
+
+      listener
+    );
+  };
+}
+
+contextBridge.exposeInMainWorld(
+
+  "paisaruleNativeAuth",
+
+  Object.freeze({
+
+    login,
+
+    verifySession: () =>
+      invoke(CHANNELS.VERIFY),
+
+    recoverSession: async () => {
+
+      const result = await invoke(CHANNELS.VERIFY);
+
+      // Explicit confirmation from the trusted
+      // Main Process that no native session exists.
+
+      if (
+        result?.success === false &&
+        [
+          "SESSION_REQUIRED",
+          "SESSION_INVALID",
+          "OWNER_SESSION_INVALID",
+          "SESSION_EXPIRED"
+        ].includes(result.status)
+      ) {
+
+        return Object.freeze({
+          success:true,
+          status:"NO_LOCAL_SESSION"
+        });
+      }
+
+      // Preserve active sessions, connection errors
+      // and all other server outcomes unchanged.
+
+      return result;
+    },
+
+    touchSession: () =>
+      invoke(CHANNELS.TOUCH),
+
+    logout: () =>
+      invoke(CHANNELS.LOGOUT),
+
+    sendRemoteLogoutOtp: () =>
+      invoke(CHANNELS.RECOVERY_SEND),
+
+    verifyRemoteLogoutOtp,
+
+    cancelRemoteLogout: () =>
+      invoke(CHANNELS.RECOVERY_CANCEL),
+
+    onSessionEvent
+  })
+);
+
+contextBridge.exposeInMainWorld(
+
+  "paisaruleNativeHealth",
+
+  Object.freeze({
+
+    check: () => invoke(
+      "paisarule:cloud:health"
+    )
+  })
+);
+
+
+// PAISARULE permanent Reception transport.
+// The Main Process remains the session authority.
+// No URL, password, owner scope or bearer is accepted.
+
+async function receptionResult(channel, expectedStatus) {
+
+  const result = await invoke(channel);
+
+  if (result?.success === true &&
+      result.status === expectedStatus) {
+
+    return Object.freeze({
+
+      ...result,
+
+      httpStatus:200
+    });
+  }
+
+  const invalid = result?.success === false && [
+    "SESSION_REQUIRED",
+    "SESSION_INVALID",
+    "OWNER_SESSION_INVALID",
+    "SESSION_EXPIRED"
+  ].includes(result.status);
+
+  return Object.freeze({
+
+    success:false,
+
+    status:invalid
+      ? "SESSION_INVALID"
+      : "SESSION_UNAVAILABLE",
+
+    httpStatus:invalid ? 401 : 503
+  });
+}
+
+const receptionValidate = (...args) => {
+
+  if (args.length !== 0) {
+
+    return Promise.resolve({
+
+      success:false,
+
+      status:"INVALID_REQUEST",
+
+      httpStatus:400
+    });
+  }
+
+  return receptionResult(
+
+    CHANNELS.VERIFY,
+
+    "OWNER_SESSION_VALID"
+  );
+};
+
+const receptionTouch = (...args) => {
+
+  if (args.length !== 0) {
+
+    return Promise.resolve({
+
+      success:false,
+
+      status:"INVALID_REQUEST",
+
+      httpStatus:400
+    });
+  }
+
+  return receptionResult(
+
+    CHANNELS.TOUCH,
+
+    "OWNER_SESSION_RENEWED"
+  );
+};
+
+const receptionLogout = (...args) => {
+
+  if (args.length !== 0) {
+
+    return Promise.resolve({
+
+      success:false,
+
+      status:"INVALID_REQUEST",
+
+      httpStatus:400
+    });
+  }
+
+  return receptionResult(
+
+    CHANNELS.LOGOUT,
+
+    "OWNER_LOGGED_OUT"
+  );
+};
+
+contextBridge.exposeInMainWorld(
+
+  "paisaruleNativeReception",
+
+  Object.freeze({
+
+    validate:receptionValidate,
+
+    verifySession:receptionValidate,
+
+    validateSession:receptionValidate,
+
+    touch:receptionTouch,
+
+    touchSession:receptionTouch,
+
+    logout:receptionLogout,
+
+    logoutSession:receptionLogout
+  })
+);
+
+/* PAISARULE_NATIVE_ACCOUNT_R165_BEGIN */
+
+contextBridge.exposeInMainWorld(
+
+  "paisaruleNativeAccount",
+
+  Object.freeze({
+
+    requestRecovery: input =>
+
+      ipcRenderer.invoke(
+        "paisarule:account:recovery-request",
+        input
+      ),
+
+    verifyRecovery: input =>
+
+      ipcRenderer.invoke(
+        "paisarule:account:recovery-verify",
+        input
+      ),
+
+    resetPassword: input =>
+
+      ipcRenderer.invoke(
+        "paisarule:account:recovery-reset",
+        input
+      ),
+
+    checkUsername: username =>
+
+      ipcRenderer.invoke(
+        "paisarule:account:registration-username",
+        username
+      ),
+
+    createRegistrationIntent: input =>
+
+      ipcRenderer.invoke(
+        "paisarule:account:registration-intent",
+        input
+      ),
+
+    sendRegistrationOtp: (input,reference) =>
+
+      ipcRenderer.invoke(
+        "paisarule:account:registration-send",
+        input,
+        reference
+      ),
+
+    verifyRegistrationOtp: (input,reference) =>
+
+      ipcRenderer.invoke(
+        "paisarule:account:registration-verify",
+        input,
+        reference
+      )
+  })
+);
+
+/* PAISARULE_NATIVE_ACCOUNT_R165_END */
+
+// PAISARULE R182: local recovery cancellation only.
+
+contextBridge.exposeInMainWorld(
+
+  "paisaruleNativeRecoveryLifecycle",
+
+  Object.freeze({
+
+    cancelRecovery: (...args) => {
+
+      if (args.length !== 0) {
+
+        return Promise.resolve({
+
+          code:400,
+
+          data:{
+
+            success:false,
+
+            status:"INVALID_ACCOUNT_ARGUMENTS"
+          }
+        });
+      }
+
+      return ipcRenderer.invoke(
+
+        "paisarule:account:recovery-cancel"
+      );
+    }
+  })
+);
+
+// PAISARULE_R198T3_SAVED_ACCOUNTS_BRIDGE
+
+contextBridge.exposeInMainWorld(
+  "paisaruleNativeSavedAccounts",
+  Object.freeze({
+
+    list: (...args) => {
+
+      if (args.length !== 0) {
+        return Promise.resolve(
+          failure("IPC_INVALID_ARGUMENTS")
+        );
+      }
+
+      return invoke(
+        "paisarule:cloud:saved-list"
+      );
+    },
+
+    rememberAndLogin: (...args) => {
+
+      const input = args[0];
+
+      if (
+        args.length !== 1 ||
+        !input ||
+        typeof input !== "object" ||
+        Array.isArray(input) ||
+        Object.keys(input).sort().join(",") !==
+          "consent,password,username" ||
+        input.consent !== true ||
+        typeof input.username !== "string" ||
+        typeof input.password !== "string" ||
+        input.username.length > 128 ||
+        input.password.length > 128
+      ) {
+        return Promise.resolve(
+          failure("IPC_INVALID_ARGUMENTS")
+        );
+      }
+
+      return invoke(
+        "paisarule:cloud:saved-remember-login",
+        {
+          username:input.username,
+          password:input.password,
+          consent:true
+        }
+      );
+    },
+
+    loginSaved: (...args) => {
+
+      if (
+        args.length !== 1 ||
+        typeof args[0] !== "string" ||
+        !/^[a-f0-9]{64}$/.test(args[0])
+      ) {
+        return Promise.resolve(
+          failure("IPC_INVALID_ARGUMENTS")
+        );
+      }
+
+      return invoke(
+        "paisarule:cloud:saved-select-login",
+        args[0]
+      );
+    },
+
+    remove: (...args) => {
+
+      if (
+        args.length !== 1 ||
+        typeof args[0] !== "string" ||
+        !/^[a-f0-9]{64}$/.test(args[0])
+      ) {
+        return Promise.resolve(
+          failure("IPC_INVALID_ARGUMENTS")
+        );
+      }
+
+      return invoke(
+        "paisarule:cloud:saved-remove",
+        args[0]
+      );
+    }
+  })
+);

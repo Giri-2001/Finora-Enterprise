@@ -1,3 +1,6 @@
+import GlobalLoadingOverlay from "../../common/feedback/GlobalLoadingOverlay";
+import { loadCloudGoldStudioCustody, releaseCloudGoldFromStudio } from "../../../storage/adapters/paisaruleGoldStudioAuthority.D521";
+import { requireCollectionCloudScope, assertCollectionCloudScope } from "../../../storage/adapters/paisaruleCollectionRefresh.D521";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -104,25 +107,13 @@ import {
   stopFinoraProcessing,
 } from "../../common/feedback/finoraProcessing.service";
 
-import {
-  hydrateCustomersFromStorage,
-  clearCustomerCache,
-} from "../../../store/customers/customer.store";
+import { customerService } from "../../../services/customer/customerService";
 
-import { fetchLoans } from "../../../services/loan/loanService";
+import { readAccountsCloudLoans as fetchLoans } from "../../../services/accounts/accountsCloudLoanReader";
 
-import {
-  loadPersistedGoldStorageState,
-  releasePersistedGoldStorage,
-} from "../../../services/gold-loan/goldCustodyPersistenceService";
+
 
 import { getSession } from "../../../store/authStore";
-
-import {
-  resolveBusinessDate,
-} from "../../../services/business/businessDateService";
-
-import { findCurrentGoldStorageByLoanId } from "../../../services/gold-loan/goldStorageService";
 
 import { storageManager } from "../../../storage/storageManager";
 
@@ -229,6 +220,8 @@ function createCollectionStudioThemeVariables(
 // ============================================================
 
 export interface CollectionLoanRecord {
+  maturityDate: string;
+  maturityInterestOnly: boolean;
   id: string;
 
   loanNumber: string;
@@ -427,7 +420,64 @@ function isCollectionEligibleCustomer(customer: CustomerProfile): boolean {
 // ============================================================
 
 function mapLoanToCollectionLoan(loan: Loan): CollectionLoanRecord {
+  const contract=loan as unknown as {
+    interestType?: unknown;
+    schedule?: unknown;
+    emiSchedule?: unknown;
+    installments?: unknown;
+  };
+
+  const schedules=[
+    contract.schedule,
+    contract.emiSchedule,
+    contract.installments
+  ].filter(Array.isArray);
+
+  let maturityDate="";
+
+  if(schedules.length===1){
+
+    const rows=schedules[0] as unknown[];
+
+    const dates=rows.map(row=>{
+
+      if(!row || typeof row!=="object"){
+        return "";
+      }
+
+      const value=(row as {
+        dueDate?: unknown
+      }).dueDate;
+
+      if(typeof value!=="string"){
+        return "";
+      }
+
+      const date=value.slice(0,10);
+
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){
+        return "";
+      }
+
+      const parsed=new Date(
+        date+"T00:00:00.000Z"
+      );
+
+      return Number.isFinite(parsed.getTime()) &&
+        parsed.toISOString().slice(0,10)===date
+          ? date
+          : "";
+    });
+
+    if(dates.length>0 && dates.every(Boolean)){
+      maturityDate=dates.sort()[dates.length-1];
+    }
+  }
+
   return {
+    maturityDate,
+    maturityInterestOnly:
+      contract.interestType==="interestOnly",
     id: loan.id,
 
     loanNumber: loan.loanNumber || loan.id,
@@ -564,14 +614,9 @@ export default function CollectionStudioPage() {
   // ERP BUSINESS DATE
   // ==========================================================
 
-  const authenticatedSession =
-    getSession();
-
-  const activeBusinessDate =
-    resolveBusinessDate(
-      authenticatedSession
-        ?.businessDate,
-    ) ?? "";
+  // Date defaults are supplied by the authenticated
+  // server context in PaymentDetails.
+  const activeBusinessDate = "";
 
   // ==========================================================
   // FINORA THEME ENGINE
@@ -816,63 +861,8 @@ export default function CollectionStudioPage() {
         // RESTORE AUTHENTICATED STORAGE MODE
         // ------------------------------------------------------
 
-        const storageMode = getAuthenticatedStorageMode();
-
-        // C121-R13-R6: Reuse an already authenticated,
-        // initialized and READY storage context.
-        // Never bypass an unavailable USB or tenant transition.
-        const activeConfiguration = storageManager.getConfiguration();
-
-        const reuseActiveStorage =
-          storageManager.isInitialized() &&
-          activeConfiguration.storageMode === storageMode &&
-          Boolean(
-            activeConfiguration.ownerId &&
-              activeConfiguration.businessId &&
-              activeConfiguration.branchId,
-          );
-
-        if (reuseActiveStorage) {
-          const revision = storageManager.getLifecycleRevision();
-          const status = await storageManager.getStatus();
-
-          if (cancelled) {
-            return;
-          }
-
-          const currentConfiguration = storageManager.getConfiguration();
-
-          if (
-            storageManager.getLifecycleRevision() !== revision ||
-            currentConfiguration.storageMode !== storageMode ||
-            currentConfiguration.ownerId !== activeConfiguration.ownerId ||
-            currentConfiguration.businessId !== activeConfiguration.businessId ||
-            currentConfiguration.branchId !== activeConfiguration.branchId ||
-            currentConfiguration.dataContext !== activeConfiguration.dataContext ||
-            currentConfiguration.demoId !== activeConfiguration.demoId
-          ) {
-            throw new Error(
-              "Collection storage context changed during initialization.",
-            );
-          }
-
-          if (String(status.availability).toUpperCase() !== "READY") {
-            throw new Error(
-              status.message ??
-                "Authenticated collection storage is not ready.",
-            );
-          }
-        } else {
-          const storageResult =
-            await storageManager.selectStorageMode(storageMode);
-
-          if (!storageResult.success) {
-            throw new Error(
-              storageResult.error ??
-                `Unable to restore FINORA ${storageMode} storage.`,
-            );
-          }
-        }
+        const verifiedCloudScope =
+          requireCollectionCloudScope();
 
         if (cancelled) {
           return;
@@ -882,13 +872,41 @@ export default function CollectionStudioPage() {
         // CLEAR ONLY IN-MEMORY CUSTOMER CACHE
         // ------------------------------------------------------
 
-        clearCustomerCache();
+        assertCollectionCloudScope(verifiedCloudScope);
 
         // ------------------------------------------------------
         // HYDRATE AUTHORITATIVE CUSTOMER DATA
         // ------------------------------------------------------
 
-        const customers = await hydrateCustomersFromStorage();
+        // PAISARULE T154-R159
+        // CustomerService returns StorageResult<CustomerProfile[]>.
+        // Unwrap only a successful authoritative response.
+
+        const customerResult =
+          await customerService.getAll();
+
+        assertCollectionCloudScope(verifiedCloudScope);
+
+        if (!customerResult || customerResult.success !== true) {
+          throw new Error(
+            "CLOUD_CUSTOMER_SERVICE_READ_FAILED"
+          );
+        }
+
+        if (!Array.isArray(customerResult.data)) {
+          throw new Error(
+            "CLOUD_CUSTOMER_READ_INVALID"
+          );
+        }
+
+        const customers = customerResult.data;
+
+        assertCollectionCloudScope(verifiedCloudScope);
+
+        console.info(
+          "PAISARULE_COLLECTION_CUSTOMER_READ_PASS",
+          customers.length
+        );
 
         if (cancelled) {
           return;
@@ -899,6 +917,13 @@ export default function CollectionStudioPage() {
         // ------------------------------------------------------
 
         const loans = await fetchLoans();
+        assertCollectionCloudScope(verifiedCloudScope);
+
+        console.info(
+          "PAISARULE_COLLECTION_LOAN_READ_PASS",
+          loans.length
+        );
+
 
         if (cancelled) {
           return;
@@ -913,28 +938,30 @@ export default function CollectionStudioPage() {
         const activeGoldCustodyMap: Record<string, GoldStorageSearchResult> =
           {};
 
-        const goldStorageResult = await loadPersistedGoldStorageState();
+        
+const cloudGoldCustody =
+          await loadCloudGoldStudioCustody();
 
-        if (goldStorageResult.success && goldStorageResult.state) {
-          for (const loan of loans) {
-            const activeCustody = findCurrentGoldStorageByLoanId(
-              goldStorageResult.state,
-              loan.id,
+        assertCollectionCloudScope(
+          verifiedCloudScope
+        );
+
+        for (const loan of loans) {
+
+          const activeCustody =
+            cloudGoldCustody.active.get(loan.id);
+
+          if (activeCustody) {
+
+            activeGoldCustodyLoanIds.add(
+              loan.id
             );
 
-            if (activeCustody) {
-              activeGoldCustodyLoanIds.add(loan.id);
-
-              activeGoldCustodyMap[loan.id] = activeCustody;
-            }
+            activeGoldCustodyMap[loan.id] =
+              activeCustody;
           }
-        } else {
-          console.warn(
-            "FINORA COLLECTION GOLD CUSTODY LOAD WARNING:",
-            goldStorageResult.error ??
-              "Unable to load active Gold custody state.",
-          );
         }
+
 
         if (cancelled) {
           return;
@@ -990,6 +1017,11 @@ export default function CollectionStudioPage() {
         }
 
         setActiveGoldCustodyByLoanId(activeGoldCustodyMap);
+
+        console.info(
+          "PAISARULE_COLLECTION_ELIGIBLE_CUSTOMERS",
+          eligibleCustomers.length
+        );
 
         setCollectionCustomers(eligibleCustomers);
 
@@ -1257,7 +1289,15 @@ export default function CollectionStudioPage() {
       }
 
       brandPreserveNextSyncRef.current = false;
-      return authoritative;
+
+      return {
+        ...authoritative,
+        receiptDate:
+          previous.loanId===authoritative.loanId &&
+          previous.customerId===authoritative.customerId
+            ? previous.receiptDate
+            : ""
+      };
     });
 
     // Brand workspace is ready after the updated loan
@@ -1346,7 +1386,7 @@ export default function CollectionStudioPage() {
     setGoldReleaseError("");
 
     try {
-      const releaseResult = await releasePersistedGoldStorage({
+      const releaseResult = await releaseCloudGoldFromStudio({
         allocationId: custody.allocationId,
 
         loanId: loan.id,
@@ -1481,17 +1521,7 @@ export default function CollectionStudioPage() {
   if (loading) {
     return (
       <main style={pageThemeStyle}>
-        <div style={responsivePageInnerStyle}>
-          <section style={collectionStudioStyles.emptyState}>
-            <strong style={collectionStudioStyles.emptyStateTitle}>
-              Loading Collection Studio
-            </strong>
-
-            <span style={collectionStudioStyles.emptyStateMessage}>
-              Loading collection-ready customers and loans.
-            </span>
-          </section>
-        </div>
+        <GlobalLoadingOverlay message="Loading Collections..." />
       </main>
     );
   }
@@ -1996,6 +2026,13 @@ export default function CollectionStudioPage() {
 
             <div style={responsivePaymentDetailsSectionStyle}>
               <CollectionEntry
+                maturityRequired={
+                  selectedLoan?.id===reviewData.loanId &&
+                  selectedLoan.maturityInterestOnly &&
+                  !!selectedLoan.maturityDate &&
+                  String(reviewData.receiptDate).slice(0,10)>
+                    selectedLoan.maturityDate
+                }
                 middleSlot={<CollectionSystemGenerated />}
                 onRefreshReadyChange={(key, ready) => {
                   setCollectionRefresh((previous) =>
@@ -2012,7 +2049,16 @@ export default function CollectionStudioPage() {
             ================================================== */}
 
             <section style={responsivePaymentDetailsSectionStyle}>
-              <PaymentDetails refreshReady={collectionRefreshReady} />
+              <PaymentDetails
+                refreshReady={collectionRefreshReady}
+                maturityRequired={
+                  selectedLoan?.id===reviewData.loanId &&
+                  selectedLoan.maturityInterestOnly &&
+                  !!selectedLoan.maturityDate &&
+                  String(reviewData.receiptDate).slice(0,10)>
+                    selectedLoan.maturityDate
+                }
+              />
             </section>
           </section>
 
@@ -2027,7 +2073,12 @@ export default function CollectionStudioPage() {
 
             <div style={collectionStudioStyles.loanDocumentsColumn}>
               {selectedLoan ? (
-                <LoanDocuments documents={selectedLoan.documents} />
+                <LoanDocuments
+                  key={selectedLoan.id}
+                  documents={selectedLoan.documents}
+                  loanId={selectedLoan.id}
+                  customerId={selectedCustomer?.id ?? ""}
+                />
               ) : (
                 <section style={collectionStudioStyles.emptyState}>
                   <strong style={collectionStudioStyles.emptyStateTitle}>

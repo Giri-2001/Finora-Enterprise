@@ -15,7 +15,8 @@ const ROUTES = new Set([
   "/owner/settings/profile",
   "/owner/settings/numbering",
   "/owner/settings/gold-storage",
-  "/owner/settings/gold-custody"
+  "/owner/settings/gold-custody",
+  "/owner/settings/gold-custody/release"
 ]);
 
 const BODY_HASH_HEADER =
@@ -81,6 +82,10 @@ function createSettingsGatewayVerifier({
       (
         req.url === "/owner/settings/gold-custody" &&
         req.method !== "GET"
+      ) ||
+      (
+        req.url === "/owner/settings/gold-custody/release" &&
+        req.method !== "PUT"
       )
     ) {
       return false;

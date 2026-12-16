@@ -1,4 +1,4 @@
-import { formatFinoraDate, formatFinoraDateTime } from "../../../../shared/finoraDateTimeDisplay";
+import { formatFinoraDate } from "../../../../shared/finoraDateTimeDisplay";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -23,6 +23,10 @@ import { formatFinoraDate, formatFinoraDateTime } from "../../../../shared/finor
 // ============================================================
 
 import type { CSSProperties } from "react";
+
+import {
+  getVerifiedAllocationEvidence
+} from "../CollectionAllocationEvidence.D521";
 
 import type { CollectionReviewData } from "../CollectionReviewData";
 
@@ -115,10 +119,52 @@ function formatDate(value: string | undefined): string {
   return result === "\u2014" ? "--" : result;
 }
 
-function formatDateTime(value: string | undefined): string {
-  if (!value) return "--";
-  const result = formatFinoraDateTime(value);
-  return result === "\u2014" ? "--" : result;
+function formatPaisaruleServerTimestamp(
+    value: unknown
+): string {
+
+    if (
+        typeof value !== "string" ||
+        !/(?:Z|[+-][0-9]{2}:?[0-9]{2})$/i.test(value)
+    ) {
+        return "Not available";
+    }
+
+    const date = new Date(value);
+
+    if (!Number.isFinite(date.getTime())) {
+        return "Not available";
+    }
+
+    const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        calendar: "gregory",
+        numberingSystem: "latn",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h12"
+    }).formatToParts(date);
+
+    const get = (type: string) =>
+        parts.find(part => part.type === type)?.value ?? "";
+
+    const day = get("day");
+    const month = get("month");
+    const year = get("year");
+    const hour = get("hour").padStart(2,"0");
+    const minute = get("minute");
+    const period = get("dayPeriod").toUpperCase();
+    const weekday = get("weekday").toUpperCase();
+
+    return (
+        day + "-" + month + "-" + year +
+        " : " + hour + ":" + minute + " " + period +
+        " : " + weekday
+    );
 }
 
 function getCollectionType(collection: CollectionReviewData): string {
@@ -175,9 +221,49 @@ export default function ViewCollectionDetails({
     "--finora-theme-success-soft": theme.colors.status.successSoft,
   };
 
+  // PAISARULE_R199B_R88F5D
+  // Native or reconstructed evidence must pass
+  // the same financial reconciliation boundary.
+  const allocation =
+    getVerifiedAllocationEvidence(collection);
+
+  const hasNoExplicitSelection =
+    Array.isArray(collection.selectedEmiNumbers) &&
+    collection.selectedEmiNumbers.length === 0;
+
+  
+
+  function sumAllocation(
+    field:
+      | "scheduledAmount"
+      | "emiRemaining"
+      | "penaltyRemaining"
+  ): number {
+
+    return (
+      allocation?.allocations.reduce(
+        (total, row) =>
+          total + Math.round(row[field] * 100),
+        0
+      ) ?? 0
+    ) / 100;
+  }
+
+  function formatAllocationMoney(
+    value: number
+  ): string {
+
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2
+    }).format(value);
+  }
+
   const selectedEmis = collection.selectedEmiNumbers?.length
     ? collection.selectedEmiNumbers.join(", ")
-    : "--";
+    : "No EMI selected";
 
   return (
     <main
@@ -240,25 +326,19 @@ export default function ViewCollectionDetails({
             >
               <Info label="Loan Number" value={displayPaisaruleCollectionIdentity(collection.loanNumber)} />
 
-              <Info label="Loan ID" value={collection.loanId} />
+              <Info label="Loan Date" value={formatDate(collection.loanDate)} />
 
               <Info
                 label="Original Principal"
-                value={formatCurrency(collection.loanAmount)}
+                value={typeof collection.loanAmount === "number" && collection.loanAmount > 0 ? formatCurrency(collection.loanAmount) : "Not recorded"}
               />
 
               <Info
                 label="Interest Rate"
-                value={`${safeNumber(collection.loanInterestRate)}%`}
+                value={typeof collection.loanInterestRate === "number" && Number.isFinite(collection.loanInterestRate) ? `${collection.loanInterestRate}%` : "Not recorded"}
               />
 
-              <Info label="Loan Date" value={formatDate(collection.loanDate)} />
 
-              <Info
-                label="Recorded Outstanding"
-                value={formatCurrency(collection.outstandingBalance)}
-                amount
-              />
             </div>
           </section>
 
@@ -275,7 +355,7 @@ export default function ViewCollectionDetails({
                 amount
               />
 
-              <Info label="Payment Method" value={collection.paymentMethod} />
+              <Info label="Payment Method" value={collection.paymentMethod?.toUpperCase()} />
 
               <Info
                 label="Reference Number"
@@ -312,20 +392,70 @@ export default function ViewCollectionDetails({
             >
               <Info label="Selected EMI Numbers" value={selectedEmis} />
 
-              <Info
-                label="Selected EMI Amount"
-                value={formatCurrency(collection.selectedEmiAmount)}
-              />
+              {allocation && (
+                <>
+                  <Info
+                    label="Allocated EMI Numbers"
+                    value={allocation.allocatedEmiNumbers
+                      .map(number =>
+                        String(number).padStart(2, "0")
+                      )
+                      .join(", ")}
+                  />
+
+                  <Info
+                    label="Allocated EMI Scheduled Amount"
+                    value={formatAllocationMoney(
+                      sumAllocation("scheduledAmount")
+                    )}
+                  />
+                </>
+              )}
 
               <Info
-                label="Today Due"
-                value={formatCurrency(collection.todayDue)}
+                label="Selected EMI Scheduled Amount"
+                value={
+                  collection.receiptSnapshot?.scheduleAvailable &&
+                  collection.selectedEmiNumbers?.length &&
+                  collection.selectedEmiNumbers.every(number =>
+                    collection.receiptSnapshot?.installments.some(row =>
+                      row.number === number &&
+                      Number.isFinite(row.amount)
+                    )
+                  )
+                    ? formatCurrency(
+                        collection.receiptSnapshot.installments
+                          .filter(row =>
+                            collection.selectedEmiNumbers?.includes(row.number)
+                          )
+                          .reduce((total,row)=>total+row.amount,0)
+                      )
+                    : (hasNoExplicitSelection ? "Not applicable" : "Not recorded")
+                }
               />
 
-              <Info
-                label="Previous Due"
-                value={formatCurrency(collection.previousDue)}
-              />
+              
+
+              
+
+              {allocation && (
+                <>
+                  <Info
+                    label="Future Due (Allocated, Before Payment)"
+                    value={formatAllocationMoney(
+                      allocation.futureDueBefore
+                    )}
+                  />
+
+                  <Info
+                    label="Remaining Allocated Payable"
+                    value={formatAllocationMoney(
+                      sumAllocation("emiRemaining") +
+                      sumAllocation("penaltyRemaining")
+                    )}
+                  />
+                </>
+              )}
             </div>
           </section>
 
@@ -337,13 +467,56 @@ export default function ViewCollectionDetails({
               style={infoGridStyle}
             >
               <Info
-                label="Penalty"
+                label="Penalty Received"
                 value={formatCurrency(collection.penaltyAmount)}
               />
+
+              {allocation && (
+                <Info
+                  label="Remaining Allocated Penalty"
+                  value={formatAllocationMoney(
+                    sumAllocation("penaltyRemaining")
+                  )}
+                />
+              )}
 
               <Info
                 label="Discount"
                 value={formatCurrency(collection.discountAmount)}
+              />
+
+              <Info
+                label="EMI Waiver"
+                value={
+                  typeof collection.emiWaiverAmount === "number" &&
+                  typeof collection.penaltyWaiverAmount === "number" &&
+                  Number.isFinite(collection.emiWaiverAmount) &&
+                  Number.isFinite(collection.penaltyWaiverAmount) &&
+                  collection.emiWaiverAmount >= 0 &&
+                  collection.penaltyWaiverAmount >= 0 &&
+                  Math.round(collection.emiWaiverAmount * 100) +
+                    Math.round(collection.penaltyWaiverAmount * 100) ===
+                    Math.round(collection.discountAmount * 100)
+                    ? formatCurrency(collection.emiWaiverAmount)
+                    : "Not recorded"
+                }
+              />
+
+              <Info
+                label="Penalty Waiver"
+                value={
+                  typeof collection.emiWaiverAmount === "number" &&
+                  typeof collection.penaltyWaiverAmount === "number" &&
+                  Number.isFinite(collection.emiWaiverAmount) &&
+                  Number.isFinite(collection.penaltyWaiverAmount) &&
+                  collection.emiWaiverAmount >= 0 &&
+                  collection.penaltyWaiverAmount >= 0 &&
+                  Math.round(collection.emiWaiverAmount * 100) +
+                    Math.round(collection.penaltyWaiverAmount * 100) ===
+                    Math.round(collection.discountAmount * 100)
+                    ? formatCurrency(collection.penaltyWaiverAmount)
+                    : "Not recorded"
+                }
               />
 
               <Info
@@ -375,33 +548,29 @@ export default function ViewCollectionDetails({
 
 
               <Info
-                label="Updated At"
-                value={formatDate(collection.receiptDate)}
+                label="Updated At" value={formatPaisaruleServerTimestamp(collection.updatedAt)}
               />
               <Info
                 label="Generated At"
-                value={formatDateTime(collection.createdAt)}
+                value={formatPaisaruleServerTimestamp(collection.createdAt)}
               />
             </div>
           </section>
 
-          <section style={sectionStyle}>
-            <h2 style={sectionTitleStyle}>Payment Reference</h2>
-
-            <div style={remarksStyle}>
-              {collection.paymentReference?.trim()
-                ? collection.paymentReference
-                : "No payment reference recorded."}
-            </div>
-          </section>
+          
         </div>
       </div>
       <div style={lowerSectionSpacingStyle}>
-        <LoanDocuments documents={loanDocuments} />
+        <LoanDocuments documents={loanDocuments} loanId={collection?.loanId ?? ""} customerId={collection?.customerId ?? ""} />
       </div>
 
       <div style={lowerSectionSpacingStyle}>
-        <CollectionEmiSchedule loanId={collection.loanId} />
+        <CollectionEmiSchedule
+          key={collection.receiptNumber}
+          loanId={collection.loanId}
+          receiptSnapshot={collection.receiptSnapshot}
+          historical
+        />
       </div>
 
       <div style={lowerSectionSpacingStyle}>

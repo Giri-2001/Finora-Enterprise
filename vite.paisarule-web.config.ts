@@ -2,6 +2,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  define: {
+    "import.meta.env.VITE_PAISARULE_WEB_ONLY": JSON.stringify("1"),
+  },
   publicDir: "paisarule-website/public",
   base: "/",
 
@@ -12,7 +15,7 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        main: "index.html",
+        main: "index.paisarule-web.html",
       },
     },
   },

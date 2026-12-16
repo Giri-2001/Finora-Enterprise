@@ -191,7 +191,7 @@ export const PREVIEW_LIMIT = 10;
 ========================================================== */
 
 export const ACCEPTED_TYPES =
-  "image/jpeg,image/png,image/webp,image/gif,application/pdf";
+  "image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf";
 
 /* ==========================================================
    CATEGORY DEFINITIONS
@@ -290,7 +290,7 @@ export function getItemType(file: File): DocumentsStudioItemType | null {
     return "pdf";
   }
 
-  if (file.type.startsWith("image/")) {
+  if (["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
     return "image";
   }
 

@@ -304,6 +304,36 @@ export function createCloudLoanExplicitSave(
     }
   }
 
+  async function removeDocument(mediaId: string) {
+
+    if (busy || closed) {
+      throw Error("LOAN_RECOVERY_BUSY_OR_CLOSED");
+    }
+
+    busy = true;
+
+    try {
+
+      const result =
+        await controller.removeDocument(mediaId);
+
+      if (
+        closed ||
+        !result.synchronized ||
+        !result.draft ||
+        result.recoveryRequired
+      ) {
+        throw Error("DOCUMENT_REMOVE_NOT_CONFIRMED");
+      }
+
+      return result;
+
+    } finally {
+
+      busy = false;
+    }
+  }
+
   function snapshot() {
 
     if (closed) {
@@ -322,6 +352,8 @@ export function createCloudLoanExplicitSave(
     resume,
 
     reconcile,
+
+    removeDocument,
 
     snapshot,
 

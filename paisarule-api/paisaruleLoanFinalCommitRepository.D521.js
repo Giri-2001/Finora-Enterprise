@@ -252,6 +252,11 @@ function createLoanFinalCommitRepository({
               AND business_id=$2
               AND branch_id=$3
               AND draft_id=$4
+              AND NOT (
+                  status='ABORTED'
+                  AND loan_id IS NULL
+                  AND reconciliation_required=FALSE
+              )
             ORDER BY media_id
             FOR UPDATE
         `,[...tenant,input.draftId]);

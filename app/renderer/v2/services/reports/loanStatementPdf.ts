@@ -1,3 +1,4 @@
+import { getPaisaruleServerGeneratedAt } from "./paisaruleServerClock";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -66,7 +67,7 @@ import type {
 import {
   addFinoraPdfFooters,
   createFinoraPdf,
-  getReportGeneratedAt,
+
   downloadFinoraPdf,
   printFinoraPdf,
   shareFinoraPdf,
@@ -366,137 +367,66 @@ interface PdfTableColumn {
 // TABLE HEADER
 // ============================================================
 
-function drawTableHeader(
-  document: jsPDF,
-
-  columns: PdfTableColumn[],
-
-  currentY: number,
-): number {
-  const rowHeight = 8;
-
-  let x = PAGE_MARGIN_X;
-
-  document.setFillColor(240, 242, 245);
-
-  document.rect(
-    PAGE_MARGIN_X,
-    currentY,
-    getPageContentWidth(document),
-    rowHeight,
-    "F",
-  );
-
-  document.setFont("helvetica", "bold");
-
+// R186B: proportional columns, consistent 7pt text and wrapped rows.
+function tableCells(document: jsPDF, columns: PdfTableColumn[], values: string[], header: boolean) {
+  document.setFont("helvetica", header ? "bold" : "normal");
   document.setFontSize(7);
-
-  document.setTextColor(60);
-
-  columns.forEach((column) => {
-    const align = column.align ?? "left";
-
-    const textX =
-      align === "right"
-        ? x + column.width - 2
-        : align === "center"
-          ? x + column.width / 2
-          : x + 2;
-
-    document.text(column.label, textX, currentY + 5, {
-      align,
-    });
-
-    x += column.width;
+  const total = columns.reduce((sum, column) => sum + column.width, 0);
+  return columns.map((column, index) => {
+    const width = column.width * getPageContentWidth(document) / total;
+    const lines = document.splitTextToSize(values[index] ?? "--", width - 4) as string[];
+    return { width, lines, align: column.align ?? "left" };
   });
-
-  document.setTextColor(0);
-
-  return currentY + rowHeight;
 }
-
-// ============================================================
-// TABLE ROW
-// ============================================================
-
-function drawTableRow(
-  document: jsPDF,
-
-  columns: PdfTableColumn[],
-
-  values: string[],
-
-  currentY: number,
-
-  rowHeight = 8,
-  rowTone: "default" | "pending" | "paid" = "default",
-): number {
+function tableHeight(cells: ReturnType<typeof tableCells>): number {
+  return Math.max(8, 4 + Math.max(...cells.map(cell => cell.lines.length)) * 3.5);
+}
+function drawCells(document: jsPDF, cells: ReturnType<typeof tableCells>, y: number): void {
   let x = PAGE_MARGIN_X;
-
-  // FINORA_C80_B23_C2_C8_B_CONDITIONAL_COLORS
-  // FINORA_C80_B23_C2_C9_PAID_GREEN
-  // Status colors apply only when an EMI caller passes a row tone.
-  if (rowTone === "pending" || rowTone === "paid") {
-    if (rowTone === "pending") {
-      document.setFillColor(255, 239, 240);
-    } else {
-      document.setFillColor(240, 250, 245);
-    }
-
-    document.rect(
-      PAGE_MARGIN_X,
-      currentY,
-      getPageContentWidth(document),
-      rowHeight,
-      "F",
-    );
+  for (const cell of cells) {
+    const textX = cell.align === "right" ? x + cell.width - 2 : cell.align === "center" ? x + cell.width / 2 : x + 2;
+    cell.lines.forEach((line, index) => document.text(line, textX, y + 4.5 + index * 3.5, {align: cell.align}));
+    x += cell.width;
   }
-
-  document.setDrawColor(225);
-
-  document.line(
-    PAGE_MARGIN_X,
-    currentY + rowHeight,
-    document.internal.pageSize.getWidth() - PAGE_MARGIN_X,
-    currentY + rowHeight,
-  );
-
-  document.setFont("helvetica", "normal");
-
+}
+function drawTableHeader(document: jsPDF, columns: PdfTableColumn[], currentY: number): number {
+  const cells = tableCells(document, columns, columns.map(column => column.label), true);
+  const height = tableHeight(cells);
+  const y = ensurePageSpace(document, currentY, height + 8);
+  document.setFont("helvetica", "bold");
   document.setFontSize(7);
-
-  if (rowTone === "pending") {
-    document.setTextColor(145, 32, 43);
-  } else if (rowTone === "paid") {
-    document.setTextColor(35, 120, 80);
-  } else {
-    document.setTextColor(35);
-  }
-
-  columns.forEach((column, index) => {
-    const align = column.align ?? "left";
-
-    const rawValue = values[index] ?? "--";
-
-    const text = document.splitTextToSize(rawValue, column.width - 4)[0] ?? "";
-
-    const textX =
-      align === "right"
-        ? x + column.width - 2
-        : align === "center"
-          ? x + column.width / 2
-          : x + 2;
-
-    document.text(text, textX, currentY + 5, {
-      align,
-    });
-
-    x += column.width;
-  });
-
+  document.setFillColor(240,242,245);
+  document.rect(PAGE_MARGIN_X, y, getPageContentWidth(document), height, "F");
+  document.setTextColor(60);
+  drawCells(document, cells, y);
   document.setTextColor(0);
-
-  return currentY + rowHeight;
+  return y + height;
+}
+function drawTableRow(document: jsPDF, columns: PdfTableColumn[], values: string[], currentY: number, rowHeight = 8,
+  rowTone: "default" | "pending" | "paid" = "default"): number {
+  const cells = tableCells(document, columns, values, false);
+  const height = Math.max(rowHeight, tableHeight(cells));
+  let y = currentY;
+  const bottom = document.internal.pageSize.getHeight() - PAGE_BOTTOM_RESERVED;
+  if (y + height > bottom) {
+    y = drawTableHeader(document, columns, addContinuationPage(document));
+  }
+  if (y + height > bottom) throw new Error("REPORT_ROW_EXCEEDS_PAGE_HEIGHT");
+  document.setFont("helvetica", "normal");
+  document.setFontSize(7);
+  if (rowTone !== "default") {
+    if (rowTone === "paid") document.setFillColor(240,250,245);
+    else document.setFillColor(255,239,240);
+    document.rect(PAGE_MARGIN_X, y, getPageContentWidth(document), height, "F");
+  }
+  if (rowTone === "paid") document.setTextColor(35,120,80);
+  else if (rowTone === "pending") document.setTextColor(145,32,43);
+  else document.setTextColor(35);
+  drawCells(document, cells, y);
+  document.setDrawColor(225);
+  document.line(PAGE_MARGIN_X, y + height, PAGE_MARGIN_X + getPageContentWidth(document), y + height);
+  document.setTextColor(0);
+  return y + height;
 }
 
 // ============================================================
@@ -573,19 +503,24 @@ function getFinancialMetrics(statement: LoanReportStatement): PdfMetric[] {
     },
 
     {
-      label: "Total Collected",
+      label: "Collected",
 
       value: formatMoney(statement.totalCollected),
     },
 
     {
-      label: "Total Discount",
+      label: "Late Fee Received (Included)",
+      value: formatMoney(statement.collections.reduce((sum, row) => sum + row.penaltyAmount, 0)),
+    },
+
+    {
+      label: "Discount",
 
       value: formatMoney(statement.totalDiscount),
     },
 
     {
-      label: "Settlement Adjustment",
+      label: "Adjustment",
 
       value: formatMoney(statement.settlementAdjustment),
     },
@@ -597,7 +532,7 @@ function getFinancialMetrics(statement: LoanReportStatement): PdfMetric[] {
     },
 
     {
-      label: "Collection Transactions",
+      label: "Collections",
 
       value: statement.collectionCount.toLocaleString("en-IN"),
     },
@@ -658,8 +593,7 @@ function drawEmiSchedule(
       label: "Receipt",
 
       width: 68,
-
-      align: "center",
+      align: "left",
     },
   ];
 
@@ -715,7 +649,7 @@ function drawEmiSchedule(
       8,
       safeText(installment.status).toUpperCase() === "PENDING"
         ? "pending"
-        : safeText(installment.status).toUpperCase() === "PAID"
+        : ["PAID", "OVERDUE PAID", "OVERDUE_PAID"].includes(safeText(installment.status).toUpperCase())
           ? "paid"
           : "default",
     );
@@ -745,13 +679,14 @@ function drawCollectionHistory(
     {
       label: "Receipt",
 
-      width: 66,
+      width: 55,
+      align: "left",
     },
 
     {
       label: "Mode",
 
-      width: 19,
+      width: 16,
 
       align: "center",
     },
@@ -759,7 +694,15 @@ function drawCollectionHistory(
     {
       label: "Collected",
 
-      width: 27,
+      width: 23,
+
+      align: "right",
+    },
+
+    {
+      label: "Late Fee",
+
+      width: 20,
 
       align: "right",
     },
@@ -767,7 +710,7 @@ function drawCollectionHistory(
     {
       label: "Discount",
 
-      width: 22,
+      width: 20,
 
       align: "right",
     },
@@ -804,7 +747,7 @@ function drawCollectionHistory(
     document.setFontSize(8);
 
     document.text(
-      "No collection transactions are stored for this loan.",
+      "No approved collections recorded.",
       PAGE_MARGIN_X,
       y,
     );
@@ -834,6 +777,8 @@ function drawCollectionHistory(
         safeText(collection.paymentMethod).toUpperCase(),
 
         formatMoney(collection.paymentAmount),
+
+        formatMoney(collection.penaltyAmount),
 
         formatMoney(collection.discountAmount),
 
@@ -1125,7 +1070,8 @@ export async function buildLoanStatementPdf(loanId: string): Promise<jsPDF> {
     ) ||
     "Unnamed Customer";
 
-  const generatedAt = getReportGeneratedAt();
+  const generatedAt = await getPaisaruleServerGeneratedAt();
+
 
   const document = createFinoraPdf({
     fileName: `PAISARULE_Loan_Statement_${displayPaisaruleReportId(statement.loanNumber)}.pdf`,
@@ -1183,6 +1129,7 @@ export async function buildLoanStatementPdf(loanId: string): Promise<jsPDF> {
   // ==========================================================
 
   drawFinalBalance(document, statement, y + 2);
+
 
   return document;
 }

@@ -597,6 +597,101 @@ export function createCloudLoanDraftController(
     return snapshot();
   }
 
+  async function removeDocument(mediaId: string) {
+
+    assertScope();
+
+    if (
+      busy ||
+      !record ||
+      pendingCreate ||
+      pendingSave ||
+      state !== "SYNCED" ||
+      record.mode !== "STANDARD" ||
+      record.status !== "UNFINISHED" ||
+      !UUID.test(mediaId)
+    ) {
+      throw Error("DOCUMENT_REMOVE_NOT_ALLOWED");
+    }
+
+    const before = clone(record);
+
+    const customerId = before.payload.customerId;
+
+    const manifest = before.payload.documents;
+
+    if (
+      typeof customerId !== "string" ||
+      !Array.isArray(manifest) ||
+      manifest.filter(
+        item => item?.mediaId === mediaId
+      ).length !== 1
+    ) {
+      throw Error("DOCUMENT_REMOVE_MANIFEST_MISMATCH");
+    }
+
+    const expectedPayload = snapshotPayload({
+      ...before.payload,
+      documents: manifest.filter(
+        item => item?.mediaId !== mediaId
+      )
+    });
+
+    // Reuse the existing reconciliation contract.
+    // Never automatically repeat the removal request.
+
+    pendingSave = {
+      draftId: before.draftId,
+      revision: before.revision,
+      currentStep: before.currentStep,
+      payload: expectedPayload
+    };
+
+    await execute("SAVING", async signal => {
+
+      const result =
+        await dependencies.transport.removeDocument({
+          draftId: before.draftId,
+          customerId,
+          mediaId,
+          expectedRevision: before.revision
+        }, signal);
+
+      assertScope();
+
+      if (result.httpStatus !== 200) {
+
+        state = result.httpStatus === 409
+          ? "CONFLICT"
+          : "RECOVERY_REQUIRED";
+
+        return;
+      }
+
+      const next =
+        result.data.draft as CloudLoanDraftRecord;
+
+      if (
+        result.data.removedMediaId !== mediaId ||
+        next.draftId !== before.draftId ||
+        next.mode !== "STANDARD" ||
+        next.status !== "UNFINISHED" ||
+        next.revision !== before.revision + 1 ||
+        next.currentStep !== before.currentStep ||
+        canonical(next.payload) !==
+          canonical(expectedPayload)
+      ) {
+        throw Error("DOCUMENT_REMOVE_CONFIRMATION_INVALID");
+      }
+
+      record = clone(next);
+      pendingSave = null;
+      state = "SYNCED";
+    });
+
+    return snapshot();
+  }
+
   async function reconcileSave() {
 
     assertScope();
@@ -778,6 +873,8 @@ export function createCloudLoanDraftController(
     reconcileCreate,
 
     reconcileSave,
+
+    removeDocument,
 
     close
   });

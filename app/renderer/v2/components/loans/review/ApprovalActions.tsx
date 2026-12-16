@@ -39,6 +39,8 @@ import {
 // ============================================================
 
 interface ApprovalActionsProps {
+        recoveryPending?: boolean;
+        busy?: boolean;
   onSaveDraft: () => void;
 
   onApproveLoan:
@@ -57,6 +59,8 @@ interface ApprovalActionsProps {
 // ============================================================
 
 export default function ApprovalActions({
+        recoveryPending = false,
+        busy = false,
   onSaveDraft,
 
   onApproveLoan,
@@ -125,8 +129,7 @@ export default function ApprovalActions({
 
   function handleOpenRejectDialog():
     void {
-    if (
-      !canRejectLoan ||
+    if (recoveryPending || busy || !canRejectLoan ||
       isApproving ||
       isRejecting
     ) {
@@ -156,8 +159,8 @@ export default function ApprovalActions({
   }
 
   async function handleConfirmRejectLoan():
-    Promise<void> {
-    if (isRejecting) {
+        Promise<void> {
+        if (recoveryPending || busy || isRejecting) {
       return;
     }
 
@@ -234,7 +237,7 @@ export default function ApprovalActions({
           }>
           <Button
             onClick={onSaveDraft}
-            disabled={
+        disabled={recoveryPending || busy ||
               isApproving ||
               isRejecting
             }
@@ -256,8 +259,8 @@ export default function ApprovalActions({
           <Button
             onClick={() => {
               void handleApproveLoan();
-            }}
-            disabled={
+        }}
+        disabled={busy ||
               isApproving ||
               isRejecting
             }
@@ -283,8 +286,7 @@ export default function ApprovalActions({
             onClick={
               handleOpenRejectDialog
             }
-            disabled={
-              !canRejectLoan ||
+            disabled={recoveryPending || busy || !canRejectLoan ||
               isApproving ||
               isRejecting
             }

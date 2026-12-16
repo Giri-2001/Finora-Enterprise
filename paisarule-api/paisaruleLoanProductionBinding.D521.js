@@ -24,14 +24,22 @@ const UUID=
     /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 const OPERATIONS=new Set([
+    "COLLECTION_QUOTE",
+    "COLLECTION_SAVE",
+    "COLLECTION_LIST",
+    "COLLECTION_RECOVER",
+    "COLLECTION_DISCOVER",
+    "COLLECTION_PREPARE",
+    "COLLECTION_CANCEL",
+    "COLLECTION_ACKNOWLEDGE",
 
     "CREATE",
 
-    "SAVE",
+    "SAVE", "REMOVE_DOCUMENT", "REJECT_DRAFT",
 
     "GET",
 
-    "LIST_UNFINISHED","FINAL_COMMIT","RECOVER_FINAL","LIST_CUSTOMER_LOANS","GET_LOAN_DETAILS","LIST_BRANCH_LOANS","LIST_COMMITTED_CONFIRMATIONS"
+    "LIST_UNFINISHED","LIST_REJECTED","FINAL_COMMIT","RECOVER_FINAL","LIST_CUSTOMER_LOANS","GET_LOAN_DETAILS","LIST_BRANCH_LOANS","LIST_COMMITTED_CONFIRMATIONS"
 ]);
 
 function productionIdentityMatches(env){
@@ -108,6 +116,11 @@ function createLoanProductionPolicy(env){
 
             OPERATIONS.has(operation) &&
 
+            (
+                !operation.startsWith("COLLECTION_") ||
+                env.PAISARULE_COLLECTIONS_RELEASE_APPROVED==="1"
+            ) &&
+
             typeof client?.query==="function" &&
 
             scope?.role==="OWNER" &&
@@ -126,7 +139,7 @@ function createLoanProductionPolicy(env){
 
             readAllowed:allowed,
 
-            writeAllowed:allowed && !["RECOVER_FINAL","LIST_CUSTOMER_LOANS","GET_LOAN_DETAILS","LIST_BRANCH_LOANS","LIST_COMMITTED_CONFIRMATIONS"].includes(operation)
+            writeAllowed:allowed && !["COLLECTION_QUOTE","COLLECTION_LIST","COLLECTION_RECOVER","COLLECTION_DISCOVER","LIST_REJECTED","RECOVER_FINAL","LIST_CUSTOMER_LOANS","GET_LOAN_DETAILS","LIST_BRANCH_LOANS","LIST_COMMITTED_CONFIRMATIONS"].includes(operation)
         });
     };
 }
@@ -222,7 +235,12 @@ function createLoanProductionBinding({
         nonceAdmission
     });
 
+    const {
+        resolveVerifiedCollectionContract
+    }=require("./paisaruleMaturityContractResolver.D521.cjs");
+
     const transaction=createLoanAuthenticatedTransaction({
+        resolveVerifiedCollectionContract,
 
         pool,
 

@@ -189,6 +189,8 @@ export interface Loan {
   ========================================== */
 
   schedule?: LoanInstallment[];
+  guarantorPhone?: string;
+
 }
 
 /* ===========================================================

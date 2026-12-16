@@ -22,14 +22,28 @@ const {
     createIdempotentLoanDraft
 }=require("./paisaruleLoanDraftCreateIdempotency.D521.js");
 
+const {
+    classifyRecoveryCommand,
+    isRecoveryCommandOperation
+}=require(
+    "./paisaruleCollectionRecoveryAuthority.D521.cjs"
+);
+
 const READ_OPERATIONS=new Set([
+    "COLLECTION_QUOTE",
+    "COLLECTION_DISCOVER",
+    "COLLECTION_LIST","COLLECTION_RECOVER",
     "GET",
-    "LIST_UNFINISHED","RECOVER_FINAL","LIST_CUSTOMER_LOANS","GET_LOAN_DETAILS","LIST_BRANCH_LOANS","LIST_COMMITTED_CONFIRMATIONS"
+    "LIST_UNFINISHED","LIST_REJECTED","RECOVER_FINAL","LIST_CUSTOMER_LOANS","GET_LOAN_DETAILS","LIST_BRANCH_LOANS","LIST_COMMITTED_CONFIRMATIONS"
 ]);
 
 const WRITE_OPERATIONS=new Set([
+    "COLLECTION_SAVE",
+    "COLLECTION_PREPARE",
+    "COLLECTION_CANCEL",
+    "COLLECTION_ACKNOWLEDGE",
     "CREATE",
-    "SAVE"
+    "SAVE", "REMOVE_DOCUMENT", "REJECT_DRAFT"
 ]);
 
 function fail(code){
@@ -87,6 +101,19 @@ function createLoanAuthenticatedTransaction(options){
         if(!readOnly && !write){
 
             fail("INVALID_LOAN_AUTH_OPERATION");
+        }
+
+        if(isRecoveryCommandOperation(operation)){
+
+            if(
+                classifyRecoveryCommand(input)!==
+                    operation
+            ){
+
+                fail(
+                    "RECOVERY_COMMAND_OPERATION_MISMATCH"
+                );
+            }
         }
 
         if(await isReleased()!==true){
@@ -215,12 +242,121 @@ function createLoanAuthenticatedTransaction(options){
 
             switch(operation){
 
+
+
+                case "COLLECTION_QUOTE": {
+
+                    const quote=require(
+                        "./paisaruleCollectionQuote.D521.cjs"
+                    ).createCollectionQuoteAction({
+
+                        client,
+                        scope,
+
+                        resolveVerifiedContract:
+                            typeof options.resolveVerifiedCollectionContract==="function"
+                                ? (loan,date)=>
+                                    options.resolveVerifiedCollectionContract(
+                                        client,
+                                        scope,
+                                        loan,
+                                        date
+                                    )
+                                : undefined
+                    });
+
+                    result=await quote(input);
+
+                    break;
+                }
+
+                case "COLLECTION_SAVE":
+                case "COLLECTION_LIST":
+                case "COLLECTION_RECOVER":
+                case "COLLECTION_DISCOVER":
+                case "COLLECTION_PREPARE":
+                case "COLLECTION_CANCEL":
+                case "COLLECTION_ACKNOWLEDGE": {
+
+                    const actions=require(
+                        "./paisaruleCollectionActions.D521.cjs"
+                    ).createCollectionActions({
+
+                        client,
+                        scope,
+
+                        authorizeWrite:async()=>(
+                            verified.authenticated===true &&
+                            verified.authorized===true &&
+                            verified.writeAllowed===true &&
+                            scope.role==="OWNER" &&
+                            [
+                                "COLLECTION_SAVE",
+                                "COLLECTION_PREPARE",
+                                "COLLECTION_CANCEL"
+                            ].includes(operation)
+                        ),
+
+                        authorizeAcknowledge:async()=>(
+                            operation===
+                                "COLLECTION_ACKNOWLEDGE" &&
+                            verified.authenticated===true &&
+                            verified.authorized===true &&
+                            verified.writeAllowed===true &&
+                            scope.role==="OWNER"
+                        ),
+
+                        resolveVerifiedContract:
+                            typeof options.resolveVerifiedCollectionContract==="function"
+                                ? (loan,date)=>
+                                    options.resolveVerifiedCollectionContract(
+                                        client,
+                                        scope,
+                                        loan,
+                                        date
+                                    )
+                                : undefined
+
+                    });
+
+                    const action={
+                        COLLECTION_SAVE:"save",
+                        COLLECTION_LIST:"list",
+                        COLLECTION_RECOVER:"recover",
+                        COLLECTION_DISCOVER:"recoveryCommand",
+                        COLLECTION_PREPARE:"recoveryCommand",
+                        COLLECTION_CANCEL:"recoveryCommand",
+                        COLLECTION_ACKNOWLEDGE:"recoveryCommand"
+                    }[operation];
+
+                    result=await actions[action](input);
+
+                    break;
+                }
+
                 case "CREATE":
 
                     result=await createIdempotentLoanDraft(
                         client,
                         scope,
                         repository,
+                        input
+                    );
+
+                    break;
+
+
+                case "REJECT_DRAFT":
+
+                    result=await repository.rejectDraft(
+                        input
+                    );
+
+                    break;
+
+                case "REMOVE_DOCUMENT":
+
+                    result=await repository.removeDocument(
                         input
                     );
 
@@ -297,6 +433,12 @@ function createLoanAuthenticatedTransaction(options){
 
                     break;
 
+                case "LIST_REJECTED":
+
+                    result=await repository.listRejected();
+
+                    break;
+
                 case "LIST_UNFINISHED":
 
                     result=await repository
@@ -310,12 +452,29 @@ function createLoanAuthenticatedTransaction(options){
             // Concurrent session revocation serialization
             // still requires a dedicated runtime test.
 
-            await authority.authenticateTransaction(
+            const finalAuthority=
+                await authority.authenticateTransaction(
                 client,
                 authorization,
                 operation,
                 scope
             );
+
+            if(operation.startsWith("COLLECTION_")){
+
+                if(
+                    finalAuthority?.authenticated!==true ||
+                    finalAuthority?.authorized!==true ||
+                    finalAuthority.scope?.role!=="OWNER" ||
+                    finalAuthority.scope.ownerId!==scope.ownerId ||
+                    finalAuthority.scope.businessId!==scope.businessId ||
+                    finalAuthority.scope.branchId!==scope.branchId ||
+                    (write && finalAuthority.writeAllowed!==true)
+                ){
+
+                    fail("LOAN_ACCESS_DENIED");
+                }
+            }
 
             if(await isReleased()!==true){
 

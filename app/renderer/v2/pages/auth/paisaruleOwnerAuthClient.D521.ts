@@ -1,8 +1,15 @@
+import {
+  clearBrowserRecoveryFlow,
+  setBrowserRecoveryFlow
+} from "./paisaruleBrowserRemoteLogout.R198V26M";
+
+// PAISARULE_R88H14R19B
 export type OwnerCloudSession = Readonly<{
   success: true;
   status: "OWNER_LOGGED_IN";
   role: "OWNER";
   ownerId: string;
+  businessId: string;
   branchId: string;
   binding: string;
   expiresAt: string;
@@ -22,6 +29,9 @@ export type OwnerCloudLoginResult =
   | Readonly<{
       success: false;
       status: FailureStatus;
+      recoveryAvailable?: boolean;
+      maskedEmail?: string;
+      recoveryExpiresAt?: string;
     }>;
 
 export type OwnerRecoveryResult =
@@ -137,7 +147,7 @@ function normalizeSession(
     value.success!==true ||
     value.status!==expected ||
     value.role!=="OWNER" ||
-    !uuid(value.ownerId) ||
+    !uuid(value.ownerId) || !uuid(value.businessId) ||
     !uuid(value.branchId) ||
     typeof value.binding!=="string" ||
     !/^[a-f0-9]{64}$/.test(value.binding) ||
@@ -160,6 +170,7 @@ function normalizeSession(
     status:"OWNER_LOGGED_IN",
     role:"OWNER",
     ownerId:value.ownerId,
+    businessId:value.businessId,
     branchId:value.branchId,
     binding:value.binding,
     expiresAt:value.expiresAt
@@ -183,7 +194,8 @@ export async function recoverCloudOwner(
         method:"GET",
         headers:{
           Accept:"application/json",
-          "X-Paisarule-Browser-Session":"1"
+          "X-Paisarule-Browser-Session":"1",
+          "X-Paisarule-Session-Status-Only":"1"
         },
         credentials:"same-origin",
         cache:"no-store",
@@ -194,6 +206,15 @@ export async function recoverCloudOwner(
     );
 
     const data=await response.json();
+
+    if(
+      response.status===200 &&
+      data?.success===true &&
+      data?.authenticated===false &&
+      data?.status==="NOT_AUTHENTICATED"
+    ){
+      return {kind:"NONE"};
+    }
 
     if(
       response.status===401 &&
@@ -239,6 +260,8 @@ export async function loginCloudOwner(
 
     return failure("OWNER_AUTH_UNAVAILABLE");
   }
+
+  clearBrowserRecoveryFlow();
 
   const username=identity.trim().toLowerCase();
 
@@ -295,6 +318,35 @@ export async function loginCloudOwner(
       data?.status==="ALREADY_LOGGED_IN"
     ){
 
+      /* PAISARULE_R198V26F_BROWSER_RECOVERY */
+
+      if (
+        data?.success === false &&
+        data.recoveryAvailable === true &&
+        typeof data.maskedEmail === "string" &&
+        /^[a-z0-9._%+-]*xxx[a-z0-9._%+-]*@gmail\.com$/i
+          .test(data.maskedEmail) &&
+        validDate(data.recoveryExpiresAt) &&
+        Date.parse(data.recoveryExpiresAt) > Date.now() &&
+        Date.parse(data.recoveryExpiresAt) <= Date.now() + 660000 &&
+        !("recoveryToken" in data) &&
+        !("intentId" in data) &&
+        !("sessionToken" in data) &&
+        !("challengeId" in data) &&
+        setBrowserRecoveryFlow(
+          data.flowBinding,
+          data.recoveryExpiresAt
+        )
+      ) {
+        return Object.freeze({
+          success: false as const,
+          status: "ALREADY_LOGGED_IN" as const,
+          recoveryAvailable: true as const,
+          maskedEmail: data.maskedEmail,
+          recoveryExpiresAt: data.recoveryExpiresAt
+        });
+      }
+
       return failure("ALREADY_LOGGED_IN");
     }
 
@@ -331,6 +383,7 @@ export async function loginCloudOwner(
     if(
       recovered.kind!=="ACTIVE" ||
       recovered.session.ownerId!==session.ownerId ||
+      recovered.session.businessId!==session.businessId ||
       recovered.session.branchId!==session.branchId ||
       recovered.session.binding!==session.binding
     ){

@@ -1,3 +1,4 @@
+import { getPaisaruleServerGeneratedAt } from "./paisaruleServerClock";
 import { formatFinoraDate } from "../../../shared/finoraDateTimeDisplay";
 // ============================================================
 // FINORA ENTERPRISE OS™
@@ -68,7 +69,7 @@ import type {
 import {
   addFinoraPdfFooters,
   createFinoraPdf,
-  getReportGeneratedAt,
+
   downloadFinoraPdf,
   printFinoraPdf,
   shareFinoraPdf,
@@ -645,7 +646,7 @@ function getFinancialMetrics(statement: CustomerReportStatement): PdfMetric[] {
     },
 
     {
-      label: "Collection Transactions",
+      label: "Collections",
 
       value: statement.collectionCount.toLocaleString("en-IN"),
     },
@@ -663,19 +664,19 @@ function getFinancialMetrics(statement: CustomerReportStatement): PdfMetric[] {
     },
 
     {
-      label: "Total Collected",
+      label: "Collected",
 
       value: formatMoney(statement.totalCollected),
     },
 
     {
-      label: "Total Discount",
+      label: "Discount",
 
       value: formatMoney(statement.totalDiscount),
     },
 
     {
-      label: "Settlement Adjustment",
+      label: "Adjustment",
 
       value: formatMoney(statement.settlementAdjustment),
     },
@@ -1003,7 +1004,7 @@ function drawCollectionHistory(
     document.setFontSize(8);
 
     document.text(
-      "No collection transactions are stored for this customer.",
+      "No approved collections recorded.",
       PAGE_MARGIN_X,
       y,
     );
@@ -1314,7 +1315,8 @@ export async function buildCustomerStatementPdf(
     );
   }
 
-  const generatedAt = getReportGeneratedAt();
+  const generatedAt = await getPaisaruleServerGeneratedAt();
+
 
   const document = createFinoraPdf({
     fileName: buildFinoraCustomerStatementFileName(statement.customerName, statement.customerId),
@@ -1378,6 +1380,7 @@ export async function buildCustomerStatementPdf(
   // ==========================================================
 
   drawFinalOutstanding(document, statement, y + 2);
+
 
   return document;
 }

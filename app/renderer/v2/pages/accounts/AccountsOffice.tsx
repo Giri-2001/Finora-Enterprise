@@ -1,4 +1,5 @@
-﻿/* ===========================================================
+import { subscribePaisaruleBusinessFocusRefresh } from "../../utils/paisaruleBusinessFocusRefresh";
+/* ===========================================================
    FINORA ENTERPRISE OS™
 
    ACCOUNTS ENGINE™
@@ -97,7 +98,7 @@ import {
    SHARED REPORT GENERATED DATE
 =========================================================== */
 
-import { getReportGeneratedAt } from "../../services/reports/reportPdfService";
+import { getPaisaruleServerGeneratedAt } from "../../services/reports/paisaruleServerClock";
 
 /* ===========================================================
    RESPONSIVE ENGINE
@@ -298,6 +299,20 @@ export function AccountsOffice() {
     };
   }, [reloadVersion]);
 
+  useEffect(() => {
+    const refresh = () => setReloadVersion(current => current + 1);
+    window.addEventListener("FINORA_COLLECTION_UPDATED", refresh);
+    window.addEventListener("FINORA_LOAN_UPDATED", refresh);
+    const disposeBusinessFocus_refresh = subscribePaisaruleBusinessFocusRefresh(refresh);
+    window.addEventListener("online", refresh);
+    return () => {
+      window.removeEventListener("FINORA_COLLECTION_UPDATED", refresh);
+      window.removeEventListener("FINORA_LOAN_UPDATED", refresh);
+      disposeBusinessFocus_refresh();
+      window.removeEventListener("online", refresh);
+    };
+  }, []);
+
   /* =========================================================
      FILTERED LEDGER VIEW
 
@@ -367,7 +382,7 @@ export function AccountsOffice() {
      Share time instead of page-open time.
   ========================================================= */
 
-  function createDocumentRequest(): AccountsDocumentRequest {
+  async function createDocumentRequest(): Promise<AccountsDocumentRequest> {
     return {
       title: ACCOUNTS_DOCUMENT_TITLE,
 
@@ -383,7 +398,7 @@ export function AccountsOffice() {
         ...ledger.summary,
       },
 
-      generatedAt: getReportGeneratedAt(),
+      generatedAt: await getPaisaruleServerGeneratedAt(),
     };
   }
 
@@ -392,6 +407,7 @@ export function AccountsOffice() {
   ========================================================= */
 
   async function handlePrint(): Promise<void> {
+
     if (documentActionsDisabled || isDocumentBusy) {
       return;
     }
@@ -411,7 +427,7 @@ export function AccountsOffice() {
       });
 
       // PAISARULE_C125_R151_R1: Await PDF errors inside existing UI handler.
-      await printAccountsPdf(createDocumentRequest());
+      await printAccountsPdf(await createDocumentRequest());
     } catch (error) {
       setDocumentError(
         getAccountsErrorMessage(
@@ -433,6 +449,7 @@ export function AccountsOffice() {
   ========================================================= */
 
   async function handleDownload(): Promise<void> {
+
     if (documentActionsDisabled || isDocumentBusy) {
       return;
     }
@@ -451,7 +468,7 @@ export function AccountsOffice() {
         window.requestAnimationFrame(() => resolve());
       });
 
-      await downloadAccountsPdf(createDocumentRequest());
+      await downloadAccountsPdf(await createDocumentRequest());
     } catch (error) {
       setDocumentError(
         getAccountsErrorMessage(
@@ -473,6 +490,7 @@ export function AccountsOffice() {
   ========================================================= */
 
   async function handleShare(): Promise<void> {
+
     if (documentActionsDisabled || isDocumentBusy) {
       return;
     }
@@ -490,7 +508,7 @@ export function AccountsOffice() {
 
     try {
       if (Capacitor.isNativePlatform()) {
-        await shareAccountsPdf(createDocumentRequest());
+        await shareAccountsPdf(await createDocumentRequest());
 
         return;
       }
@@ -522,13 +540,26 @@ export function AccountsOffice() {
           HEADER
       ===================================================== */}
 
-      <AccountsHeader
+      <><AccountsHeader
         onPrint={handlePrint}
         onDownload={handleDownload}
         onShare={handleShare}
         isBusy={isDocumentBusy}
         actionsDisabled={documentActionsDisabled}
       />
+<div
+    role="note"
+    style={{
+        padding: "8px 12px",
+        fontSize: "12px",
+        lineHeight: 1.5,
+        color: "inherit",
+        margin: "6px 0"
+    }}
+>
+    Loan disbursements, processing fees and approved collections.
+</div>
+</>
 
       {/* =====================================================
           CONTENT
@@ -539,7 +570,7 @@ export function AccountsOffice() {
             LOADING
         =================================================== */}
 
-        {isLoading && (
+        {isLoading && !data && (
           <section
             className={ACCOUNTS_STATE_CLASSES.loadingPanel}
             aria-live="polite"
@@ -579,7 +610,7 @@ export function AccountsOffice() {
             ACCOUNTS WORKSPACE
         =================================================== */}
 
-        {!isLoading && !loadError && data && (
+        {!loadError && data && (
           <>
             {/* =================================================
                   DOCUMENT ERROR

@@ -1,3 +1,13 @@
+import GlobalLoadingOverlay from "../../components/common/feedback/GlobalLoadingOverlay";
+import {
+  getVerifiedAllocationEvidence
+} from "../../components/collections/CollectionAllocationEvidence.D521";
+
+// PAISARULE_R199B_R88F5E1
+// Receipt rendering uses verified historical evidence only.
+import { subscribePaisaruleBusinessFocusRefresh } from "../../utils/paisaruleBusinessFocusRefresh";
+import { enrichCollectionReadMetadata } from "../../services/collection/collectionReadMetadata.D521";
+import { requireCollectionCloudScope, assertCollectionCloudScope } from "../../storage/adapters/paisaruleCollectionRefresh.D521";
 import { createPortal } from "react-dom";
 // ============================================================
 // FINORA ENTERPRISE OS™
@@ -84,7 +94,7 @@ import CollectionPortfolioResponsiveRecord from "./components/CollectionPortfoli
 
 import type { Loan } from "../../components/customers/office/CustomerOffice/types";
 
-import { fetchLoans } from "../../services/loan/loanService";
+import { readAccountsCloudLoans as fetchLoans } from "../../services/accounts/accountsCloudLoanReader";
 
 import {
   pageStyle,
@@ -359,6 +369,33 @@ interface CollectionsOfficeProps {
   collectionCreateTitle?: string;
 }
 
+/* PAISARULE T154-R182: OFFICE ENTRY SCROLL RESET */
+function paisaruleResetOfficeEntryScroll(
+  element: HTMLElement | null,
+): void {
+  if (!element) return;
+
+  let parent = element.parentElement;
+
+  while (parent) {
+    const overflowY = window.getComputedStyle(parent).overflowY;
+
+    if (/^(auto|scroll|overlay|hidden)$/.test(overflowY)) {
+      if (parent.scrollTop !== 0) {
+        parent.scrollTop = 0;
+      }
+    }
+
+    parent = parent.parentElement;
+  }
+
+  const root = document.scrollingElement;
+
+  if (root && root.scrollTop !== 0) {
+    root.scrollTop = 0;
+  }
+}
+
 export default function CollectionsOffice({
   collectionCreateDisabled,
   collectionCreateTitle,
@@ -553,52 +590,27 @@ export default function CollectionsOffice({
       }
 
       try {
-        // FINORA_R207_D2_NO_DUPLICATE_STORAGE_TRANSITION
-        // App owns authenticated mode selection and entitlement checks.
-        // Collections verifies the committed context without selecting again.
-        const expectedMode = getAuthenticatedStorageMode();
-
-        if (!storageManager.isInitialized()) {
-          throw new Error("PAISARULE authenticated storage is not initialized.");
-        }
-
-        if (storageManager.getStorageMode() !== expectedMode) {
-          throw new Error("PAISARULE active storage mode mismatch.");
-        }
-
-        const verifiedRevision = storageManager.getLifecycleRevision();
-        const verifiedAdapter = storageManager.getActiveAdapter();
-
-        if (!verifiedAdapter) {
-          throw new Error("PAISARULE active storage adapter is unavailable.");
-        }
-
-        const storageStatus = await verifiedAdapter.getStatus();
-
-        if (
-          storageStatus.availability !== StorageAvailability.READY ||
-          storageStatus.mode !== expectedMode
-        ) {
-          throw new Error("PAISARULE authenticated storage is not ready.");
-        }
-
-        if (
-          !storageManager.isInitialized() ||
-          storageManager.getLifecycleRevision() !== verifiedRevision ||
-          storageManager.getStorageMode() !== expectedMode ||
-          storageManager.getActiveAdapter() !== verifiedAdapter
-        ) {
-          throw new Error("PAISARULE storage context changed during verification.");
-        }
+        const verifiedCloudScope =
+          requireCollectionCloudScope();
 
         const [records, loanRecords] = await Promise.all([
           loadCollections(),
           fetchLoans(),
         ]);
 
+        assertCollectionCloudScope(verifiedCloudScope);
+
         setLoans(loanRecords);
 
-        const sorted = [...records].sort(
+        const displayRecords =
+          await enrichCollectionReadMetadata(
+            records,
+            loanRecords
+          );
+
+        assertCollectionCloudScope(verifiedCloudScope);
+
+        const sorted = [...displayRecords].sort(
           (a, b) => getSortTime(b) - getSortTime(a),
         );
 
@@ -645,16 +657,36 @@ export default function CollectionsOffice({
   }, [loadCollectionRecords]);
 
   useEffect(() => {
+    let officeRefreshQueued=false;
+    let officeRefreshDisposed=false;
+
+    // PAISARULE_R88H13T19A
     const handleUpdate = () => {
-      void loadCollectionRecords(true);
+
+      if(officeRefreshDisposed || officeRefreshQueued)return;
+
+      officeRefreshQueued=true;
+
+      queueMicrotask(()=>{
+
+        officeRefreshQueued=false;
+
+        if(!officeRefreshDisposed){
+          void loadCollectionRecords(true);
+        }
+      });
     };
 
     window.addEventListener("FINORA_COLLECTION_UPDATED", handleUpdate);
     window.addEventListener("FINORA_LOAN_UPDATED", handleUpdate);
+    window.addEventListener("online", handleUpdate);
+    const disposeBusinessFocus_handleUpdate = subscribePaisaruleBusinessFocusRefresh(handleUpdate);
 
-    return () => {
+    return () => { officeRefreshDisposed=true;
       window.removeEventListener("FINORA_COLLECTION_UPDATED", handleUpdate);
       window.removeEventListener("FINORA_LOAN_UPDATED", handleUpdate);
+      window.removeEventListener("online", handleUpdate);
+      disposeBusinessFocus_handleUpdate();
     };
   }, [loadCollectionRecords]);
 
@@ -677,6 +709,32 @@ const [receiptWorkspaceOpen, setReceiptWorkspaceOpen] = useState(() =>
   const [shareReceiptSelectedKey, setShareReceiptSelectedKey] = useState("");
   const [shareReceiptPreviewUrl, setShareReceiptPreviewUrl] = useState("");
   const [shareReceiptWorking, setShareReceiptWorking] = useState(false);
+
+  // PAISARULE T154-R147:
+  // Keep the existing Share Receipts workspace.
+  // Refresh its authoritative records whenever opened.
+
+  // PAISARULE_R88H13T19A
+  const [receiptWorkspaceObserved,setReceiptWorkspaceObserved] =
+    useState(receiptWorkspaceOpen);
+
+  useEffect(() => {
+
+    if(receiptWorkspaceObserved===receiptWorkspaceOpen){
+      return;
+    }
+
+    setReceiptWorkspaceObserved(receiptWorkspaceOpen);
+
+    if(receiptWorkspaceOpen){
+      void loadCollectionRecords(true);
+    }
+
+  },[
+    receiptWorkspaceOpen,
+    receiptWorkspaceObserved,
+    loadCollectionRecords
+  ]);
 
 
   const statistics = useMemo(() => {
@@ -1292,8 +1350,96 @@ const [receiptWorkspaceOpen, setReceiptWorkspaceOpen] = useState(() =>
                         : null;
 
                     try {
+                      const receiptScope =
+                        requireCollectionCloudScope();
+
+                      const latestRecords =
+                        await loadCollections();
+
+                      assertCollectionCloudScope(receiptScope);
+
+                      const exactRecords =
+                        latestRecords.filter((record) =>
+                          record.receiptNumber === receipt.receiptNumber &&
+                          record.collectionNumber === receipt.collectionNumber &&
+                          record.loanId === receipt.loanId &&
+                          record.customerId === receipt.customerId
+                        );
+
+                      if (exactRecords.length !== 1) {
+
+                        throw new Error(
+                          "COLLECTION_RECEIPT_IDENTITY_NOT_CONFIRMED"
+                        );
+                      }
+
+                                            // Reuse already-loaded historical records.
+                      // No additional collection API request.
+                      const exactReceipt = exactRecords[0];
+
+                      const receiptMatch =
+                        /^PAISA-RCP-(\d{6})-(\d{3})-(\d{3})$/
+                          .exec(exactReceipt.receiptNumber);
+
+                      const previousReceiptNumber =
+                        receiptMatch &&
+                        Number(receiptMatch[3]) > 1
+                          ? "PAISA-RCP-" +
+                            receiptMatch[1] + "-" +
+                            receiptMatch[2] + "-" +
+                            String(Number(receiptMatch[3]) - 1)
+                              .padStart(3, "0")
+                          : null;
+
+                      const priorRecords =
+                        previousReceiptNumber
+                          ? latestRecords.filter(record =>
+                              record.loanId ===
+                                exactReceipt.loanId &&
+                              record.customerId ===
+                                exactReceipt.customerId &&
+                              record.receiptNumber ===
+                                previousReceiptNumber
+                            )
+                          : [];
+
+                      const receiptContext = [
+                        ...exactRecords,
+                        ...priorRecords
+                      ];
+
+                      const enrichedReceipts =
+                        await enrichCollectionReadMetadata(
+                          receiptContext
+                        );
+
+                      assertCollectionCloudScope(receiptScope);
+
+                      const verifiedMatches =
+                        enrichedReceipts.filter(record =>
+                          record.receiptNumber ===
+                            exactReceipt.receiptNumber &&
+                          record.collectionNumber ===
+                            exactReceipt.collectionNumber &&
+                          record.loanId ===
+                            exactReceipt.loanId &&
+                          record.customerId ===
+                            exactReceipt.customerId
+                        );
+
+                      if (verifiedMatches.length !== 1) {
+                        throw new Error(
+                          "ENRICHED_RECEIPT_IDENTITY_INVALID"
+                        );
+                      }
+
+                      const verifiedReceipt =
+                        verifiedMatches[0];
+
                       const result =
-                        await finoraR161CreateReceiptImage(receipt);
+                        await finoraR161CreateReceiptImage(verifiedReceipt);
+
+                      assertCollectionCloudScope(receiptScope);
 
                       if (action === "preview") {
                         setShareReceiptSelectedKey(receiptKey);
@@ -1330,9 +1476,22 @@ const [receiptWorkspaceOpen, setReceiptWorkspaceOpen] = useState(() =>
                         ).finoraReceiptClipboard;
 
                         if (!bridge?.copyPng) {
-                          throw new Error(
-                            "Electron native clipboard unavailable. Restart PAISARULE.",
+
+                          assertCollectionCloudScope(receiptScope);
+
+                          finoraR161Download(
+                            result.blob,
+                            result.filename
                           );
+
+                          await showFinoraDialog({
+                            kind: "success",
+                            heading: "Receipt Image Ready",
+                            message: "Attach the downloaded receipt image in WhatsApp.",
+                            confirmLabel: "Close",
+                          });
+
+                          return;
                         }
 
                         const copied = await bridge.copyPng(result.dataUrl);
@@ -1541,9 +1700,15 @@ return;
                         ).finoraReceiptPictures;
 
                         if (!picturesBridge?.savePng) {
-                          throw new Error(
-                            "Windows Pictures saving is unavailable. Restart the latest PAISARULE EXE.",
+
+                          assertCollectionCloudScope(receiptScope);
+
+                          finoraR161Download(
+                            result.blob,
+                            result.filename
                           );
+
+                          return;
                         }
 
                         if (
@@ -1719,7 +1884,7 @@ return;
                               .join("-")
                           }
                           {" · "}
-                          {receipt.paymentMethod || "--"}
+                          {receipt.paymentMethod?.toUpperCase() || "--"}
                         </small>
                       </div>
 
@@ -2253,7 +2418,14 @@ return;
       allowScroll={true}
       showHeader={false}
     >
-      <main style={responsivePageStyle}>
+      <main
+        ref={paisaruleResetOfficeEntryScroll}
+        style={{
+          ...responsivePageStyle,
+          marginTop: 0,
+          paddingTop: "16px",
+        }}
+      >
         {/* HEADER */}
 
         <section style={responsiveTopBarStyle}>
@@ -2686,13 +2858,7 @@ return;
           {/* CONTENT */}
 
           {loading ? (
-            <div style={emptyStateStyle}>
-              <div style={emptyTitleStyle}>Loading Collections...</div>
-
-              <div style={emptyDescriptionStyle}>
-                Reading collection records from PAISARULE storage.
-              </div>
-            </div>
+            <GlobalLoadingOverlay message="Loading Collections..." />
           ) : filteredCollections.length === 0 ? (
             <div style={emptyStateStyle}>
               <div style={emptyTitleStyle}>
@@ -3220,12 +3386,123 @@ async function finoraR161CreateReceiptImage(
   const nextEmi = unpaidRows[0];
 
   // Preserve exact numbers, including nonconsecutive selection.
+    // PAISARULE_R199B_R88F5E2
+  // Receipt discount breakdown is immutable evidence.
+  // Never classify waived money as received cash.
+
+  function verifiedReceiptMoney(
+    value: unknown
+  ): value is number {
+
+    return (
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      Number.isSafeInteger(Math.round(value * 100)) &&
+      Math.abs(
+        value * 100 - Math.round(value * 100)
+      ) < 0.000001
+    );
+  }
+
+  const waiverBreakdownVerified =
+    verifiedReceiptMoney(receipt.emiWaiverAmount) &&
+    verifiedReceiptMoney(receipt.penaltyWaiverAmount) &&
+    verifiedReceiptMoney(receipt.discountAmount) &&
+    Math.round(receipt.emiWaiverAmount * 100) +
+      Math.round(receipt.penaltyWaiverAmount * 100) ===
+      Math.round(receipt.discountAmount * 100);
+
+  // PAISARULE_R199B_R88G5B
+  // Customer share receipt only.
+  // Show optional financial rows for this receipt
+  // only when their verified value is positive.
+
+  function createShareReceiptFinancialRows(
+    previousBalanceText: string,
+    penalty: unknown,
+    discount: unknown,
+    emiWaiver: unknown,
+    penaltyWaiver: unknown,
+    waiverVerified: boolean
+  ): Array<{ label: string; value: string }> {
+
+    const rows = [
+      {
+        label: "Previous Outstanding",
+        value: previousBalanceText
+      }
+    ];
+
+    const formatMoney = (value: number): string =>
+      new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2
+      }).format(value);
+
+    function addPositive(
+      label: string,
+      value: unknown
+    ): void {
+
+      if (
+        verifiedReceiptMoney(value) &&
+        value > 0
+      ) {
+        rows.push({
+          label,
+          value: formatMoney(value)
+        });
+      }
+    }
+
+    addPositive("Late Fee Received", penalty);
+    addPositive("Discount Applied", discount);
+
+    if (waiverVerified) {
+      addPositive("EMI Waiver", emiWaiver);
+      addPositive("Penalty Waiver", penaltyWaiver);
+    }
+
+    return rows;
+  }
+  // PAISARULE_R88G5B_ROW_MODEL_END
+
+  const shareFinancialRows =
+    createShareReceiptFinancialRows(
+      previousBalance,
+      penaltyReceived,
+      receipt.discountAmount,
+      receipt.emiWaiverAmount,
+      receipt.penaltyWaiverAmount,
+      waiverBreakdownVerified
+    );
+
+  const shareFinancialPanelHeight =
+    22 + shareFinancialRows.length * 46;
+
+  const shareFinancialHeightDelta =
+    shareFinancialPanelHeight - 160;
+
+
+  const receiptAllocation =
+    getVerifiedAllocationEvidence(receipt);
+
   const selectedLabel =
-    selectedNumbers.length === 1
-      ? `EMI ${String(selectedNumbers[0]).padStart(2, "0")}`
-      : selectedNumbers.length > 1
-        ? "EMIs " + selectedNumbers.join(", ")
-        : "EMI Not Selected";
+    receiptAllocation
+      ? "Allocated EMI " +
+        receiptAllocation.allocatedEmiNumbers
+          .map(number =>
+            String(number).padStart(2, "0")
+          )
+          .join(", ")
+      : selectedNumbers.length === 1
+        ? `EMI ${String(selectedNumbers[0]).padStart(2, "0")}`
+        : selectedNumbers.length > 1
+          ? "EMIs " + selectedNumbers.join(", ")
+          : "No explicit EMI selection";
 
   // FINORA_R165_OVERDUE_RECEIPT
   // Use the immutable saved status first; never recompute
@@ -3248,8 +3525,41 @@ async function finoraR161CreateReceiptImage(
     );
   });
 
+  const allocationPaymentStatus =
+    receiptAllocation
+      ? (() => {
+
+          const rows =
+            receiptAllocation.allocations;
+
+          const hasRemaining = rows.some(
+            row =>
+              Math.round(row.emiRemaining * 100) +
+              Math.round(row.penaltyRemaining * 100) > 0
+          );
+
+          const includesOverdue = rows.some(
+            row =>
+              row.dueDate <
+              receiptAllocation.receiptDate
+          );
+
+          if (hasRemaining) {
+            return includesOverdue
+              ? "OVERDUE - PARTIAL"
+              : "PARTIAL";
+          }
+
+          return includesOverdue
+            ? "OVERDUE PAID"
+            : "PAID";
+
+        })()
+      : null;
+
   const paidStatus =
-    !snapshot?.scheduleAvailable
+    allocationPaymentStatus ??
+    (!snapshot?.scheduleAvailable
       ? "Snapshot Unavailable"
       : selectedRows.length === 0
         ? "Manual Payment"
@@ -3275,7 +3585,7 @@ async function finoraR161CreateReceiptImage(
             })()
           : selectedHasOverdue
             ? "MULTIPLE EMIs · OVERDUE INCLUDED"
-            : "MULTIPLE EMI PAYMENTS";
+            : "MULTIPLE EMI PAYMENTS");
 
   const nextEmiLabel = nextEmi
     ? `Next EMI ${String(nextEmi.number).padStart(2, "0")}`
@@ -3396,8 +3706,11 @@ async function finoraR161CreateReceiptImage(
     ctx.fillText(value, x, y, maxWidth);
   };
 
+  canvas.height = 2 * (1400 + shareFinancialHeightDelta);
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
+
   ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, 900, 1400);
+  ctx.fillRect(0, 0, 900, canvas.height);
 
   // Brand header
   ctx.fillStyle = "#11243d";
@@ -3461,7 +3774,7 @@ async function finoraR161CreateReceiptImage(
       "Collection Date",
       formatReceiptDateOnly(receipt.receiptDate),
     ],
-    ["Payment Mode", safeText(receipt.paymentMethod)],
+    ["Payment Mode", safeText(receipt.paymentMethod).toUpperCase()],
   ];
 
   const detailsStartY = 329;
@@ -3485,70 +3798,48 @@ async function finoraR161CreateReceiptImage(
     details.length * detailsRowHeight +
     -12;
 
-  // Balance and penalty information
+  // Customer share receipt financial panel.
   ctx.fillStyle = "#f3f6fa";
-  ctx.fillRect(34, balancePanelTop, 832, 160);
 
-  ctx.fillStyle = "#667085";
-  ctx.font = "26px Arial, sans-serif";
-  drawText(
-    "Previous Outstanding",
-    52,
-    balancePanelTop + 43,
-    315,
+  ctx.fillRect(
+    34,
+    balancePanelTop,
+    832,
+    shareFinancialPanelHeight
   );
 
-  ctx.fillStyle = "#11243d";
-  ctx.font = "bold 27px Arial, sans-serif";
-  drawText(
-    previousBalance,
-    850,
-    balancePanelTop + 43,
-    290,
-    "right",
-  );
+  shareFinancialRows.forEach((row, index) => {
 
-  ctx.fillStyle = "#667085";
-  ctx.font = "26px Arial, sans-serif";
-  drawText(
-    "Late Fee Received",
-    52,
-    balancePanelTop + 89,
-    315,
-  );
+    const y =
+      balancePanelTop + 43 + index * 46;
 
-  ctx.fillStyle = "#11243d";
-  ctx.font = "bold 27px Arial, sans-serif";
-  drawText(
-    money(penaltyReceived),
-    850,
-    balancePanelTop + 89,
-    290,
-    "right",
-  );
+    ctx.fillStyle = "#667085";
+    ctx.font = "26px Arial, sans-serif";
 
-  // PAISARULE_C137_R77_RECEIPT_DISCOUNT
-  // Discount is a waiver, never received cash.
-  ctx.fillStyle = "#667085";
-  ctx.font = "26px Arial, sans-serif";
-  drawText(
-    "Discount Applied",
-    52,
-    balancePanelTop + 135,
-    315,
-  );
+    drawText(
+      row.label,
+      52,
+      y,
+      315
+    );
 
-  ctx.fillStyle = "#11243d";
-  ctx.font = "bold 27px Arial, sans-serif";
-  drawText(
-    money(Number(receipt.discountAmount ?? 0)),
-    850,
-    balancePanelTop + 135,
-    290,
-    "right",
-  );
+    ctx.fillStyle = "#11243d";
+    ctx.font = "bold 27px Arial, sans-serif";
+
+    drawText(
+      row.value,
+      850,
+      y,
+      290,
+      "right"
+    );
+  });
+
   // EMI summary
-  const summaryHeadingY = balancePanelTop + 212;
+  const summaryHeadingY =
+    balancePanelTop +
+    shareFinancialPanelHeight +
+    52;
 
   ctx.fillStyle = "#11243d";
   ctx.font = "bold 31px Arial, sans-serif";
@@ -3603,24 +3894,37 @@ async function finoraR161CreateReceiptImage(
     summaryRows.length * rowHeight +
     48;
 
-  ctx.fillStyle = "#667085";
-  ctx.font = "24px Arial, sans-serif";
+  // PAISARULE_R199B_R88H2B4B_THEMED_FOOTER
+  const shareReceiptFooterTop = footerInfoY - 36;
+
+  ctx.fillStyle = "#11243d";
+  ctx.fillRect(
+    0,
+    shareReceiptFooterTop,
+    900,
+    canvas.height / 2 - 95 - shareReceiptFooterTop,
+  );
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "26px Arial, sans-serif";
   drawText(
-    snapshot?.scheduleAvailable
-      ? "EMI details captured at payment time"
-      : "EMI details unavailable for this receipt",
+    receiptAllocation
+      ? "EMI allocation verified from saved receipt evidence"
+      : snapshot?.scheduleAvailable
+        ? "EMI details captured at payment time"
+        : "EMI details unavailable for this receipt",
     450,
-    footerInfoY,
+    footerInfoY + 20,
     810,
     "center",
   );
 
-  ctx.fillStyle = "#B8860B";
+  ctx.fillStyle = "#E9BF69";
   ctx.font = "bold 28px Arial, sans-serif";
   drawText(
     "Thank you for your payment",
     450,
-    footerInfoY + 42,
+    footerInfoY + 76,
     810,
     "center",
   );

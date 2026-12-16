@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // FINORA ENTERPRISE OS™
 //
 // REPORTS ENGINE™
@@ -178,7 +178,7 @@ import {
   shareClosedLoansPdf,
 } from "../../services/reports/closedLoansPdf";
 
-import { storageManager } from "../../storage/storageManager";
+
 
 import { StorageMode } from "../../storage/storage.types";
 
@@ -639,17 +639,7 @@ export default function ReportsPage() {
     setError("");
 
     try {
-      const storageMode = getAuthenticatedStorageMode();
-
-      const storageActivated =
-        await storageManager.selectStorageMode(storageMode);
-
-      if (!storageActivated.success) {
-        throw new Error(
-          storageActivated.error ??
-            `Unable to restore FINORA ${storageMode} storage.`,
-        );
-      }
+      // T153: Existing authenticated Cloud readers own data access.
 
       const [snapshot, reportCustomers] = await Promise.all([
         loadReportDataSnapshot(),
@@ -1289,6 +1279,11 @@ export default function ReportsPage() {
   // ==========================================================
 
   function renderReportActions(disabled: boolean) {
+    disabled = disabled || [
+      "closed-loans",
+      "customer-closed-loans"
+    ].includes(selectedReport);
+
     return (
       <div style={reportsPageStyles.actions}>
         <button
@@ -1450,7 +1445,13 @@ export default function ReportsPage() {
                   <button
                     key={option.id}
                     type="button"
-                    disabled={!option.enabled}
+                    disabled={
+                      !option.enabled ||
+                      [
+                        "closed-loans",
+                        "customer-closed-loans"
+                      ].includes(option.id)
+                    }
                     onClick={() => {
                       if (option.enabled) {
                         setSelectedReport(option.id);
@@ -1606,6 +1607,15 @@ export default function ReportsPage() {
                               </strong>
                             </div>
 
+                            <div style={reportsPageStyles.metric}>
+                              <span style={reportsPageStyles.metricLabel}>
+                                Late Fee Received (Included)
+                              </span>
+                              <strong style={reportsPageStyles.metricValue}>
+                                {formatCurrency(loanStatement.collections.reduce((sum, row) => sum + row.penaltyAmount, 0))}
+                              </strong>
+                            </div>
+
                             <div
                               style={{
                                 ...reportsPageStyles.metric,
@@ -1644,9 +1654,7 @@ export default function ReportsPage() {
                               </span>
 
                               <strong style={reportsPageStyles.metricValue}>
-                                {formatCurrency(
-                                  loanStatement.settlementAdjustment,
-                                )}
+                                {formatCurrency(loanStatement.settlementAdjustment)}
                               </strong>
                             </div>
 
@@ -1842,9 +1850,7 @@ export default function ReportsPage() {
                               </span>
 
                               <strong style={reportsPageStyles.metricValue}>
-                                {formatCurrency(
-                                  customerStatement.totalCollected,
-                                )}
+                                {formatCurrency(customerStatement.totalCollected)}
                               </strong>
                             </div>
 
@@ -1876,9 +1882,7 @@ export default function ReportsPage() {
                               </span>
 
                               <strong style={reportsPageStyles.metricValue}>
-                                {formatCurrency(
-                                  customerStatement.totalDiscount,
-                                )}
+                                {formatCurrency(customerStatement.totalDiscount)}
                               </strong>
                             </div>
 
@@ -1888,9 +1892,7 @@ export default function ReportsPage() {
                               </span>
 
                               <strong style={reportsPageStyles.metricValue}>
-                                {formatCurrency(
-                                  customerStatement.settlementAdjustment,
-                                )}
+                                {formatCurrency(customerStatement.settlementAdjustment)}
                               </strong>
                             </div>
 
@@ -2079,6 +2081,10 @@ export default function ReportsPage() {
                           </strong>
                         </div>
 
+                        <div style={reportsPageStyles.metric}>
+                          <span style={reportsPageStyles.metricLabel}>Late Fee Received</span>
+                          <strong style={reportsPageStyles.metricValue}>{formatCurrency(monthlyReport.totalPenalty)}</strong>
+                        </div>
                         <div style={reportsPageStyles.metric}>
                           <span style={reportsPageStyles.metricLabel}>
                             Average Collection

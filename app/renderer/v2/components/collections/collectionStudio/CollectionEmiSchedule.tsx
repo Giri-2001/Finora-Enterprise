@@ -1,3 +1,4 @@
+import type { CollectionReviewData } from "../CollectionReviewData";
 import { formatFinoraDate } from "../../../../shared/finoraDateTimeDisplay";
 ﻿/* ===========================================================
    FINORA ENTERPRISE OS™
@@ -43,6 +44,8 @@ import { collectionHistoryStyles } from "./CollectionHistory.styles";
 
 interface Props {
   loanId?: string;
+  receiptSnapshot?: CollectionReviewData["receiptSnapshot"];
+  historical?: boolean;
 }
 
 interface EmiScheduleRecord {
@@ -57,6 +60,8 @@ interface EmiScheduleRecord {
   waivedAmount: number;
 
   penaltyAmount: number;
+  penaltyPaidAmount: number | null;
+  penaltyWaivedAmount: number | null;
 
   status: string;
 
@@ -114,6 +119,103 @@ function getRemainingAmount(
   );
 }
 
+function readPenaltyEvidence(value: unknown): number | null {
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0
+      ? value
+      : null;
+}
+
+// PAISARULE_R199B_R88D_HISTORICAL_PENALTY
+function getRemainingPenalty(
+  row: EmiScheduleRecord
+): number | null {
+  const assessed = Math.round(row.penaltyAmount * 100);
+
+  if (assessed === 0) {
+    return (
+      (row.penaltyPaidAmount ?? 0) === 0 &&
+      (row.penaltyWaivedAmount ?? 0) === 0
+    ) ? 0 : null;
+  }
+
+  if (
+    row.penaltyPaidAmount === null ||
+    row.penaltyWaivedAmount === null
+  ) {
+    return null;
+  }
+
+  const paid = Math.round(row.penaltyPaidAmount * 100);
+  const waived = Math.round(row.penaltyWaivedAmount * 100);
+
+  if (paid + waived > assessed) {
+    return null;
+  }
+
+  return (assessed - paid - waived) / 100;
+}
+
+function getHistoricalDisplay(
+  row: EmiScheduleRecord
+): string {
+  const status = normalizeStatus(row.status);
+  const locked =
+    status === "paid" ||
+    status === "overdue paid" ||
+    status === "preclosed";
+
+  if (locked) {
+    const penaltyPaid = row.penaltyPaidAmount;
+
+    return formatCurrency(row.installmentAmount) +
+      (penaltyPaid === null && row.penaltyAmount > 0
+        ? " (Penalty unverified)"
+        : penaltyPaid !== null && penaltyPaid > 0
+          ? " + " + formatCurrency(penaltyPaid)
+          : "");
+  }
+
+  const remaining = getRemainingAmount(row);
+  const penalty = getRemainingPenalty(row);
+
+  if (penalty === null) {
+    return formatCurrency(remaining) +
+      " + Penalty unverified";
+  }
+
+  return formatCurrency(remaining) +
+    (penalty > 0
+      ? " + " + formatCurrency(penalty)
+      : "");
+}
+
+function getHistoricalTooltip(
+  row: EmiScheduleRecord
+): string {
+  const penalty = getRemainingPenalty(row);
+  const remaining = getRemainingAmount(row);
+
+  const payable = penalty === null
+    ? "Contract balance " + formatCurrency(remaining) +
+      "; penalty unverified"
+    : "Remaining payable " +
+      formatCurrency(remaining + penalty);
+
+  return payable +
+    "; penalty assessed " +
+    formatCurrency(row.penaltyAmount) +
+    "; penalty paid " +
+    (row.penaltyPaidAmount === null
+      ? "Not recorded"
+      : formatCurrency(row.penaltyPaidAmount)) +
+    "; penalty waived " +
+    (row.penaltyWaivedAmount === null
+      ? "Not recorded"
+      : formatCurrency(row.penaltyWaivedAmount));
+}
+
 function getStatusLabel(value: string): string {
   const normalizedStatus = normalizeStatus(value);
 
@@ -146,6 +248,8 @@ function getStatusLabel(value: string): string {
 
 export default function CollectionEmiSchedule({
   loanId,
+  receiptSnapshot,
+  historical = false,
 }: Props) {
   const [schedule, setSchedule] =
     useState<EmiScheduleRecord[]>([]);
@@ -161,6 +265,103 @@ export default function CollectionEmiSchedule({
   // ==========================================================
 
   useEffect(() => {
+
+    if (historical) {
+
+      setSchedule([]);
+      setLoading(false);
+      setLoadError("");
+
+      if (
+        !loanId ||
+        !receiptSnapshot?.scheduleAvailable ||
+        !Array.isArray(receiptSnapshot.installments) ||
+        receiptSnapshot.installments.length === 0
+      ) {
+
+        setLoadError(
+          "Historical EMI snapshot is not available."
+        );
+
+        return;
+      }
+
+      try {
+
+        const seen = new Set<number>();
+
+        const rows = receiptSnapshot.installments.map(row => {
+
+          if (
+            !Number.isSafeInteger(row.number) ||
+            row.number <= 0 ||
+            seen.has(row.number) ||
+            typeof row.dueDate !== "string" ||
+            typeof row.status !== "string" ||
+            ![
+              row.amount,
+              row.paidAmount,
+              row.waivedAmount,
+              row.penaltyAmount
+            ].every(value =>
+              typeof value === "number" &&
+              Number.isFinite(value) &&
+              value >= 0
+            )
+          ) {
+
+            throw Error(
+              "HISTORICAL_EMI_SNAPSHOT_INVALID"
+            );
+          }
+
+          seen.add(row.number);
+
+          return {
+
+            installmentNumber: row.number,
+
+            dueDate: row.dueDate,
+
+            installmentAmount: row.amount,
+
+            paidAmount: row.paidAmount,
+
+            waivedAmount: row.waivedAmount,
+
+            penaltyAmount: row.penaltyAmount,
+
+            penaltyPaidAmount:
+              readPenaltyEvidence(row.penaltyPaidAmount),
+
+            penaltyWaivedAmount:
+              readPenaltyEvidence(row.penaltyWaivedAmount),
+
+            status: row.status
+
+          };
+        });
+
+        rows.sort(
+          (a,b) =>
+            a.installmentNumber -
+            b.installmentNumber
+        );
+
+        setSchedule(rows);
+
+      } catch {
+
+        setSchedule([]);
+
+        setLoadError(
+          "Unable to verify the saved EMI snapshot."
+        );
+      }
+
+      return;
+    }
+
     let cancelled = false;
 
     async function loadSchedule(): Promise<void> {
@@ -210,6 +411,8 @@ export default function CollectionEmiSchedule({
                     paidAmount?: unknown;
                     waivedAmount?: unknown;
                     penaltyAmount?: unknown;
+                    penaltyPaidAmount?: unknown;
+                    penaltyWaivedAmount?: unknown;
                     status?: unknown;
                     receiptNumber?: unknown;
                     paidDate?: unknown;
@@ -252,6 +455,16 @@ export default function CollectionEmiSchedule({
                 penaltyAmount:
                   safeNumber(
                     installment.penaltyAmount,
+                  ),
+
+                penaltyPaidAmount:
+                  readPenaltyEvidence(
+                    installment.penaltyPaidAmount,
+                  ),
+
+                penaltyWaivedAmount:
+                  readPenaltyEvidence(
+                    installment.penaltyWaivedAmount,
                   ),
 
                 status:
@@ -333,7 +546,7 @@ export default function CollectionEmiSchedule({
         handleRefresh,
       );
     };
-  }, [loanId]);
+  }, [loanId, historical, receiptSnapshot]);
 
   // ==========================================================
   // TOTAL CONTRACTUAL BALANCE
@@ -403,7 +616,7 @@ export default function CollectionEmiSchedule({
                 collectionHistoryStyles.subtitle
               }
             >
-              Authoritative persisted installment schedule for this loan.
+              {historical ? "Installment schedule captured at the time of this collection." : "Authoritative persisted installment schedule for this loan."}
             </p>
           </div>
         </div>
@@ -500,33 +713,7 @@ export default function CollectionEmiSchedule({
                   ),
                 };
 
-                const displayedAmount =
-                  installment.penaltyAmount > 0
-                    ? `${
-                        normalizedStatus ===
-                        "overdue paid"
-                          ? formatCurrency(
-                              installment.installmentAmount,
-                            )
-                          : formatCurrency(
-                              getRemainingAmount(
-                                installment,
-                              ),
-                            )
-                      } + ${formatCurrency(
-                        installment.penaltyAmount,
-                      )}`
-                    : normalizedStatus ===
-                        "partial"
-                      ? `${formatCurrency(
-                          installment.installmentAmount,
-                        )} - ${formatCurrency(
-                          installment.paidAmount +
-                            installment.waivedAmount,
-                        )}`
-                      : formatCurrency(
-                          installment.installmentAmount,
-                        );
+                const displayedAmount = getHistoricalDisplay(installment);
 
                 return (
                   <div
@@ -568,11 +755,7 @@ export default function CollectionEmiSchedule({
                         ...collectionEntryStyles.emiAmount,
                         fontSize: "14px",
                       }}
-                      title={`Remaining ${formatCurrency(
-                        getRemainingAmount(
-                          installment,
-                        ),
-                      )}`}
+                      title={getHistoricalTooltip(installment)}
                     >
                       {displayedAmount}
                     </strong>
@@ -610,7 +793,7 @@ export default function CollectionEmiSchedule({
                   fontSize: "12px",
                 }}
               >
-                TOTAL BALANCE
+                CONTRACT BALANCE
               </strong>
 
               <span />

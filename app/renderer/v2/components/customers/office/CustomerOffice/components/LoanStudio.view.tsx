@@ -386,6 +386,8 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
     loanDate,
     loanBusinessDate,
     handleLoanBusinessDateChange,
+    cloudLoanDateMode,
+    trustedLoanToday,
     maturityDate,
     schedule,
     totalInterest,
@@ -560,12 +562,34 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
       }
     }
 
+
+    if (current > 4 && step <= 4) {
+
+      if (!guarantorName.trim()) {
+
+        void finoraWarning(
+          "Please enter Guarantor Name.",
+        );
+
+        return;
+      }
+
+      if (!/^[0-9]{10}$/.test(guarantorPhone.trim())) {
+
+        void finoraWarning(
+          "Please enter a valid 10-digit Guarantor Mobile Number.",
+        );
+
+        return;
+      }
+    }
+
     if (
       current > 4 &&
       guarantorVerificationStatus.trim().toLowerCase() !== "verified"
     ) {
       void finoraWarning(
-        "Guarantor verification must be Verified before proceeding to Review.",
+        "Please complete Guarantor Verification before proceeding to Review.",
       );
 
       return;
@@ -652,6 +676,8 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
                   lateFee={lateFee}
 
                   loanDate={loanBusinessDate}
+                  trustedServerDateRequired={cloudLoanDateMode}
+                  trustedServerDate={trustedLoanToday}
 
                   onLoanDateChange={handleLoanBusinessDateChange}
 
@@ -746,6 +772,8 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
                 lateFee={lateFee}
 
                   loanDate={loanBusinessDate}
+                  trustedServerDateRequired={cloudLoanDateMode}
+                  trustedServerDate={trustedLoanToday}
 
                   onLoanDateChange={handleLoanBusinessDateChange}
 
@@ -914,19 +942,19 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
 
         {/* ====================================================
             STEP 6 — DISBURSEMENT
-           
+
             MOBILE:
               1. Disbursement Mode
               2. Payment Mode
               3. Receipt
               4. Preview
               5. Approval Actions
-           
+
             TABLET / LAPTOP / DESKTOP:
               Mode      | Receipt
               Payment   | Preview
               Approval Actions — full width
-           
+
             IMPORTANT:
             Approval Actions are intentionally rendered LAST
             in the grid contract.
@@ -939,7 +967,7 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
             <div style={step6BottomStyle}>
               {/* =================================================
                   FORM GROUP
-                 
+
                   Responsive Engine converts this wrapper to
                   display: contents so each card participates
                   directly in the Step 6 grid.
@@ -984,31 +1012,18 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
 
                 <div style={step6ApprovalActionsWrapperStyle}>
 
-                  {cloudFinalRecoveryRequired ? (
-                    <section role="alert">
-
-                      <p>
-                        Final Loan confirmation is pending.
-                        Do not create another Loan.
-                      </p>
-
-                      <button
-                        type="button"
-                        disabled={isLoanProcessing}
-                        style={primaryNavigationButtonStyle}
-                        onClick={() => {
-                          void checkCloudFinalConfirmation();
-                        }}
-                      >
-                        Check Loan Confirmation
-                      </button>
-
-                    </section>
-                  ) : cloudFinalEditingLocked ? null : (
+                  {cloudFinalEditingLocked &&
+       !cloudFinalRecoveryRequired ? null : (
 
                   <ApprovalActions
-                    onSaveDraft={handleSaveDraft}
-                    onApproveLoan={handleApproveLoan}
+        onSaveDraft={handleSaveDraft}
+        onApproveLoan={
+            cloudFinalRecoveryRequired
+                ? checkCloudFinalConfirmation
+                : handleApproveLoan
+        }
+        recoveryPending={cloudFinalRecoveryRequired}
+        busy={isLoanProcessing}
                       canRejectLoan={
                         transactionStatus ===
                         "pending"
@@ -1021,7 +1036,7 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
 
               {/* =================================================
                   RECEIPT + PREVIEW GROUP
-                 
+
                   Responsive Engine converts this wrapper to
                   display: contents.
               ================================================= */}

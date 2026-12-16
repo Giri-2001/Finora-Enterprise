@@ -577,6 +577,143 @@ export default function ViewLoanDetails({
 
   const goldStepOne = loan.goldStepOne;
 
+    // PAISARULE_R188_PRIVATE_THUMBNAILS
+    const [cloudThumbnails, setCloudThumbnails] =
+        useState<Record<string, string>>({});
+
+    const thumbnailManifest = JSON.stringify(
+        (documents as CloudAwareLoanDocument[])
+            .filter(item =>
+                item.persistenceMode === "cloud" &&
+                item.type === "image"
+            )
+            .map(item => ({
+                id: item.id,
+                mediaId: item.mediaId,
+                sha256: item.sha256,
+                size: item.size,
+                customerId: item.customerId,
+                mimeType: item.mimeType,
+                originalName: item.originalName
+            }))
+    );
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const scope = getPaisaruleVerifiedNumberingScope();
+        const scopeKey = scope ? JSON.stringify(scope) : "";
+        const urls = new Set<string>();
+        let stopped = false;
+
+        setCloudThumbnails({});
+
+        const isCurrent = () =>
+            !stopped &&
+            !controller.signal.aborted &&
+            Boolean(scopeKey) &&
+            JSON.stringify(
+                getPaisaruleVerifiedNumberingScope()
+            ) === scopeKey;
+
+        function dispose() {
+            stopped = true;
+            controller.abort();
+
+            for (const url of urls) {
+                URL.revokeObjectURL(url);
+            }
+
+            urls.clear();
+        }
+
+        if (
+            !scope ||
+            !/^[a-f0-9]{64}$/.test(scope.binding)
+        ) {
+            return dispose;
+        }
+
+        const binding = scope.binding;
+
+        const expectedCustomerId = loan.customerId;
+
+        if (
+            typeof expectedCustomerId !== "string" ||
+            !expectedCustomerId.trim()
+        ) {
+            return dispose;
+        }
+
+        const timer = window.setInterval(() => {
+            if (!isCurrent()) {
+                window.clearInterval(timer);
+                dispose();
+                setCloudThumbnails({});
+            }
+        }, 500);
+
+        void (async () => {
+            const items = JSON.parse(
+                thumbnailManifest
+            ) as CloudAwareLoanDocument[];
+
+            // Sequential loading limits memory and traffic.
+            for (const item of items) {
+                if (!isCurrent()) break;
+
+                if (
+                    item.customerId !== expectedCustomerId ||
+                    !item.mediaId ||
+                    !item.sha256 ||
+                    typeof item.size !== "number" ||
+                    !Number.isSafeInteger(item.size) ||
+                    item.size < 1
+                ) continue;
+
+                try {
+                    const result =
+                        await downloadCloudLoanOriginal({
+                            loanId: loan.id,
+                            customerId: expectedCustomerId,
+                            mediaId: item.mediaId,
+                            expectedSha256: item.sha256,
+                            expectedSize: item.size,
+                            browserBinding: binding
+                        }, {
+                            signal: controller.signal
+                        });
+
+                    if (!isCurrent()) break;
+
+                    if (
+                        result.originalName !== item.originalName ||
+                        result.mimeType !== item.mimeType
+                    ) continue;
+
+                    const url = URL.createObjectURL(result.blob);
+
+                    urls.add(url);
+
+                    setCloudThumbnails(previous => ({
+                        ...previous,
+                        [item.id]: url
+                    }));
+
+                } catch {
+                    // Keep the original secure open/download
+                    // action available if a thumbnail fails.
+                    if (!isCurrent()) break;
+                }
+            }
+        })();
+
+        return () => {
+            window.clearInterval(timer);
+            dispose();
+        };
+
+    }, [loan.id, loan.customerId, thumbnailManifest]);
+
   // ==========================================================
   // DOCUMENT VIEWER
   //
@@ -1566,8 +1703,8 @@ export default function ViewLoanDetails({
               >
                 {documents.map((document) => {
                   const source = isPrivateCloudDocument(document)
-                    ? ""
-                    : getDocumentSource(document);
+        ? (cloudThumbnails[document.id] ?? "")
+        : getDocumentSource(document);
 
                   const typeLabel = getDocumentTypeLabel(document);
 
@@ -1606,7 +1743,8 @@ export default function ViewLoanDetails({
 
                         <div style={documentTypeStyle}>{getLoanDocumentCategoryTitle(document.categoryId)} - {typeLabel}</div>
 
-                        <button
+                        {!isPrivateCloudDocument(document) && (
+        <button
                           type="button"
                           disabled={documentBusy}
                         onClick={() => handleDocumentOpen(document)}
@@ -1614,6 +1752,7 @@ export default function ViewLoanDetails({
                         >
                           {document.type === "pdf" ? "Open PDF" : "View"}
                         </button>
+    )}
 
                         {isPrivateCloudDocument(document) && (
                           <button
@@ -1627,7 +1766,7 @@ export default function ViewLoanDetails({
                             }}
                             style={{
                               ...documentOpenButtonStyle,
-                              marginTop: "6px",
+                              marginTop: 0,
                             }}
                           >
                             Download Original
@@ -1732,7 +1871,7 @@ export default function ViewLoanDetails({
               <div>
                 <h2 style={sectionTitleStyle}>Generated At</h2>
                 <p style={sectionSubtitleStyle}>
-                  Actual system time when this loan was created.
+                  Server-recorded time when this loan was created.
                 </p>
               </div>
             </div>
@@ -1745,7 +1884,7 @@ export default function ViewLoanDetails({
                 <span style={collectionLabelStyle}>Generated At</span>
                 <span style={collectionValueStyle}>
                   {loan.createdAt
-                    ? formatFinoraDateTime(loan.createdAt)
+                    ? formatPaisaruleServerTimestamp(loan.createdAt)
                     : "Not available"}
                 </span>
               </div>
@@ -1773,9 +1912,9 @@ export default function ViewLoanDetails({
               </div>
 
               <div style={infoItemStyle}>
-                <span style={infoLabelStyle}>Guarantor</span>
+                <span style={infoLabelStyle}>Guarantor Mobile Number</span>
 
-                <span style={infoValueStyle}>{safeText(loan.guarantor)}</span>
+                <span style={infoValueStyle}>{safeText(loan.guarantorPhone)}</span>
               </div>
             </div>
           </section>
@@ -2087,3 +2226,52 @@ export default function ViewLoanDetails({
 // ============================================================
 // END
 // ============================================================
+
+
+function formatPaisaruleServerTimestamp(
+    value: unknown
+): string {
+
+    if (
+        typeof value !== "string" ||
+        !/(?:Z|[+-][0-9]{2}:?[0-9]{2})$/i.test(value)
+    ) {
+        return "Not available";
+    }
+
+    const date = new Date(value);
+
+    if (!Number.isFinite(date.getTime())) {
+        return "Not available";
+    }
+
+    const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        calendar: "gregory",
+        numberingSystem: "latn",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h12"
+    }).formatToParts(date);
+
+    const get = (type: string) =>
+        parts.find(part => part.type === type)?.value ?? "";
+
+    const day = get("day");
+    const month = get("month");
+    const year = get("year");
+    const hour = get("hour").padStart(2,"0");
+    const minute = get("minute");
+    const period = get("dayPeriod").toUpperCase();
+    const weekday = get("weekday").toUpperCase();
+
+    return (
+        day + "-" + month + "-" + year +
+        " : " + hour + ":" + minute + " " + period +
+        " : " + weekday
+    );
+}
