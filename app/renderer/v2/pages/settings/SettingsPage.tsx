@@ -1,3 +1,7 @@
+import {
+  isCloudSettingsPlatform,
+} from "../../storage/adapters/paisaruleNativeSettingsTransport.R199";
+
 import PaisaruleSettingsPreview from "./PaisaruleSettingsPreview.D521";
 // ============================================================
 // FINORA ENTERPRISE OSÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢
@@ -30,6 +34,8 @@ import PaisaruleSettingsPreview from "./PaisaruleSettingsPreview.D521";
 // ============================================================
 
 import {
+  lazy,
+  Suspense,
   useState,
 } from "react";
 
@@ -47,17 +53,17 @@ import SettingsNavigation from "./components/SettingsNavigation";
 
 import SettingsHeader from "./components/SettingsHeader";
 
-import BusinessSettingsSection from "./business/BusinessSettingsSection";
+const BusinessSettingsSection = lazy(() => import("./business/BusinessSettingsSection"));
 
-import BranchSettingsSection from "./branch/BranchSettingsSection";
+const BranchSettingsSection = lazy(() => import("./branch/BranchSettingsSection"));
 
-import BusinessOwnerProfileSection from "./owner/BusinessOwnerProfileSection";
+const BusinessOwnerProfileSection = lazy(() => import("./owner/BusinessOwnerProfileSection"));
 
-import NumberingSeriesSettingsSection from "./numbering/NumberingSeriesSettingsSection";
+const NumberingSeriesSettingsSection = lazy(() => import("./numbering/NumberingSeriesSettingsSection"));
 
-import GoldStorageSettingsPage from "./GoldStorageSettingsPage";
+const GoldStorageSettingsPage = lazy(() => import("./GoldStorageSettingsPage"));
 
-import SubscriptionSettingsSection from "./subscription/SubscriptionSettingsSection";
+const SubscriptionSettingsSection = lazy(() => import("./subscription/SubscriptionSettingsSection"));
 
 import {
   useSettingsResponsive,
@@ -83,8 +89,7 @@ function readPersistedSettingsSection():
       value === "branch" ||
       value === "business-owner" ||
       value === "numbering-series" ||
-      value === "gold-storage" ||
-      value === "subscription"
+      value === "gold-storage"
     ) {
       return value;
     }
@@ -125,7 +130,7 @@ export default function SettingsPage({ cloudBinding }: { cloudBinding?: string }
   function renderActiveSection() {
     if (
       typeof window !== "undefined" &&
-      window.location.origin === "https://paisarule.com"
+      isCloudSettingsPlatform()
     ) {
       return (
         <PaisaruleSettingsPreview cloudBinding={cloudBinding}
@@ -202,6 +207,10 @@ export default function SettingsPage({ cloudBinding }: { cloudBinding?: string }
             activeSection={activeSection}
             onSectionChange={
               (nextSection) => {
+                if (nextSection === "subscription") {
+                  return;
+                }
+
                 try {
                   window.sessionStorage.setItem(
                     FINORA_SETTINGS_ACTIVE_SECTION,
@@ -228,7 +237,13 @@ export default function SettingsPage({ cloudBinding }: { cloudBinding?: string }
           />
 
           <div className="finora-settings-page__content">
-            {renderActiveSection()}
+            <Suspense fallback={
+              <p role="status" aria-live="polite">
+                Loading settings...
+              </p>
+            }>
+              {renderActiveSection()}
+            </Suspense>
           </div>
         </main>
       </div>

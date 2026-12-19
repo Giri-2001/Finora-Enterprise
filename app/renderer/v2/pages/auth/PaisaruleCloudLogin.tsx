@@ -57,6 +57,22 @@ export default function PaisaruleCloudLogin({
   onAuthenticated,
 }: CloudLoginProps = {}) {
 
+  // PAISARULE R199S33:
+  // Warm code only after the login screen mounts.
+  // Never create or authorize an Owner session.
+  useEffect(() => {
+    if (sessionRecovery !== "NONE") return;
+
+    const timer = window.setTimeout(() => {
+      void import("./PaisaruleCloudReception.D521")
+        .catch(() => {
+          // Normal authenticated navigation remains available.
+        });
+    }, 400);
+
+    return () => window.clearTimeout(timer);
+  }, [sessionRecovery]);
+
   const loginInFlight = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const { setTheme: setGlobalTheme } = useTheme();
@@ -91,8 +107,17 @@ export default function PaisaruleCloudLogin({
   function getSavedBridge(): SavedBridge | null {
 
     if (
-      window.location.protocol !== "paisarule-app:" ||
-      window.location.hostname !== "app" ||
+      !(
+        (
+          window.location.protocol === "paisarule-app:" &&
+          window.location.hostname === "app"
+        ) ||
+        (
+          window.location.protocol === "https:" &&
+          window.location.hostname === "localhost" &&
+          window.location.origin === "https://localhost"
+        )
+      ) ||
       window.location.port !== "" ||
       window.top !== window ||
       !window.isSecureContext
@@ -770,8 +795,17 @@ export default function PaisaruleCloudLogin({
       });
     }
     if (
-      window.location.protocol !== "paisarule-app:" ||
-      window.location.hostname !== "app" ||
+      !(
+        (
+          window.location.protocol === "paisarule-app:" &&
+          window.location.hostname === "app"
+        ) ||
+        (
+          window.location.protocol === "https:" &&
+          window.location.hostname === "localhost" &&
+          window.location.origin === "https://localhost"
+        )
+      ) ||
       window.location.port !== "" ||
       window.top !== window ||
       !window.isSecureContext

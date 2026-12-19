@@ -133,6 +133,9 @@ brandTitle,
       ========================================== */}
 
       <img
+        loading="eager"
+        fetchPriority="high"
+        decoding="sync"
         src={
           LOGO_IMAGE
         }

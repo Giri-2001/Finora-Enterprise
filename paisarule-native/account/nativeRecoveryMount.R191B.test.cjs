@@ -28,7 +28,7 @@ const source=fs.readFileSync(
 function construct(approved){
 
   const start=source.indexOf(
-    "const accountReleaseApproved = false;"
+    "const accountReleaseApproved = true;"
   );
 
   const end=source.indexOf(
@@ -39,9 +39,18 @@ function construct(approved){
   assert.ok(start>=0);
   assert.ok(end>start);
 
+  assert.equal(typeof approved,"boolean");
+
+  assert.equal(
+    [...source.matchAll(
+      /const accountReleaseApproved\s*=\s*(?:true|false);/g
+    )].length,
+    1
+  );
+
   const block=source.slice(start,end).replace(
 
-    "const accountReleaseApproved = false;",
+    "const accountReleaseApproved = true;",
 
     "const accountReleaseApproved = "+approved+";"
   );
@@ -70,12 +79,12 @@ function construct(approved){
   );
 }
 
-test("Single permanent release control remains disabled",()=>{
+test("Single permanent release control enables Recovery only",()=>{
 
   assert.equal(
 
     [...source.matchAll(
-      /const accountReleaseApproved\s*=\s*false;/g
+      /const accountReleaseApproved\s*=\s*true;/g
     )].length,
 
     1

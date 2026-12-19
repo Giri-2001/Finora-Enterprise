@@ -23,6 +23,67 @@ final class CloudHttpsTransport {
     private static final int MAX_REQUEST =
         16 * 1024;
 
+    private static final int SETTINGS_SMALL_LIMIT =
+        32 * 1024;
+
+    private static final int SETTINGS_PHOTO_REQUEST =
+        22 * 1024 * 1024;
+
+    private static final int SETTINGS_PHOTO_RESPONSE =
+        24 * 1024 * 1024;
+
+    private static boolean isSettings(
+        Operation operation
+    ) {
+        return operation.route.startsWith(
+            "/owner/settings/"
+        );
+    }
+
+    private static boolean isPhotoSettings(
+        Operation operation
+    ) {
+        return operation == Operation.SETTINGS_BRANCH_READ ||
+            operation == Operation.SETTINGS_BRANCH_SAVE ||
+            operation == Operation.SETTINGS_OWNER_READ ||
+            operation == Operation.SETTINGS_OWNER_SAVE;
+    }
+
+    private static int requestLimit(
+        Operation operation
+    ) {
+        if (!isSettings(operation)) {
+            return MAX_REQUEST;
+        }
+
+        return isPhotoSettings(operation)
+            ? SETTINGS_PHOTO_REQUEST
+            : SETTINGS_SMALL_LIMIT;
+    }
+
+    private static int responseLimit(
+        Operation operation
+    ) {
+        if (!isSettings(operation)) {
+            return MAX_RESPONSE;
+        }
+
+        if (operation == Operation.SETTINGS_GOLD_CUSTODY_READ) {
+            return 8 * 1024 * 1024;
+        }
+
+        if (
+            operation == Operation.SETTINGS_GOLD_STORAGE_READ ||
+            operation == Operation.SETTINGS_GOLD_STORAGE_SAVE
+        ) {
+            return 1024 * 1024;
+        }
+
+        return isPhotoSettings(operation)
+            ? SETTINGS_PHOTO_RESPONSE
+            : SETTINGS_SMALL_LIMIT;
+    }
+
     enum Operation {
 
         RECOVERY_REQUEST("/owner/auth/recovery/request", "POST"),
@@ -42,6 +103,41 @@ final class CloudHttpsTransport {
         OTP_VERIFY(
             "/owner/auth/remote-logout/verify",
             "POST"
+        ),
+
+        // PAISARULE R199S9 - Settings only.
+        SETTINGS_BUSINESS_READ(
+            "/owner/settings/business", "GET"
+        ),
+        SETTINGS_BUSINESS_SAVE(
+            "/owner/settings/business", "PUT"
+        ),
+        SETTINGS_BRANCH_READ(
+            "/owner/settings/branch", "GET"
+        ),
+        SETTINGS_BRANCH_SAVE(
+            "/owner/settings/branch", "PUT"
+        ),
+        SETTINGS_OWNER_READ(
+            "/owner/settings/profile", "GET"
+        ),
+        SETTINGS_OWNER_SAVE(
+            "/owner/settings/profile", "PUT"
+        ),
+        SETTINGS_NUMBERING_READ(
+            "/owner/settings/numbering", "GET"
+        ),
+        SETTINGS_NUMBERING_SAVE(
+            "/owner/settings/numbering", "PUT"
+        ),
+        SETTINGS_GOLD_STORAGE_READ(
+            "/owner/settings/gold-storage", "GET"
+        ),
+        SETTINGS_GOLD_STORAGE_SAVE(
+            "/owner/settings/gold-storage", "PUT"
+        ),
+        SETTINGS_GOLD_CUSTODY_READ(
+            "/owner/settings/gold-custody", "GET"
         );
 
         final String route;
@@ -77,7 +173,8 @@ final class CloudHttpsTransport {
     }
 
     private static byte[] readBounded(
-        InputStream stream
+        InputStream stream,
+        int limit
     ) throws IOException {
 
         try (
@@ -95,7 +192,7 @@ final class CloudHttpsTransport {
 
                 total += count;
 
-                if (total > MAX_RESPONSE) {
+                if (total > limit) {
                     throw new IOException(
                         "RESPONSE_LIMIT_EXCEEDED"
                     );
@@ -120,6 +217,23 @@ final class CloudHttpsTransport {
 
             if (operation == null) {
                 return unavailable();
+            }
+
+            if (isSettings(operation)) {
+
+                if (
+                    bearer == null ||
+                    !bearer.matches("[a-f0-9]{64}")
+                ) {
+                    return unavailable();
+                }
+
+                if (
+                    "PUT".equals(operation.method) &&
+                    body == null
+                ) {
+                    return unavailable();
+                }
             }
 
             if (bearer != null) {
@@ -181,13 +295,19 @@ final class CloudHttpsTransport {
                 );
             }
 
-            if ("POST".equals(operation.method) && body != null) {
+            if (
+                (
+                    "POST".equals(operation.method) ||
+                    "PUT".equals(operation.method)
+                ) &&
+                body != null
+            ) {
 
                 byte[] payload = (
                     body == null ? "{}" : body.toString()
                 ).getBytes(StandardCharsets.UTF_8);
 
-                if (payload.length > MAX_REQUEST) {
+                if (payload.length > requestLimit(operation)) {
                     return unavailable();
                 }
 
@@ -230,7 +350,7 @@ final class CloudHttpsTransport {
 
             if (
                 connection.getContentLengthLong()
-                    > MAX_RESPONSE
+                    > responseLimit(operation)
             ) {
                 return unavailable();
             }
@@ -244,7 +364,7 @@ final class CloudHttpsTransport {
             }
 
             String text = new String(
-                readBounded(stream),
+                readBounded(stream, responseLimit(operation)),
                 StandardCharsets.UTF_8
             );
 

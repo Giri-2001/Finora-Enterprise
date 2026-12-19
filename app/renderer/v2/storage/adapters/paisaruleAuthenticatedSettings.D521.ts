@@ -3,15 +3,18 @@ import {
 } from "../../services/business/businessContextService";
 
 import {
-  readVerifiedCloudOwnerSession,
-} from "./paisaruleCloudCustomerTransport.D521";
+  isCloudSettingsPlatform,
+  isNativeSettingsPlatform,
+  readVerifiedSettingsOwnerSession,
+  requestNativeSettings,
+} from "./paisaruleNativeSettingsTransport.R199";
 
 import {
   createCloudSettingsTransport,
   type VerifiedSettingsScope,
 } from "./paisaruleCloudSettingsTransport.D521";
 
-const ORIGIN = "https://paisarule.com";
+// Website and native platform selection is centralized.
 
 export function createAuthenticatedSettings(
   cloudBinding: string | undefined
@@ -24,6 +27,10 @@ export function createAuthenticatedSettings(
 
     throw Error("AUTHENTICATED_SETTINGS_BINDING_REQUIRED");
 
+  }
+
+  if (!isCloudSettingsPlatform()) {
+    throw Error("AUTHENTICATED_SETTINGS_PLATFORM_REQUIRED");
   }
 
   const binding = cloudBinding;
@@ -61,7 +68,7 @@ export function createAuthenticatedSettings(
 
     if (
       disposed ||
-      window.location.origin !== ORIGIN
+      !isCloudSettingsPlatform()
     ) {
 
       throw Error("STALE_SETTINGS_CONTEXT");
@@ -89,7 +96,7 @@ export function createAuthenticatedSettings(
 
     assertCurrentContext();
 
-    await readVerifiedCloudOwnerSession(expected);
+    await readVerifiedSettingsOwnerSession(expected);
 
     assertCurrentContext();
 
@@ -100,7 +107,11 @@ export function createAuthenticatedSettings(
   const transport =
     createCloudSettingsTransport({
 
-      readVerifiedScope
+      readVerifiedScope,
+
+      ...(isNativeSettingsPlatform()
+        ? {nativeRequest:requestNativeSettings}
+        : {})
 
     });
 

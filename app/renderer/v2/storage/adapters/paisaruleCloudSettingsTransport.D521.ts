@@ -27,11 +27,16 @@ export type BusinessSettingsInput = {
 export type BranchSettingsInput = {
   officePhotos: string[];
   revision: number;
+  address?: string;
+  phone?: string;
+  email?: string;
 };
 
 export type OwnerSettingsInput = {
   ownerPhotos: string[];
   revision: number;
+  phone?: string;
+  email?: string;
 };
 
 export type NumberingSettingsInput = {
@@ -50,6 +55,13 @@ type Dependencies = {
     Promise<VerifiedSettingsScope>;
 
   fetchImpl?: typeof fetch;
+
+  nativeRequest?: (
+    section: SettingsSection,
+    method: "GET" | "PUT",
+    payload: JsonObject | undefined,
+    expectedBinding: string
+  ) => Promise<Response>;
 
   getOrigin?: () => string;
 };
@@ -195,6 +207,38 @@ export function parsePermanentSeriesInput(
 
 }
 
+
+function validatedContactFields(
+  value: JsonObject,
+  fields: string[]
+): JsonObject {
+
+  const limits: Record<string,number> = {
+    address:4000,
+    phone:64,
+    email:320
+  };
+
+  const result: JsonObject = {};
+
+  for (const key of fields) {
+
+    const text = value[key];
+
+    if (
+      typeof text !== "string" ||
+      text.length > limits[key] ||
+      text.includes("\u0000")
+    ) {
+      throw Error("INVALID_BUSINESS_FIELD");
+    }
+
+    result[key] = text.trim();
+  }
+
+  return result;
+}
+
 function validateInput<S extends SettingsSection>(
   section: S,
   input: Inputs[S]
@@ -214,10 +258,26 @@ function validateInput<S extends SettingsSection>(
 
     case "BRANCH":
       fields = ["officePhotos","revision"];
+
+      if (
+        ["address","phone","email"].some(key =>
+          Object.prototype.hasOwnProperty.call(value,key)
+        )
+      ) {
+        fields.push("address","phone","email");
+      }
       break;
 
     case "OWNER":
       fields = ["ownerPhotos","revision"];
+
+      if (
+        ["phone","email"].some(key =>
+          Object.prototype.hasOwnProperty.call(value,key)
+        )
+      ) {
+        fields.push("phone","email");
+      }
       break;
 
     case "NUMBERING":
@@ -268,6 +328,12 @@ function validateInput<S extends SettingsSection>(
     return {
       officePhotos:
         validatePhotos(value.officePhotos,3),
+      ...validatedContactFields(
+        value,
+        fields.filter(key =>
+          key !== "officePhotos" && key !== "revision"
+        )
+      ),
       revision
     };
 
@@ -278,6 +344,12 @@ function validateInput<S extends SettingsSection>(
     return {
       ownerPhotos:
         validatePhotos(value.ownerPhotos,2),
+      ...validatedContactFields(
+        value,
+        fields.filter(key =>
+          key !== "ownerPhotos" && key !== "revision"
+        )
+      ),
       revision
     };
 
@@ -456,9 +528,25 @@ function validateResponse(
 
     validatePhotos(data.officePhotos,3);
 
+    const fields = ["address","phone","email"];
+
+    if (fields.some(key =>
+      Object.prototype.hasOwnProperty.call(data,key)
+    )) {
+      validatedContactFields(data,fields);
+    }
+
   } else {
 
     validatePhotos(data.ownerPhotos,2);
+
+    const fields = ["phone","email"];
+
+    if (fields.some(key =>
+      Object.prototype.hasOwnProperty.call(data,key)
+    )) {
+      validatedContactFields(data,fields);
+    }
 
   }
 
@@ -490,7 +578,10 @@ export function createCloudSettingsTransport(
     input?: Inputs[S]
   ): Promise<JsonObject> {
 
-    if(getOrigin() !== ORIGIN) {
+    if(
+      !dependencies.nativeRequest &&
+      getOrigin() !== ORIGIN
+    ) {
 
       throw Error(
         "PAISARULE_CLOUD_ORIGIN_REQUIRED"
@@ -540,7 +631,11 @@ export function createCloudSettingsTransport(
 
       }
 
-      const response = await fetchImpl(
+      const response = dependencies.nativeRequest
+        ? await dependencies.nativeRequest(
+            section,method,payload,before.binding
+          )
+        : await fetchImpl(
         ORIGIN+ROUTES[section],
         {
 

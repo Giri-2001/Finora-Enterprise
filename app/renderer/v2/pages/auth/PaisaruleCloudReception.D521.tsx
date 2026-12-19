@@ -1,6 +1,8 @@
 import GlobalLoadingOverlay from "../../components/common/feedback/GlobalLoadingOverlay";
 import { lazy, Suspense } from "react";
-const SettingsPage = lazy(() => import("../settings/SettingsPage"));
+const loadSettingsPage = () => import("../settings/SettingsPage");
+
+const SettingsPage = lazy(loadSettingsPage);
 const ReportsPage = lazy(() => import("../reports/ReportsPage"));
 const AccountsOffice = lazy(() => import("../accounts/AccountsOffice"));
 const CollectionsOffice = lazy(() => import("../collections/CollectionsOffice"));
@@ -1698,8 +1700,21 @@ export default function PaisaruleCloudReception({
         )}
 
         <Suspense fallback={
-  <GlobalLoadingOverlay message="Loading workspace..." />
-}>
+          page === "settings" ? (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                padding: 16,
+                textAlign: "center"
+              }}
+            >
+              Loading settings...
+            </div>
+          ) : (
+            <GlobalLoadingOverlay message="Loading workspace..." />
+          )
+        }>
 {page==="customerDepartment" ? (
 
           <CustomerDepartment
@@ -1740,7 +1755,9 @@ export default function PaisaruleCloudReception({
 
         ) : (
 
-          <ReceptionPage
+          <>
+            <PaisaruleSettingsModulePrefetch />
+            <ReceptionPage
               cloudOwnerName={session.ownerName ?? ""}
 
           onNavigate={navigateCloudPage}
@@ -1752,6 +1769,7 @@ export default function PaisaruleCloudReception({
             />
           }
         />
+          </>
 
         )}
 
@@ -1760,4 +1778,23 @@ export default function PaisaruleCloudReception({
 
     </div>
   );
+}
+
+/**
+ * PAISARULE R199S31
+ * Warm the Settings code after Reception renders.
+ * No business data reads, writes or authentication bypass.
+ */
+function PaisaruleSettingsModulePrefetch() {
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadSettingsPage().catch(() => {
+        // Navigation retains its normal lazy-loading path.
+      });
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return null;
 }

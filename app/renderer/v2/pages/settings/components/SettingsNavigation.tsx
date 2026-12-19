@@ -57,7 +57,11 @@ export default function SettingsNavigation({
 
       <div className="finora-settings-navigation__list">
         {SETTINGS_SECTIONS.map((section) => {
+          const isDisabled =
+            section.id === "subscription";
+
           const isActive =
+            !isDisabled &&
             section.id === activeSection;
 
           const itemClassName = [
@@ -74,17 +78,29 @@ export default function SettingsNavigation({
             <button
               key={section.id}
               type="button"
+              disabled={isDisabled}
+              aria-disabled={isDisabled}
+              title={
+                isDisabled
+                  ? "Subscription integration is currently unavailable"
+                  : undefined
+              }
               className={itemClassName}
+              style={
+                isDisabled
+                  ? { opacity: 0.5, cursor: "not-allowed" }
+                  : undefined
+              }
               aria-current={
                 isActive
                   ? "page"
                   : undefined
               }
-              onClick={() =>
-                onSectionChange(
-                  section.id,
-                )
-              }
+              onClick={() => {
+                if (!isDisabled) {
+                  onSectionChange(section.id);
+                }
+              }}
             >
               <span className="finora-settings-navigation__icon">
                 <SettingsSectionIcon

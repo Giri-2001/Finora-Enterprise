@@ -152,6 +152,405 @@ final class CloudBridgeDispatcher {
             operation.startsWith("registration.");
     }
 
+    private static boolean settingsSection(String section) {
+
+        return "BUSINESS".equals(section) ||
+            "BRANCH".equals(section) ||
+            "OWNER".equals(section) ||
+            "NUMBERING".equals(section) ||
+            "GOLD_STORAGE".equals(section) ||
+            "GOLD_CUSTODY".equals(section);
+    }
+
+    private static JSONObject settingsFailure(
+        int code,
+        String error
+    ) {
+        try {
+            return new JSONObject()
+                .put("httpStatus",code)
+                .put("body",new JSONObject()
+                    .put("success",false)
+                    .put("errorCode",error));
+        } catch (Exception ignored) {
+            throw new IllegalStateException(
+                "SETTINGS_RESULT_FAILED"
+            );
+        }
+    }
+
+    private static boolean photoList(
+        JSONObject input,
+        String key,
+        int maximum
+    ) {
+
+        org.json.JSONArray photos =
+            input.optJSONArray(key);
+
+        if (
+            photos == null ||
+            photos.length() > maximum
+        ) {
+            return false;
+        }
+
+        for (int i=0; i<photos.length(); i++) {
+
+            Object value = photos.opt(i);
+
+            if (!(value instanceof String)) {
+                return false;
+            }
+
+            String photo = (String)value;
+
+            int comma = photo.indexOf(',');
+
+            if (comma < 0 || comma + 1 >= photo.length()) {
+                return false;
+            }
+
+            String prefix = photo.substring(0,comma);
+
+            if (
+                !"data:image/jpeg;base64".equals(prefix) &&
+                !"data:image/png;base64".equals(prefix) &&
+                !"data:image/webp;base64".equals(prefix)
+            ) {
+                return false;
+            }
+
+            int padding = 0;
+
+            for (int j=comma+1; j<photo.length(); j++) {
+
+                char c = photo.charAt(j);
+
+                if (c == '=') {
+
+                    if (++padding > 2) {
+                        return false;
+                    }
+
+                } else {
+
+                    boolean valid =
+                        (c >= 'A' && c <= 'Z') ||
+                        (c >= 'a' && c <= 'z') ||
+                        (c >= '0' && c <= '9') ||
+                        c == '+' || c == '/';
+
+                    if (!valid || padding != 0) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static boolean integerValue(
+        Object value,
+        long minimum,
+        long maximum
+    ) {
+
+        if (
+            !(value instanceof Integer) &&
+            !(value instanceof Long)
+        ) {
+            return false;
+        }
+
+        long n = ((Number)value).longValue();
+
+        return n >= minimum && n <= maximum;
+    }
+
+    private static boolean jsTrimCharacter(char c) {
+
+        return (c >= 0x0009 && c <= 0x000D) ||
+            c == 0x0020 ||
+            c == 0x00A0 ||
+            c == 0x1680 ||
+            (c >= 0x2000 && c <= 0x200A) ||
+            c == 0x2028 ||
+            c == 0x2029 ||
+            c == 0x202F ||
+            c == 0x205F ||
+            c == 0x3000 ||
+            c == 0xFEFF;
+    }
+
+    private static String jsContactTrim(String value) {
+
+        int start = 0;
+        int end = value.length();
+
+        while (
+            start < end &&
+            jsTrimCharacter(value.charAt(start))
+        ) {
+            start++;
+        }
+
+        while (
+            end > start &&
+            jsTrimCharacter(value.charAt(end - 1))
+        ) {
+            end--;
+        }
+
+        return value.substring(start,end);
+    }
+
+    private static JSONObject contactPhotoPayload(
+        JSONObject input,
+        String photoField,
+        String[] fields,
+        int[] limits
+    ) throws Exception {
+
+        JSONObject output = new JSONObject()
+            .put("revision",input.opt("revision"))
+            .put(photoField,input.optJSONArray(photoField));
+
+        for (int i=0; i<fields.length; i++) {
+
+            Object raw = input.opt(fields[i]);
+
+            if (!(raw instanceof String)) {
+                return null;
+            }
+
+            String value = (String)raw;
+
+            if (
+                value.length() > limits[i] ||
+                value.indexOf(0) >= 0
+            ) {
+                return null;
+            }
+
+            output.put(
+                fields[i],
+                jsContactTrim(value)
+            );
+        }
+
+        return output;
+    }
+
+
+    private static JSONObject settingsPayload(
+        String section,
+        JSONObject input
+    ) throws Exception {
+
+        if (input == null) return null;
+
+        if ("GOLD_STORAGE".equals(section)) {
+
+            if (!keys(input,"revision","settings")) {
+                return null;
+            }
+
+            Object revision = input.opt("revision");
+
+            if (!input.isNull("revision")) {
+
+                if (
+                    !(revision instanceof String) ||
+                    !((String)revision).matches("[1-9][0-9]{0,18}")
+                ) {
+                    return null;
+                }
+
+                try {
+                    Long.parseLong((String)revision);
+                } catch (NumberFormatException invalid) {
+                    return null;
+                }
+            }
+
+            JSONObject configuration =
+                input.optJSONObject("settings");
+
+            if (
+                configuration == null ||
+                !keys(
+                    configuration,
+                    "rooms","lockers","racks",
+                    "updatedAt","updatedBy"
+                ) ||
+                !(configuration.opt("updatedAt") instanceof String) ||
+                !(configuration.opt("updatedBy") instanceof String) ||
+                text(configuration,"updatedAt").trim().isEmpty() ||
+                text(configuration,"updatedBy").trim().isEmpty()
+            ) {
+                return null;
+            }
+
+            for (String group : new String[]{
+                "rooms","lockers","racks"
+            }) {
+
+                org.json.JSONArray rows =
+                    configuration.optJSONArray(group);
+
+                if (rows == null) {
+                    return null;
+                }
+
+                for (int i=0; i<rows.length(); i++) {
+
+                    JSONObject row = rows.optJSONObject(i);
+
+                    if (row == null) {
+                        return null;
+                    }
+
+                    java.util.Iterator<String> names =
+                        row.keys();
+
+                    while (names.hasNext()) {
+
+                        String name = names.next();
+                        Object value = row.opt(name);
+
+                        if (
+                            !name.matches(
+                                "id|roomId|lockerId|roomName|roomNumber|lockerName|lockerNumber|rackName|rackNumber|lockerCount|rackCount|defaultRackCapacity|capacity|status|createdAt|updatedAt"
+                            ) ||
+                            !(value instanceof String ||
+                              value instanceof Number)
+                        ) {
+                            return null;
+                        }
+                    }
+                }
+            }
+
+            return new JSONObject(input.toString());
+        }
+
+        if ("NUMBERING".equals(section)) {
+
+            return keys(input,"startingCustomerNumber") &&
+                integerValue(
+                    input.opt("startingCustomerNumber"),
+                    1,991000
+                )
+                ? new JSONObject(input.toString())
+                : null;
+        }
+
+        if (!integerValue(
+            input.opt("revision"),
+            0,9007199254740991L
+        )) {
+            return null;
+        }
+
+        // PAISARULE R199S102 - Contact transport.
+        // Accept full contacts or legacy photo-only payload.
+
+        if ("BRANCH".equals(section)) {
+
+            if (!photoList(input,"officePhotos",3)) {
+                return null;
+            }
+
+            if (keys(input,"officePhotos","revision")) {
+                return new JSONObject(input.toString());
+            }
+
+            if (!keys(
+                input,
+                "officePhotos","revision",
+                "address","phone","email"
+            )) {
+                return null;
+            }
+
+            return contactPhotoPayload(
+                input,
+                "officePhotos",
+                new String[]{"address","phone","email"},
+                new int[]{4000,64,320}
+            );
+        }
+
+        if ("OWNER".equals(section)) {
+
+            if (!photoList(input,"ownerPhotos",2)) {
+                return null;
+            }
+
+            if (keys(input,"ownerPhotos","revision")) {
+                return new JSONObject(input.toString());
+            }
+
+            if (!keys(
+                input,
+                "ownerPhotos","revision",
+                "phone","email"
+            )) {
+                return null;
+            }
+
+            return contactPhotoPayload(
+                input,
+                "ownerPhotos",
+                new String[]{"phone","email"},
+                new int[]{64,320}
+            );
+        }
+
+        if (
+            !"BUSINESS".equals(section) ||
+            !keys(
+                input,
+                "address","phone","email","gst","revision"
+            )
+        ) {
+            return null;
+        }
+
+        String[] fields = {
+            "address","phone","email","gst"
+        };
+
+        int[] limits = {4000,64,320,64};
+
+        JSONObject output = new JSONObject()
+            .put("revision",input.opt("revision"));
+
+        for (int i=0; i<fields.length; i++) {
+
+            Object value = input.opt(fields[i]);
+
+            if (!(value instanceof String)) {
+                return null;
+            }
+
+            String field = (String)value;
+
+            if (
+                field.length() > limits[i] ||
+                field.indexOf('\u0000') >= 0
+            ) {
+                return null;
+            }
+
+            output.put(fields[i],field.trim());
+        }
+
+        return output;
+    }
+
     synchronized JSONObject execute(
         String operation,
         JSONObject input
@@ -184,6 +583,98 @@ final class CloudBridgeDispatcher {
         }
 
         try {
+
+            // Settings-specific bounded operations.
+            // All other operations retain the 4096-byte limit.
+
+            if (
+                "settings.read".equals(operation) ||
+                "settings.save".equals(operation)
+            ) {
+
+                boolean save =
+                    "settings.save".equals(operation);
+
+                if (
+                    !keys(
+                        input,
+                        save
+                            ? new String[]{"section","payload","binding"}
+                            : new String[]{"section","binding"}
+                    )
+                ) {
+                    return settingsFailure(
+                        400,"IPC_INVALID_ARGUMENTS"
+                    );
+                }
+
+                String section = text(input,"section");
+
+                String expectedBinding = text(input,"binding");
+
+                if (
+                    !(input.opt("binding") instanceof String) ||
+                    expectedBinding == null ||
+                    !expectedBinding.matches("[a-f0-9]{64}")
+                ) {
+                    return settingsFailure(
+                        400,"INVALID_SESSION_BINDING"
+                    );
+                }
+
+                if (
+                    !settingsSection(section) ||
+                    (save && "GOLD_CUSTODY".equals(section))
+                ) {
+                    return settingsFailure(
+                        400,"SETTINGS_OPERATION_DENIED"
+                    );
+                }
+
+                if (!save) {
+                    return auth.executeSettings(
+                        section,false,null,expectedBinding
+                    );
+                }
+
+                JSONObject payload =
+                    input.optJSONObject("payload");
+
+                if (payload == null) {
+                    return settingsFailure(
+                        400,"INVALID_SETTINGS_INPUT"
+                    );
+                }
+
+                int limit =
+                    "BRANCH".equals(section) ||
+                    "OWNER".equals(section)
+                        ? 22 * 1024 * 1024
+                        : 32 * 1024;
+
+                if (
+                    payload.toString().getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8
+                    ).length > limit
+                ) {
+                    return settingsFailure(
+                        413,"REQUEST_BODY_TOO_LARGE"
+                    );
+                }
+
+                JSONObject checked =
+                    settingsPayload(section,payload);
+
+                if (checked == null) {
+                    return settingsFailure(
+                        400,"INVALID_SETTINGS_INPUT"
+                    );
+                }
+
+                return auth.executeSettings(
+                    section,true,checked,expectedBinding
+                );
+            }
 
             if (
                 input.toString().getBytes(

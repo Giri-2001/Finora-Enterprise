@@ -22,9 +22,37 @@
     const MAX_QUEUE = 12;
     const TIMEOUT = 45000;
 
+    // PAISARULE R199S11B
+    const SETTINGS_TIMEOUT = 120000;
+    const SETTINGS_SMALL_LIMIT = 36 * 1024;
+    const SETTINGS_PHOTO_LIMIT =
+        22 * 1024 * 1024 + 4096;
+
+    const SETTINGS_PHOTO_RESPONSE =
+        24 * 1024 * 1024 + 4096;
+
+    const settingsOperation = operation =>
+        operation === "settings.read" ||
+        operation === "settings.save";
+
+    const settingsSection = section =>
+        [
+            "BUSINESS","BRANCH","OWNER","NUMBERING",
+            "GOLD_STORAGE","GOLD_CUSTODY"
+        ].includes(section);
+
+    const photoSection = section =>
+        section === "BRANCH" ||
+        section === "OWNER";
+
     let active = null;
     let suspended = false;
     let poisoned = false;
+
+    let reloadOnResume = false;
+    let reloadRequested = false;
+
+    const revokedBindings = new Set();
 
     const queue = [];
     const listeners = new Set();
@@ -84,6 +112,60 @@
         }
     }
 
+    function revokeSettingsBinding(binding) {
+
+        // Remember revoked bindings only for this
+        // renderer lifetime. Fail closed at capacity.
+
+        if (
+            !revokedBindings.has(binding) &&
+            revokedBindings.size >= 128
+        ) {
+            poisoned = true;
+            rejectQueue("NATIVE_CONTEXT_UNAVAILABLE");
+
+            if (active) {
+                active.invalidated = true;
+            }
+
+            return;
+        }
+
+        revokedBindings.add(binding);
+
+        // Keep the native in-flight slot occupied
+        // until its response or timeout arrives.
+
+        if (
+            active &&
+            settingsOperation(active.operation) &&
+            active.binding === binding
+        ) {
+            active.invalidated = true;
+        }
+
+        // Reject only requests belonging to
+        // the revoked Settings session.
+
+        for (let i = queue.length - 1; i >= 0; i--) {
+
+            const item = queue[i];
+
+            if (
+                settingsOperation(item.operation) &&
+                item.binding === binding
+            ) {
+                queue.splice(i,1);
+
+                item.input = null;
+
+                item.resolve(
+                    failure("SESSION_INVALID")
+                );
+            }
+        }
+    }
+
     function pump() {
 
         if (
@@ -114,7 +196,9 @@
                 failure("NATIVE_REQUEST_TIMEOUT")
             );
 
-        }, TIMEOUT);
+        }, settingsOperation(item.operation)
+            ? SETTINGS_TIMEOUT
+            : TIMEOUT);
 
         try {
 
@@ -125,6 +209,30 @@
             });
 
             item.input = null;
+
+            if (settingsOperation(item.operation)) {
+
+                const limit =
+                    item.operation === "settings.save"
+                        ? (
+                            photoSection(item.section)
+                                ? SETTINGS_PHOTO_LIMIT
+                                : SETTINGS_SMALL_LIMIT
+                        )
+                        : 8192;
+
+                if (
+                    new TextEncoder().encode(message).length
+                        > limit
+                ) {
+
+                    finish(
+                        failure("REQUEST_BODY_TOO_LARGE")
+                    );
+
+                    return;
+                }
+            }
 
             native.postMessage(message);
 
@@ -151,6 +259,15 @@
             );
         }
 
+        if (
+            settingsOperation(operation) &&
+            revokedBindings.has(input.binding)
+        ) {
+            return Promise.resolve(
+                failure("SESSION_INVALID")
+            );
+        }
+
         if (queue.length >= MAX_QUEUE) {
 
             return Promise.resolve(
@@ -163,7 +280,14 @@
             queue.push({
                 id: randomId(),
                 operation,
+                section:settingsOperation(operation)
+                    ? input.section
+                    : null,
                 input,
+                binding:settingsOperation(operation)
+                    ? input.binding
+                    : null,
+                invalidated:false,
                 resolve,
                 timer: null
             });
@@ -277,7 +401,19 @@
 
             if (
                 typeof message.data !== "string" ||
-                message.data.length > 262144
+                message.data.length > (
+                    active && settingsOperation(active.operation)
+                        ? (
+                            active.section === "GOLD_CUSTODY"
+                                ? 8 * 1024 * 1024 + 8192
+                                : active.section === "GOLD_STORAGE"
+                                    ? 1024 * 1024 + 8192
+                                    : photoSection(active.section)
+                                        ? SETTINGS_PHOTO_RESPONSE + 4096
+                                        : 262144
+                          )
+                        : 262144
+                )
             ) {
                 return;
             }
@@ -298,12 +434,21 @@
             !Array.isArray(data.result)
         ) {
 
-            finish(data.result);
+            // Larger responses are accepted only for
+            // the matching active Settings request.
+            finish(
+                active.invalidated
+                    ? failure("SESSION_INVALID")
+                    : data.result
+            );
 
             return;
         }
 
-        if (data?.type !== "event") return;
+        if (
+            message.data.length > 262144 ||
+            data?.type !== "event"
+        ) return;
 
         const event = data.event;
 
@@ -317,6 +462,11 @@
             !/^[a-f0-9]{64}$/.test(event.binding)
         ) {
             return;
+        }
+
+        if (event.status === "SESSION_REVOKED") {
+
+            revokeSettingsBinding(event.binding);
         }
 
         const safe = Object.freeze({
@@ -562,6 +712,159 @@
         }
     });
 
+    function settingsFailure(errorCode,httpStatus=503) {
+
+        return {
+            httpStatus,
+            body:{
+                success:false,
+                errorCode
+            }
+        };
+    }
+
+    async function settingsRequest(operation,input) {
+
+        const result = await request(operation,input);
+
+        if (
+            result &&
+            Number.isInteger(result.httpStatus) &&
+            result.body &&
+            typeof result.body === "object" &&
+            !Array.isArray(result.body)
+        ) {
+            return result;
+        }
+
+        const status =
+            typeof result?.status === "string" &&
+            /^[A-Z0-9_]{1,100}$/.test(result.status)
+                ? result.status
+                : "SETTINGS_SERVICE_UNAVAILABLE";
+
+        return settingsFailure(
+            status,
+            status === "SESSION_INVALID"
+                ? 401
+                : status === "REQUEST_IN_PROGRESS"
+                    ? 409
+                    : status === "REQUEST_BODY_TOO_LARGE"
+                        ? 413
+                        : 503
+        );
+    }
+
+    expose("paisaruleNativeSettings",{
+
+        read:(...args) => {
+
+            if (
+                args.length !== 2 ||
+                typeof args[1] !== "string" ||
+                !/^[a-f0-9]{64}$/.test(args[1]) ||
+                !settingsSection(args[0])
+            ) {
+
+                return Promise.resolve(
+                    settingsFailure(
+                        "IPC_INVALID_ARGUMENTS",400
+                    )
+                );
+            }
+
+            return settingsRequest(
+                "settings.read",
+                {section:args[0],binding:args[1]}
+            );
+        },
+
+        save:(...args) => {
+
+            if (
+                args.length !== 3 ||
+                typeof args[2] !== "string" ||
+                !/^[a-f0-9]{64}$/.test(args[2]) ||
+                !settingsSection(args[0]) ||
+                args[0] === "GOLD_CUSTODY" ||
+                !args[1] ||
+                typeof args[1] !== "object" ||
+                Array.isArray(args[1])
+            ) {
+
+                return Promise.resolve(
+                    settingsFailure(
+                        "IPC_INVALID_ARGUMENTS",400
+                    )
+                );
+            }
+
+            // Snapshot the payload before queuing.
+            // Native validation remains authoritative.
+
+            let payload;
+
+            try {
+
+                const serialized =
+                    JSON.stringify(args[1]);
+
+                const limit =
+                    photoSection(args[0])
+                        ? 22 * 1024 * 1024
+                        : 32 * 1024;
+
+                if (
+                    new TextEncoder()
+                        .encode(serialized).length > limit
+                ) {
+
+                    return Promise.resolve(
+                        settingsFailure(
+                            "REQUEST_BODY_TOO_LARGE",413
+                        )
+                    );
+                }
+
+                payload = JSON.parse(serialized);
+
+            } catch {
+
+                return Promise.resolve(
+                    settingsFailure(
+                        "IPC_INVALID_ARGUMENTS",400
+                    )
+                );
+            }
+
+            // Do not queue multiple large photo saves.
+            if (
+                (active &&
+                    settingsOperation(active.operation)) ||
+                queue.some(item =>
+                    settingsOperation(item.operation)
+                )
+            ) {
+
+                return Promise.resolve(
+                    settingsFailure(
+                        "REQUEST_IN_PROGRESS",409
+                    )
+                );
+            }
+
+            return settingsRequest(
+                "settings.save",
+                {
+                    section:args[0],
+                    payload,
+                    binding:args[2]
+                }
+            );
+        }
+
+    });
+
     expose("paisaruleNativeHealth",{
 
         check:noArgs("health.check")
@@ -578,7 +881,36 @@
 
                 rejectQueue("NATIVE_CONTEXT_UNAVAILABLE");
 
+                if (active) {
+
+                    // Native may discard the response
+                    // after a lifecycle generation change.
+                    // Never retry an interrupted mutation.
+
+                    reloadOnResume = true;
+                    poisoned = true;
+
+                    finish(
+                        failure("NATIVE_CONTEXT_CHANGED")
+                    );
+                }
+
             } else {
+
+                if (reloadOnResume) {
+
+                    if (!reloadRequested) {
+
+                        reloadRequested = true;
+
+                        // Start a fresh renderer context.
+                        // Do not resubmit the old request.
+
+                        location.reload();
+                    }
+
+                    return;
+                }
 
                 pump();
             }

@@ -278,6 +278,19 @@ function createNativeOwnerHttpsClient({
     monotonicNow
   });
 
+  const {
+    createNativeSettingsHttps
+  } = require("./nativeSettingsHttps.R199.cjs");
+
+  const settingsTransport = createNativeSettingsHttps({
+    enabled:enabled && production,
+    fetchImpl:production
+      ? globalThis.fetch.bind(globalThis)
+      : async () => {
+          throw Error("SETTINGS_NETWORK_DISABLED");
+        }
+  });
+
   let token = null;
   let pending = false;
 
@@ -1393,6 +1406,221 @@ function createNativeOwnerHttpsClient({
     }
   }
 
+  // PAISARULE R199S8
+  // Fixed Settings operations only.
+  // No token getter or arbitrary authenticated fetch.
+
+  async function executeSettings(section, method, input, expectedBinding) {
+
+    function denied(errorCode,httpStatus=503) {
+
+      return Object.freeze({
+        httpStatus,
+        body:Object.freeze({
+          success:false,
+          errorCode
+        })
+      });
+    }
+
+    if (!enabled || !production) {
+      return denied("NATIVE_SETTINGS_DISABLED");
+    }
+
+    if (
+      ![
+        "BUSINESS","BRANCH","OWNER","NUMBERING",
+        "GOLD_STORAGE","GOLD_CUSTODY"
+      ].includes(section) ||
+      !["GET","PUT"].includes(method) ||
+      (section === "GOLD_CUSTODY" && method !== "GET")
+    ) {
+      return denied("SETTINGS_OPERATION_DENIED",400);
+    }
+
+    if (
+      pending ||
+      accountLease !== null
+    ) {
+      return denied("REQUEST_IN_PROGRESS",409);
+    }
+
+    const initial = vault.snapshot();
+
+    if (!token || !identity || !initial) {
+      return denied("SESSION_REQUIRED",401);
+    }
+
+    if (
+      typeof expectedBinding !== "string" ||
+      !/^[a-f0-9]{64}$/.test(expectedBinding)
+    ) {
+      return denied("INVALID_SESSION_BINDING",400);
+    }
+
+    if (initial.binding !== expectedBinding) {
+      return denied("SETTINGS_SESSION_CHANGED",401);
+    }
+
+    const expectedToken = token;
+
+    const verified = await verifySession();
+
+    if (
+      verified?.success !== true ||
+      !vault.snapshot() ||
+      token !== expectedToken ||
+      vault.snapshot()?.binding !== initial.binding ||
+      !sameScope(initial,verified)
+    ) {
+
+      return denied(
+        verified?.status || "SESSION_UNAVAILABLE",
+        [
+          "SESSION_REQUIRED",
+          "SESSION_INVALID",
+          "SESSION_EXPIRED"
+        ].includes(verified?.status)
+          ? 401 : 503
+      );
+    }
+
+    if (pending || accountLease !== null) {
+      return denied("REQUEST_IN_PROGRESS",409);
+    }
+
+    pending = true;
+
+    try {
+
+      const result = await settingsTransport.execute(
+        section,
+        method,
+        expectedToken,
+        input
+      );
+
+      const current = vault.snapshot();
+
+      if (
+        !current ||
+        token !== expectedToken ||
+        current.binding !== initial.binding ||
+        !sameScope(initial,current)
+      ) {
+
+        return denied("SESSION_REVALIDATION_REQUIRED",401);
+      }
+
+      if (result?.body?.success === true) {
+
+        const data = result.body.data;
+
+        // PAISARULE R199S44:
+// Gold uses the bearer-derived server scope.
+// Existing session checks remain authoritative.
+// Gold responses do not contain top-level scope IDs.
+
+        if (section === "GOLD_STORAGE") {
+
+          if (
+            !data ||
+            typeof data !== "object" ||
+            Array.isArray(data) ||
+            !Object.prototype.hasOwnProperty.call(
+              data,"settings"
+            ) ||
+            !Object.prototype.hasOwnProperty.call(
+              data,"revision"
+            ) ||
+            (
+              data.settings === null
+                ? method !== "GET" ||
+                  data.revision !== null
+                : typeof data.revision !== "string" ||
+                  !/^[1-9][0-9]{0,18}$/.test(
+                    data.revision
+                  ) ||
+                  BigInt(data.revision) >
+                    9223372036854775807n ||
+                  !data.settings ||
+                  typeof data.settings !== "object" ||
+                  Array.isArray(data.settings) ||
+                  !Array.isArray(data.settings.rooms) ||
+                  !Array.isArray(data.settings.lockers) ||
+                  !Array.isArray(data.settings.racks)
+            )
+          ) {
+
+            return denied(
+              "INVALID_GOLD_SETTINGS_RESPONSE"
+            );
+          }
+
+        } else if (section === "GOLD_CUSTODY") {
+
+          if (
+            method !== "GET" ||
+            !Array.isArray(data) ||
+            !data.every(row =>
+              row !== null &&
+              typeof row === "object" &&
+              !Array.isArray(row)
+            )
+          ) {
+
+            return denied(
+              "INVALID_GOLD_CUSTODY_RESPONSE"
+            );
+          }
+
+        } else if (section === "NUMBERING") {
+
+          if (data?.status === "LOCKED") {
+
+            if (!sameScope(
+              initial,data.configuration
+            )) {
+
+              return denied(
+                "NUMBERING_SCOPE_MISMATCH",403
+              );
+            }
+
+          } else if (
+            data?.status !== "UNCONFIGURED" ||
+            data.configuration != null
+          ) {
+
+            return denied(
+              "INVALID_CUSTOMER_SERIES_STATUS"
+            );
+          }
+
+        } else if (
+          data?.businessId !== initial.businessId ||
+          (
+            section !== "BUSINESS" &&
+            data?.branchId !== initial.branchId
+          )
+        ) {
+
+          return denied("SETTINGS_SCOPE_MISMATCH",403);
+        }
+      }
+
+      return result;
+
+    } catch {
+
+      return denied("SETTINGS_SERVICE_UNAVAILABLE");
+
+    } finally {
+
+      pending = false;
+    }
+  }
+
   async function logout() {
 
     if (!enabled) {
@@ -1498,6 +1726,7 @@ function createNativeOwnerHttpsClient({
   return Object.freeze({
     canStartAccountOperation,
     tryAcquireAccountOperation,
+    executeSettings,
     login:guardOwnerOperation(login),
     verifySession:guardOwnerOperation(verifySession),
     touchSession:guardOwnerOperation(touchSession),

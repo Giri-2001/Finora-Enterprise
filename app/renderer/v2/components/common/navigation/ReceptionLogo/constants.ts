@@ -5,7 +5,7 @@
    CONSTANTS
 =========================================================== */
 
-import finoraLogo from "../../../../app/assets/paisarule_official_brand.png?url";
+import finoraLogo from "../../../../app/assets/paisarule_web_ui_brand.R199.png?url";
 
 export const LOGO_IMAGE = finoraLogo;
 

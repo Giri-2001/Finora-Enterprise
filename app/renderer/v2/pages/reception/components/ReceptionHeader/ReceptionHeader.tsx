@@ -12,7 +12,7 @@
 =========================================================== */
 
 import finoraLogo
-  from "../../../../app/assets/paisarule_official_brand.png?url";
+  from "../../../../app/assets/paisarule_web_ui_brand.R199.png?url";
 
 import {
   useResponsive,

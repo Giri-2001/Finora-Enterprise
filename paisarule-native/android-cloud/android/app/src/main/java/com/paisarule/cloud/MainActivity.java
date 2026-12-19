@@ -259,7 +259,7 @@ public class MainActivity extends BridgeActivity {
             getWindow().getDecorView()
                 .setImportantForAutofill(
                     android.view.View
-                        .IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                        .IMPORTANT_FOR_AUTOFILL_YES
                 );
         }
     }

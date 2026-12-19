@@ -25,6 +25,11 @@ const AUTH = Object.freeze({
   LOGOUT: "paisarule:cloud:logout"
 });
 
+const SETTINGS = Object.freeze({
+  READ:"paisarule:cloud:settings-read",
+  SAVE:"paisarule:cloud:settings-save"
+});
+
 const BINDING = /^[a-f0-9]{64}$/;
 
 const UUID =
@@ -506,7 +511,226 @@ function mountNativeCloudMain({
     return result?.success === true;
   }
 
+  // PAISARULE_R199S85
+  // Bounded FIFO scheduling for read-only verification.
+  let waitingVerifications = 0;
+  let verificationTail = Promise.resolve();
+  let verificationEpoch = 0;
+
   async function run(event, channel, args) {
+
+    const isSettingsRead = channel === SETTINGS.READ;
+
+    if (channel !== AUTH.VERIFY && !isSettingsRead) {
+
+      // Never deliver queued verification across
+      // a login or logout boundary.
+      if (
+        channel === AUTH.LOGIN ||
+        channel === AUTH.LOGOUT
+      ) {
+
+        const boundarySender = {
+          sender: event.sender,
+          senderFrame: event.senderFrame,
+          generation
+        };
+
+        if (!trusted(boundarySender)) {
+          return fail("IPC_SENDER_DENIED");
+        }
+
+        if (
+          channel === AUTH.LOGOUT &&
+          args.length !== 0
+        ) {
+          return fail("IPC_INVALID_ARGUMENTS");
+        }
+
+        verificationEpoch++;
+      }
+
+      return runExclusive(event, channel, args);
+    }
+
+    const sender = {
+      sender: event.sender,
+      senderFrame: event.senderFrame,
+      generation
+    };
+
+    if (!trusted(sender)) {
+      return fail("IPC_SENDER_DENIED");
+    }
+
+    if (
+      (!isSettingsRead && args.length !== 0) ||
+      (
+        isSettingsRead &&
+        (
+          args.length !== 2 ||
+          typeof args[1] !== "string" ||
+          !/^[a-f0-9]{64}$/.test(args[1]) ||
+          ![
+            "BUSINESS",
+            "BRANCH",
+            "OWNER",
+            "NUMBERING",
+            "GOLD_STORAGE",
+            "GOLD_CUSTODY"
+          ].includes(args[0])
+        )
+      )
+    ) {
+      if (isSettingsRead) {
+        return {
+          httpStatus:400,
+          body:{
+            success:false,
+            errorCode:"IPC_INVALID_ARGUMENTS"
+          }
+        };
+      }
+
+      return fail("IPC_INVALID_ARGUMENTS");
+    }
+
+    if (
+      logoutQueued ||
+      waitingVerifications >= 32
+    ) {
+      return fail("REQUEST_IN_PROGRESS");
+    }
+
+    const requestedEpoch = verificationEpoch;
+    const requestedBinding = monitoredBinding;
+
+    if (
+      isSettingsRead &&
+      (
+        !requestedBinding ||
+        args[1] !== requestedBinding
+      )
+    ) {
+      return fail("SESSION_INVALID");
+    }
+
+    if (!requestedBinding) {
+      return runExclusive(event, channel, args);
+    }
+
+    const deadline = Date.now() + 15000;
+
+    let releaseSlot;
+
+    const previous = verificationTail;
+
+    verificationTail = new Promise(resolve => {
+      releaseSlot = resolve;
+    });
+
+    waitingVerifications++;
+
+    let timer;
+
+    function sameContext() {
+
+      return (
+        trusted(sender) &&
+        verificationEpoch === requestedEpoch &&
+        monitoredBinding === requestedBinding &&
+        !logoutQueued
+      );
+    }
+
+    async function waitForOperation(promise) {
+
+      const remaining = deadline - Date.now();
+
+      if (remaining <= 0) {
+        return false;
+      }
+
+      try {
+
+        return await Promise.race([
+          promise.then(() => true),
+          new Promise(resolve => {
+            timer = setTimeout(
+              () => resolve(false),
+              remaining
+            );
+          })
+        ]);
+
+      } finally {
+
+        clearTimeout(timer);
+      }
+    }
+
+    let acquired = false;
+
+    try {
+
+      acquired = await waitForOperation(previous);
+
+      if (!acquired) {
+        return fail("REQUEST_IN_PROGRESS");
+      }
+
+      if (!sameContext()) {
+        return fail("SESSION_INVALID");
+      }
+
+      while (busy) {
+
+        if (!sameContext()) {
+          return fail("SESSION_INVALID");
+        }
+
+        if (!await waitForOperation(operationFinished)) {
+          return fail("REQUEST_IN_PROGRESS");
+        }
+      }
+
+      if (!sameContext()) {
+        return fail("SESSION_INVALID");
+      }
+
+      if (Date.now() >= deadline) {
+        return fail("REQUEST_IN_PROGRESS");
+      }
+
+      const result =
+        await runExclusive(event, channel, args);
+
+      if (!sameContext()) {
+        return fail("SESSION_INVALID");
+      }
+
+      return result;
+
+    } finally {
+
+      if (acquired) {
+
+        waitingVerifications--;
+        releaseSlot();
+
+      } else {
+
+        // A timed-out waiter cannot release the slot
+        // before its predecessor has finished.
+        previous.then(() => {
+          waitingVerifications--;
+          releaseSlot();
+        });
+      }
+    }
+  }
+
+  async function runExclusive(event, channel, args) {
 
     const sender = {
 
@@ -618,6 +842,65 @@ function mountNativeCloudMain({
       let result;
       let rememberInput = null;
       let selectedIdentity = null;
+
+      if (
+        channel === SETTINGS.READ ||
+        channel === SETTINGS.SAVE
+      ) {
+
+        const denied = (errorCode,httpStatus=503) => ({
+          httpStatus,
+          body:{success:false,errorCode}
+        });
+
+        const save = channel === SETTINGS.SAVE;
+
+        if (
+          args.length !== (save ? 3 : 2) ||
+          typeof args[save ? 2 : 1] !== "string" ||
+          !/^[a-f0-9]{64}$/.test(args[save ? 2 : 1]) ||
+          ![
+            "BUSINESS","BRANCH","OWNER","NUMBERING",
+            "GOLD_STORAGE","GOLD_CUSTODY"
+          ].includes(args[0]) ||
+          (save && args[0] === "GOLD_CUSTODY") ||
+          (
+            save &&
+            (
+              !args[1] ||
+              typeof args[1] !== "object" ||
+              Array.isArray(args[1])
+            )
+          )
+        ) {
+
+          return denied("IPC_INVALID_ARGUMENTS",400);
+        }
+
+        if (
+          !trusted(sender) ||
+          typeof client.executeSettings !== "function"
+        ) {
+
+          return denied("SETTINGS_OPERATION_DENIED",403);
+        }
+
+        const settingsResult =
+          await client.executeSettings(
+            args[0],
+            save ? "PUT" : "GET",
+            save ? args[1] : undefined,
+            args[save ? 2 : 1]
+          );
+
+        if (!trusted(sender)) {
+
+          return denied("IPC_SENDER_DENIED",403);
+        }
+
+        return settingsResult;
+      }
+
 
       if (
         channel === SAVED.LIST ||
@@ -1144,6 +1427,7 @@ function mountNativeCloudMain({
     for (const channel of [
 
       ...Object.values(AUTH),
+      ...Object.values(SETTINGS),
       ...Object.values(SAVED),
 
       CHANNELS.SEND,

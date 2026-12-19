@@ -129,8 +129,20 @@ export function transformRecovery(source) {
     }
 
     if (
-      window.location.protocol !== "paisarule-app:" ||
-      window.location.hostname !== "app" ||
+      !(
+        (
+          window.location.protocol === "paisarule-app:" &&
+          window.location.hostname === "app"
+        ) ||
+        (
+          window.location.protocol === "https:" &&
+          window.location.hostname === "localhost" &&
+          window.location.origin === "https://localhost"
+        )
+      ) ||
+      window.location.port !== "" ||
+      window.top !== window ||
+      !window.isSecureContext ||
       !["/index.html","/"].includes(
         window.location.pathname
       )
@@ -282,11 +294,23 @@ export function transformRecovery(source) {
 function cancelNativeRecovery(): void {
 
   if (
-    window.location.protocol !== "paisarule-app:" ||
-    window.location.hostname !== "app" ||
-    !["/index.html","/"].includes(
-      window.location.pathname
-    )
+    !(
+        (
+          window.location.protocol === "paisarule-app:" &&
+          window.location.hostname === "app"
+        ) ||
+        (
+          window.location.protocol === "https:" &&
+          window.location.hostname === "localhost" &&
+          window.location.origin === "https://localhost"
+        )
+      ) ||
+      window.location.port !== "" ||
+      window.top !== window ||
+      !window.isSecureContext ||
+      !["/index.html","/"].includes(
+        window.location.pathname
+      )
   ) {
     return;
   }

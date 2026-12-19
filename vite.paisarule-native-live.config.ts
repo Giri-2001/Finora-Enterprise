@@ -54,11 +54,20 @@ async function readNativeCloudHealth(
 
   if (
     signal.aborted ||
-    window.location.protocol !== "paisarule-app:" ||
-    window.location.hostname !== "app" ||
-    window.location.port !== "" ||
-    window.top !== window ||
-    !window.isSecureContext
+    !(
+        (
+          window.location.protocol === "paisarule-app:" &&
+          window.location.hostname === "app"
+        ) ||
+        (
+          window.location.protocol === "https:" &&
+          window.location.hostname === "localhost" &&
+          window.location.origin === "https://localhost"
+        )
+      ) ||
+      window.location.port !== "" ||
+      window.top !== window ||
+      !window.isSecureContext
   ) {
     throw Error("NATIVE_HEALTH_UNAVAILABLE");
   }

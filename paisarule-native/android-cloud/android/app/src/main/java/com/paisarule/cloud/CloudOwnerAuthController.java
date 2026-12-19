@@ -627,6 +627,346 @@ final class CloudOwnerAuthController {
         }
     }
 
+    // PAISARULE R199S10
+    // Settings authority stays inside the native owner session.
+
+    private static JSONObject settingsFailure(
+        int httpStatus,
+        String errorCode
+    ) {
+        try {
+            return new JSONObject()
+                .put("httpStatus",httpStatus)
+                .put("body",new JSONObject()
+                    .put("success",false)
+                    .put("errorCode",errorCode));
+        } catch (Exception ignored) {
+            throw new IllegalStateException(
+                "SETTINGS_RESULT_FAILED"
+            );
+        }
+    }
+
+    synchronized JSONObject executeSettings(
+        String section,
+        boolean save,
+        JSONObject input,
+        String expectedBinding
+    ) {
+
+        try {
+
+            if (
+                token == null ||
+                identity == null ||
+                SystemClock.elapsedRealtime() >= deadline
+            ) {
+                return settingsFailure(
+                    401,"SESSION_REQUIRED"
+                );
+            }
+
+            if (
+                expectedBinding == null ||
+                !expectedBinding.matches("[a-f0-9]{64}")
+            ) {
+                return settingsFailure(
+                    400,"INVALID_SESSION_BINDING"
+                );
+            }
+
+            if (!expectedBinding.equals(
+                text(identity,"binding")
+            )) {
+                return settingsFailure(
+                    401,"SETTINGS_SESSION_CHANGED"
+                );
+            }
+
+            CloudHttpsTransport.Operation operation;
+
+            switch (section) {
+
+                case "BUSINESS":
+                    operation = save
+                        ? CloudHttpsTransport.Operation.SETTINGS_BUSINESS_SAVE
+                        : CloudHttpsTransport.Operation.SETTINGS_BUSINESS_READ;
+                    break;
+
+                case "BRANCH":
+                    operation = save
+                        ? CloudHttpsTransport.Operation.SETTINGS_BRANCH_SAVE
+                        : CloudHttpsTransport.Operation.SETTINGS_BRANCH_READ;
+                    break;
+
+                case "OWNER":
+                    operation = save
+                        ? CloudHttpsTransport.Operation.SETTINGS_OWNER_SAVE
+                        : CloudHttpsTransport.Operation.SETTINGS_OWNER_READ;
+                    break;
+
+                case "NUMBERING":
+                    operation = save
+                        ? CloudHttpsTransport.Operation.SETTINGS_NUMBERING_SAVE
+                        : CloudHttpsTransport.Operation.SETTINGS_NUMBERING_READ;
+                    break;
+
+                case "GOLD_STORAGE":
+                    operation = save
+                        ? CloudHttpsTransport.Operation.SETTINGS_GOLD_STORAGE_SAVE
+                        : CloudHttpsTransport.Operation.SETTINGS_GOLD_STORAGE_READ;
+                    break;
+
+                case "GOLD_CUSTODY":
+                    if (save) {
+                        return settingsFailure(
+                            400,"SETTINGS_OPERATION_DENIED"
+                        );
+                    }
+
+                    operation =
+                        CloudHttpsTransport.Operation.SETTINGS_GOLD_CUSTODY_READ;
+                    break;
+
+                default:
+                    return settingsFailure(
+                        400,"SETTINGS_OPERATION_DENIED"
+                    );
+            }
+
+            if (
+                (save && input == null) ||
+                (!save && input != null)
+            ) {
+                return settingsFailure(
+                    400,"INVALID_SETTINGS_INPUT"
+                );
+            }
+
+            final String expectedToken = token;
+            final JSONObject original = copy(identity);
+
+            JSONObject verified = verifySession();
+
+            if (
+                !Boolean.TRUE.equals(
+                    verified.opt("success")
+                ) ||
+                identity == null ||
+                !expectedToken.equals(token) ||
+                !sameScope(original,identity) ||
+                !text(original,"binding").equals(
+                    text(identity,"binding")
+                )
+            ) {
+                return settingsFailure(
+                    503,"SESSION_REVALIDATION_REQUIRED"
+                );
+            }
+
+            CloudHttpsTransport.Result response =
+                transport.execute(
+                    operation,
+                    expectedToken,
+                    input
+                );
+
+            if (
+                identity == null ||
+                !expectedToken.equals(token) ||
+                !sameScope(original,identity) ||
+                !text(original,"binding").equals(
+                    text(identity,"binding")
+                ) ||
+                SystemClock.elapsedRealtime() >= deadline
+            ) {
+                return settingsFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+            }
+
+            if (
+                response == null ||
+                response.body == null
+            ) {
+                return settingsFailure(
+                    503,"SETTINGS_SERVICE_UNAVAILABLE"
+                );
+            }
+
+            JSONObject body = response.body;
+
+            if (response.httpStatus != 200) {
+
+                String error = text(body,"errorCode");
+
+                if (!error.matches("[A-Z0-9_]{1,100}")) {
+                    error = "CLOUD_SETTINGS_UNAVAILABLE";
+                }
+
+                return settingsFailure(
+                    response.httpStatus,error
+                );
+            }
+
+            Object rawData = body.opt("data");
+
+            if (
+                !Boolean.TRUE.equals(body.opt("success")) ||
+                !section.equals(text(body,"section"))
+            ) {
+                return settingsFailure(
+                    503,"INVALID_SETTINGS_RESPONSE"
+                );
+            }
+
+            if ("GOLD_CUSTODY".equals(section)) {
+
+                if (
+                    save ||
+                    !(rawData instanceof org.json.JSONArray)
+                ) {
+                    return settingsFailure(
+                        503,"INVALID_GOLD_CUSTODY_RESPONSE"
+                    );
+                }
+
+                org.json.JSONArray rows =
+                    (org.json.JSONArray)rawData;
+
+                for (int i=0; i<rows.length(); i++) {
+                    if (!(rows.opt(i) instanceof JSONObject)) {
+                        return settingsFailure(
+                            503,"INVALID_GOLD_CUSTODY_RESPONSE"
+                        );
+                    }
+                }
+
+                return new JSONObject()
+                    .put("httpStatus",200)
+                    .put("body",new JSONObject()
+                        .put("success",true)
+                        .put("section",section)
+                        .put("data",rows));
+            }
+
+            JSONObject data = body.optJSONObject("data");
+
+            if (data == null) {
+                return settingsFailure(
+                    503,"INVALID_SETTINGS_RESPONSE"
+                );
+            }
+
+            if ("GOLD_STORAGE".equals(section)) {
+
+                if (
+                    !data.has("settings") ||
+                    !data.has("revision")
+                ) {
+                    return settingsFailure(
+                        503,"INVALID_GOLD_SETTINGS_RESPONSE"
+                    );
+                }
+
+                Object revision = data.opt("revision");
+
+                if (data.isNull("settings")) {
+
+                    if (save || !data.isNull("revision")) {
+                        return settingsFailure(
+                            503,"INVALID_GOLD_SETTINGS_RESPONSE"
+                        );
+                    }
+
+                } else {
+
+                    JSONObject configuration =
+                        data.optJSONObject("settings");
+
+                    if (
+                        !(revision instanceof String) ||
+                        !((String)revision).matches("[1-9][0-9]{0,18}") ||
+                        configuration == null ||
+                        configuration.optJSONArray("rooms") == null ||
+                        configuration.optJSONArray("lockers") == null ||
+                        configuration.optJSONArray("racks") == null
+                    ) {
+                        return settingsFailure(
+                            503,"INVALID_GOLD_SETTINGS_RESPONSE"
+                        );
+                    }
+
+                    try {
+                        Long.parseLong((String)revision);
+                    } catch (NumberFormatException invalid) {
+                        return settingsFailure(
+                            503,"INVALID_GOLD_REVISION"
+                        );
+                    }
+                }
+
+            } else if ("NUMBERING".equals(section)) {
+
+                String status = text(data,"status");
+
+                if ("LOCKED".equals(status)) {
+
+                    JSONObject config =
+                        data.optJSONObject("configuration");
+
+                    if (
+                        config == null ||
+                        !sameScope(original,config)
+                    ) {
+                        return settingsFailure(
+                            403,"NUMBERING_SCOPE_MISMATCH"
+                        );
+                    }
+
+                } else if (
+                    !"UNCONFIGURED".equals(status) ||
+                    !data.isNull("configuration")
+                ) {
+                    return settingsFailure(
+                        503,"INVALID_CUSTOMER_SERIES_STATUS"
+                    );
+                }
+
+            } else {
+
+                if (
+                    !text(original,"businessId").equals(
+                        text(data,"businessId")
+                    ) ||
+                    (
+                        !"BUSINESS".equals(section) &&
+                        !text(original,"branchId").equals(
+                            text(data,"branchId")
+                        )
+                    )
+                ) {
+                    return settingsFailure(
+                        403,"SETTINGS_SCOPE_MISMATCH"
+                    );
+                }
+            }
+
+            return new JSONObject()
+                .put("httpStatus",200)
+                .put("body",new JSONObject()
+                    .put("success",true)
+                    .put("section",section)
+                    .put("data",data));
+
+        } catch (Exception ignored) {
+
+            return settingsFailure(
+                503,"SETTINGS_SERVICE_UNAVAILABLE"
+            );
+        }
+    }
+
     synchronized JSONObject verifySession() {
 
         return checkSession(false);

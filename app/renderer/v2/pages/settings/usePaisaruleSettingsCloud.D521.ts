@@ -193,7 +193,8 @@ export function usePaisaruleSettingsCloud<
     if(
       typeof revision !== "number" ||
       !Number.isSafeInteger(revision) ||
-      revision < 0
+      revision < 0 ||
+      data.revision !== revision
     ) {
       return false;
     }
@@ -254,8 +255,8 @@ export function usePaisaruleSettingsCloud<
           section === "BUSINESS"
             ? "Business details saved successfully."
             : section === "BRANCH"
-              ? "Branch photos saved successfully."
-              : "Owner photos saved successfully.",
+              ? "Branch settings saved successfully."
+              : "Owner profile saved successfully.",
 
         confirmLabel:"OK",
 

@@ -146,18 +146,20 @@ test("Permanent shell mounts existing integrated flow",()=>{
   );
 });
 
-test("Permanent production release remains locked",()=>{
+test("Permanent release enables approved Recovery only",()=>{
 
   assert.ok(
 
     shell.includes(
-      "const accountReleaseApproved = false;"
+      "const accountReleaseApproved = true;"
     )
   );
 
   assert.ok(
 
-    shell.includes("enabled:false")
+    shell.includes("enabled:false") &&
+    shell.includes("recoveryReleaseApproved:true") &&
+    shell.includes("recoveryReleaseApproved:accountReleaseApproved")
   );
 });
 

@@ -112,19 +112,7 @@ export default function BusinessOwnerProfileForm({
         </div>
 
         <div className="finora-settings-form__grid">
-          {!(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") && (<label className="finora-settings-form__field">
-            <span className="finora-settings-form__label">
-              User ID
-            </span>
 
-            <input
-              className="finora-settings-form__input finora-settings-form__input--readonly"
-              type="text"
-              value={(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") ? formatPaisaruleOwnerDisplayId(String(session.userId ?? "")) : (session.userId)}
-              readOnly
-              aria-readonly="true"
-            />
-          </label>)}
 
           <label className="finora-settings-form__field">
             <span className="finora-settings-form__label">
@@ -174,154 +162,16 @@ export default function BusinessOwnerProfileForm({
         </div>
       </section>
 
-      {!(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") && (<section className="finora-settings-form__section">
-        <div className="finora-settings-form__section-header">
-          <div className="finora-settings-form__section-heading">
-            <h2 className="finora-settings-form__section-title">
-              Business Linkage
-            </h2>
 
-            <p className="finora-settings-form__section-subtitle">
-              Owner, business and branch identifiers linked to this profile.
-            </p>
-          </div>
-        </div>
 
-        <div className="finora-settings-form__grid">
-          <label className="finora-settings-form__field">
-            <span className="finora-settings-form__label">
-              Owner ID
-            </span>
 
-            <input
-              className="finora-settings-form__input finora-settings-form__input--readonly"
-              type="text"
-              value={profile.ownerId}
-              readOnly
-              aria-readonly="true"
-            />
-          </label>
 
-          <label className="finora-settings-form__field">
-            <span className="finora-settings-form__label">
-              Business ID
-            </span>
-
-            <input
-              className="finora-settings-form__input finora-settings-form__input--readonly"
-              type="text"
-              value={profile.businessId}
-              readOnly
-              aria-readonly="true"
-            />
-          </label>
-
-          <label className="finora-settings-form__field">
-            <span className="finora-settings-form__label">
-              Branch ID
-            </span>
-
-            <input
-              className="finora-settings-form__input finora-settings-form__input--readonly"
-              type="text"
-              value={profile.branchId}
-              readOnly
-              aria-readonly="true"
-            />
-          </label>
-        </div>
-      </section>)}
-
-      {!(typeof window !== "undefined" && window.location.origin === "https://paisarule.com") && (<section className="finora-settings-form__section">
-        <div className="finora-settings-form__section-header">
-          <div className="finora-settings-form__section-heading">
-            <h2 className="finora-settings-form__section-title">
-              Owner Contact
-            </h2>
-
-            <p className="finora-settings-form__section-subtitle">
-              Configure Business Owner phone and email information.
-            </p>
-          </div>
-        </div>
-
-        <div className="finora-settings-form__grid">
-          <label className="finora-settings-form__field">
-            <span className="finora-settings-form__label">
-              Owner Phone
-            </span>
-
-            <input
-              className="finora-settings-form__input"
-              type="tel"
-              value={profile.phone}
-              disabled={controlsDisabled}
-              required
-              autoComplete="tel"
-              inputMode="numeric"
-              maxLength={10}
-              pattern="[0-9]{10}"
-              onChange={(event) => {
-                const value = event.currentTarget.value
-                  .replace(/\D/g, "")
-                  .slice(0, 10);
-
-                onFieldChange(
-                  "phone",
-                  value,
-                );
-              }}
-            />
-          </label>
-
-          <label className="finora-settings-form__field">
-            <span className="finora-settings-form__label">
-              Owner Email
-            </span>
-
-            <input
-              className="finora-settings-form__input"
-              type="email"
-              value={profile.email}
-              disabled={controlsDisabled}
-              required
-              autoComplete="email"
-              onChange={(event) =>
-                onFieldChange(
-                  "email",
-                  event.currentTarget.value,
-                )
-              }
-            />
-          </label>
-        </div>
-      </section>)}
-
-      {typeof window !== "undefined" && window.location.origin === "https://paisarule.com" ? (<BusinessOwnerPhotoManager
-          photos={profile.ownerPhotos}
-          disabled={controlsDisabled}
-          onChange={onPhotosChange}
-          onError={onPhotoError}
-        />) : (<section className="finora-settings-form__section">
-        <div className="finora-settings-form__section-header">
-          <div className="finora-settings-form__section-heading">
-            <h2 className="finora-settings-form__section-title">
-              Owner Visual Identification
-            </h2>
-
-            <p className="finora-settings-form__section-subtitle">
-              Maintain clear Business Owner photos for visual identification.
-            </p>
-          </div>
-        </div>
-
-        <BusinessOwnerPhotoManager
+      <BusinessOwnerPhotoManager
           photos={profile.ownerPhotos}
           disabled={controlsDisabled}
           onChange={onPhotosChange}
           onError={onPhotoError}
         />
-      </section>)}
 
       <div className="finora-settings-form__actions">
         <button

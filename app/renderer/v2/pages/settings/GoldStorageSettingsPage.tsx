@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // FINORA ENTERPRISE OS™
 //
 // GOLD LOAN ENGINE™
@@ -55,7 +55,7 @@
 // IMPORTS
 // ============================================================
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { CSSProperties } from "react";
 
@@ -418,7 +418,37 @@ function sortRacks(racks: GoldRackConfiguration[]): GoldRackConfiguration[] {
 // COMPONENT
 // ============================================================
 
-export default function GoldStorageSettingsPage() {
+/**
+ * PAISARULE R199S38:
+ * Separate UI from persistence.
+ * Cloud callers must provide a verified,
+ * session-bound persistence implementation.
+ */
+export interface GoldStorageSettingsPersistence {
+  load: typeof loadGoldStorageSettings;
+  save: typeof saveGoldStorageSettings;
+  validateCustodyIntegrity:
+    typeof validateGoldStorageSettingsCustodyIntegrity;
+}
+
+interface GoldStorageSettingsPageProps {
+  persistence?: GoldStorageSettingsPersistence;
+}
+
+const legacyGoldStoragePersistence:
+  GoldStorageSettingsPersistence = Object.freeze({
+    load: loadGoldStorageSettings,
+    save: saveGoldStorageSettings,
+    validateCustodyIntegrity:
+      validateGoldStorageSettingsCustodyIntegrity,
+  });
+
+export default function GoldStorageSettingsPage({
+  persistence,
+}: GoldStorageSettingsPageProps = {}) {
+  const cloudPersistence = persistence !== undefined;
+  const persistenceAuthority =
+    persistence ?? legacyGoldStoragePersistence;
   // ==========================================================
   // THEME ENGINE
   // ==========================================================
@@ -476,7 +506,42 @@ export default function GoldStorageSettingsPage() {
 
   const [loading, setLoading] = useState(true);
 
+  const [cloudReady, setCloudReady] = useState(false);
+
   const [saving, setSaving] = useState(false);
+
+  // PAISARULE R199S52
+  // A synchronous lock prevents overlapping Cloud operations
+  // before React has committed the next visual state.
+
+  const cloudOperationRef = useRef(false);
+  const [cloudOperation, setCloudOperation] = useState(false);
+
+  const beginCloudOperation = useCallback((): boolean => {
+
+    if (!cloudPersistence) {
+      return true;
+    }
+
+    if (cloudOperationRef.current) {
+      return false;
+    }
+
+    cloudOperationRef.current = true;
+    setCloudOperation(true);
+
+    return true;
+
+  }, [cloudPersistence]);
+
+  const endCloudOperation = useCallback((): void => {
+
+    if (cloudPersistence) {
+      cloudOperationRef.current = false;
+      setCloudOperation(false);
+    }
+
+  }, [cloudPersistence]);
 
   const [dirty, setDirty] = useState(false);
 
@@ -545,11 +610,26 @@ export default function GoldStorageSettingsPage() {
   // ==========================================================
 
   const handleLoadSettings = useCallback(async () => {
+
+    if (!beginCloudOperation()) {
+      return;
+    }
+
+    try {
     setLoading(true);
+
+    if (cloudPersistence) {
+      setCloudReady(false);
+    }
 
     setFeedback(null);
 
-    const result = await loadGoldStorageSettings();
+    const result = await persistenceAuthority.load()
+      .catch(() => ({
+        success: false as const,
+        data: undefined,
+        error: "Gold Storage could not be loaded.",
+      }));
 
     if (!result.success) {
       setLoading(false);
@@ -563,6 +643,12 @@ export default function GoldStorageSettingsPage() {
       });
 
       return;
+    }
+
+    // A successful Cloud read may explicitly confirm
+    // an unconfigured workspace. A failed read cannot.
+    if (cloudPersistence) {
+      setCloudReady(true);
     }
 
     if (!result.data) {
@@ -604,7 +690,16 @@ export default function GoldStorageSettingsPage() {
 
       text: "Saved Locker Room configuration is ready.",
     });
-  }, []);
+      } finally {
+      endCloudOperation();
+    }
+
+  }, [
+    persistenceAuthority,
+    cloudPersistence,
+    beginCloudOperation,
+    endCloudOperation,
+  ]);
 
   // ==========================================================
   // INITIAL LOAD
@@ -619,6 +714,13 @@ export default function GoldStorageSettingsPage() {
   // ==========================================================
 
   function handleSaveRoom(): void {
+
+    if (
+      cloudPersistence &&
+      (cloudOperationRef.current || loading || !cloudReady)
+    ) {
+      return;
+    }
     const roomNumber = parsePositiveInteger(roomDraft.roomNumber);
 
     const roomName = roomDraft.roomName.trim();
@@ -727,6 +829,13 @@ export default function GoldStorageSettingsPage() {
   // ==========================================================
 
   function handleEditRoom(room: GoldRoomConfiguration): void {
+
+    if (
+      cloudPersistence &&
+      (cloudOperationRef.current || loading || !cloudReady)
+    ) {
+      return;
+    }
     setSelectedSection("ROOMS");
 
     setRoomDraft({
@@ -754,6 +863,19 @@ export default function GoldStorageSettingsPage() {
   // ==========================================================
 
   async function handleDeleteRoom(room: GoldRoomConfiguration): Promise<void> {
+
+    if (
+      cloudPersistence &&
+      (loading || !cloudReady)
+    ) {
+      return;
+    }
+
+    if (!beginCloudOperation()) {
+      return;
+    }
+
+    try {
     const lockerIds = new Set(
       settings.lockers
         .filter((locker) => locker.roomId === room.id)
@@ -775,7 +897,7 @@ export default function GoldStorageSettingsPage() {
      * Save Settings performs the authoritative guard again.
      */
     const custodyValidation =
-      await validateGoldStorageSettingsCustodyIntegrity(nextSettings);
+      await persistenceAuthority.validateCustodyIntegrity(nextSettings);
 
     if (!custodyValidation.success) {
       setFeedback({
@@ -812,12 +934,32 @@ export default function GoldStorageSettingsPage() {
 
       text: "The configuration change is not persisted until Save Settings is pressed.",
     });
+
+    } catch {
+
+      setFeedback({
+        kind: "DANGER",
+        title: "Unable to complete Gold Storage change",
+        text: "The configuration was not confirmed. Review it before trying again.",
+      });
+
+    } finally {
+
+      endCloudOperation();
+    }
   }
   // ==========================================================
   // LOCKER SAVE
   // ==========================================================
 
   function handleSaveLocker(): void {
+
+    if (
+      cloudPersistence &&
+      (cloudOperationRef.current || loading || !cloudReady)
+    ) {
+      return;
+    }
     const roomId = lockerDraft.roomId.trim();
 
     const lockerNumber = parsePositiveInteger(lockerDraft.lockerNumber);
@@ -967,6 +1109,13 @@ export default function GoldStorageSettingsPage() {
   // ==========================================================
 
   function handleEditLocker(locker: GoldLockerConfiguration): void {
+
+    if (
+      cloudPersistence &&
+      (cloudOperationRef.current || loading || !cloudReady)
+    ) {
+      return;
+    }
     setSelectedSection("LOCKERS");
 
     setLockerDraft({
@@ -991,6 +1140,19 @@ export default function GoldStorageSettingsPage() {
   async function handleDeleteLocker(
     locker: GoldLockerConfiguration,
   ): Promise<void> {
+
+    if (
+      cloudPersistence &&
+      (loading || !cloudReady)
+    ) {
+      return;
+    }
+
+    if (!beginCloudOperation()) {
+      return;
+    }
+
+    try {
     const nextSettings = synchronizeConfigurationCounts({
       ...settings,
 
@@ -1004,7 +1166,7 @@ export default function GoldStorageSettingsPage() {
      * Save Settings performs the authoritative guard again.
      */
     const custodyValidation =
-      await validateGoldStorageSettingsCustodyIntegrity(nextSettings);
+      await persistenceAuthority.validateCustodyIntegrity(nextSettings);
 
     if (!custodyValidation.success) {
       setFeedback({
@@ -1041,6 +1203,19 @@ export default function GoldStorageSettingsPage() {
 
       text: "The configuration change is not persisted until Save Settings is pressed.",
     });
+
+    } catch {
+
+      setFeedback({
+        kind: "DANGER",
+        title: "Unable to complete Gold Storage change",
+        text: "The configuration was not confirmed. Review it before trying again.",
+      });
+
+    } finally {
+
+      endCloudOperation();
+    }
   }
 
   // ==========================================================
@@ -1048,6 +1223,13 @@ export default function GoldStorageSettingsPage() {
   // ==========================================================
 
   function handleSaveRack(): void {
+
+    if (
+      cloudPersistence &&
+      (cloudOperationRef.current || loading || !cloudReady)
+    ) {
+      return;
+    }
     const lockerId = rackDraft.lockerId.trim();
 
     const rackNumber = parsePositiveInteger(rackDraft.rackNumber);
@@ -1196,6 +1378,13 @@ export default function GoldStorageSettingsPage() {
   // ==========================================================
 
   function handleEditRack(rack: GoldRackConfiguration): void {
+
+    if (
+      cloudPersistence &&
+      (cloudOperationRef.current || loading || !cloudReady)
+    ) {
+      return;
+    }
     setSelectedSection("RACKS");
 
     setRackDraft({
@@ -1218,6 +1407,19 @@ export default function GoldStorageSettingsPage() {
   // ==========================================================
 
   async function handleDeleteRack(rack: GoldRackConfiguration): Promise<void> {
+
+    if (
+      cloudPersistence &&
+      (loading || !cloudReady)
+    ) {
+      return;
+    }
+
+    if (!beginCloudOperation()) {
+      return;
+    }
+
+    try {
     const nextSettings = synchronizeConfigurationCounts({
       ...settings,
 
@@ -1232,7 +1434,7 @@ export default function GoldStorageSettingsPage() {
      * again, so this is an immediate UX preflight only.
      */
     const custodyValidation =
-      await validateGoldStorageSettingsCustodyIntegrity(nextSettings);
+      await persistenceAuthority.validateCustodyIntegrity(nextSettings);
 
     if (!custodyValidation.success) {
       setFeedback({
@@ -1269,6 +1471,19 @@ export default function GoldStorageSettingsPage() {
 
       text: "The configuration change is not persisted until Save Settings is pressed.",
     });
+
+    } catch {
+
+      setFeedback({
+        kind: "DANGER",
+        title: "Unable to complete Gold Storage change",
+        text: "The configuration was not confirmed. Review it before trying again.",
+      });
+
+    } finally {
+
+      endCloudOperation();
+    }
   }
 
   // ==========================================================
@@ -1276,7 +1491,10 @@ export default function GoldStorageSettingsPage() {
   // ==========================================================
 
   async function handleSaveSettings(): Promise<void> {
-    if (saving) {
+    if (saving || (
+      cloudPersistence &&
+      (cloudOperationRef.current || loading || !cloudReady)
+    )) {
       return;
     }
 
@@ -1310,6 +1528,10 @@ export default function GoldStorageSettingsPage() {
       return;
     }
 
+    if (!beginCloudOperation()) {
+      return;
+    }
+
     setSaving(true);
 
     const processingId =
@@ -1320,13 +1542,17 @@ export default function GoldStorageSettingsPage() {
     setFeedback(null);
 
     try {
-      const result = await saveGoldStorageSettings(
+      const result = await persistenceAuthority.save(
         preparedSettings,
 
         updatedBy,
       );
 
       if (!result.success) {
+
+        if (cloudPersistence) {
+          setCloudReady(false);
+        }
         setFeedback({
           kind: "DANGER",
 
@@ -1337,6 +1563,16 @@ export default function GoldStorageSettingsPage() {
             "Gold Storage Settings could not be saved.",
         });
 
+        return;
+      }
+
+      if (cloudPersistence && !result.data) {
+        setCloudReady(false);
+        setFeedback({
+          kind: "DANGER",
+          title: "Cloud Save confirmation unavailable",
+          text: "Reload Saved before making further changes.",
+        });
         return;
       }
 
@@ -1355,12 +1591,25 @@ export default function GoldStorageSettingsPage() {
 
         text: "Locker Room, Locker, Rack and capacity configuration has been persisted.",
       });
+    } catch {
+
+      if (cloudPersistence) {
+        setCloudReady(false);
+      }
+
+      setFeedback({
+        kind: "DANGER",
+        title: "Unable to confirm Gold Storage Save",
+        text: "Reload Saved to verify the current Cloud configuration.",
+      });
+
     } finally {
       stopFinoraProcessing(
         processingId,
       );
 
       setSaving(false);
+      endCloudOperation();
     }
   }
 
@@ -1458,7 +1707,7 @@ export default function GoldStorageSettingsPage() {
                 ...styles.secondaryButton,
                 ...styles.mobileFullButton,
               }}
-              disabled={loading || saving}
+              disabled={loading || saving || cloudOperation}
               onClick={() => void handleLoadSettings()}
             >
               <RefreshCw size={actionIconSize} />
@@ -1472,7 +1721,7 @@ export default function GoldStorageSettingsPage() {
                 ...styles.mobileFullButton,
                 ...(saving ? styles.disabledButton : {}),
               }}
-              disabled={saving}
+              disabled={saving || cloudOperation || (cloudPersistence && (loading || !cloudReady))}
               onClick={() => void handleSaveSettings()}
             >
               <Save size={actionIconSize} />
@@ -1490,25 +1739,25 @@ export default function GoldStorageSettingsPage() {
           <div style={styles.summaryCard}>
             <span style={styles.summaryLabel}>Locker Rooms</span>
 
-            <span style={styles.summaryValue}>{settings.rooms.length}</span>
+            <span style={styles.summaryValue}>{cloudPersistence && !cloudReady ? "—" : settings.rooms.length}</span>
           </div>
 
           <div style={styles.summaryCard}>
             <span style={styles.summaryLabel}>Lockers / Beeruvas</span>
 
-            <span style={styles.summaryValue}>{settings.lockers.length}</span>
+            <span style={styles.summaryValue}>{cloudPersistence && !cloudReady ? "—" : settings.lockers.length}</span>
           </div>
 
           <div style={styles.summaryCard}>
             <span style={styles.summaryLabel}>Racks</span>
 
-            <span style={styles.summaryValue}>{settings.racks.length}</span>
+            <span style={styles.summaryValue}>{cloudPersistence && !cloudReady ? "—" : settings.racks.length}</span>
           </div>
 
           <div style={styles.summaryCard}>
             <span style={styles.summaryLabel}>Bag Capacity</span>
 
-            <span style={styles.summaryValue}>{totalBagCapacity}</span>
+            <span style={styles.summaryValue}>{cloudPersistence && !cloudReady ? "—" : totalBagCapacity}</span>
           </div>
         </div>
 
@@ -1524,8 +1773,16 @@ export default function GoldStorageSettingsPage() {
           <div style={styles.loadingState}>
             Loading Gold Storage Settings...
           </div>
+        ) : cloudPersistence && !cloudReady ? (
+          <div style={styles.loadingState} role="status">
+            Gold Storage is unavailable. Reload Saved to retry.
+          </div>
         ) : (
-          <div style={styles.workspace}>
+          <div
+            style={styles.workspace}
+            inert={cloudPersistence && cloudOperation}
+            aria-busy={cloudPersistence && cloudOperation}
+          >
             {/* ==============================================
                 NAVIGATOR
             ============================================== */}
@@ -2336,7 +2593,7 @@ export default function GoldStorageSettingsPage() {
                   <button
                     type="button"
                     style={styles.secondaryButton}
-                    disabled={loading || saving}
+                    disabled={loading || saving || cloudOperation}
                     onClick={() => void handleLoadSettings()}
                   >
                     <RefreshCw size={actionIconSize} />
@@ -2349,7 +2606,7 @@ export default function GoldStorageSettingsPage() {
                       ...styles.primaryButton,
                       ...(saving ? styles.disabledButton : {}),
                     }}
-                    disabled={saving}
+                    disabled={saving || cloudOperation || (cloudPersistence && (loading || !cloudReady))}
                     onClick={() => void handleSaveSettings()}
                   >
                     <Save size={actionIconSize} />

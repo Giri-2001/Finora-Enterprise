@@ -577,3 +577,74 @@ contextBridge.exposeInMainWorld(
     }
   })
 );
+
+
+// PAISARULE R199S8
+// Restricted native Settings bridge.
+
+contextBridge.exposeInMainWorld(
+  "paisaruleNativeSettings",
+  Object.freeze({
+
+    read:(...args) => {
+
+      if (
+        args.length !== 2 ||
+        typeof args[1] !== "string" ||
+        !/^[a-f0-9]{64}$/.test(args[1]) ||
+        ![
+          "BUSINESS","BRANCH","OWNER","NUMBERING",
+          "GOLD_STORAGE","GOLD_CUSTODY"
+        ].includes(args[0])
+      ) {
+
+        return Promise.resolve({
+          httpStatus:400,
+          body:{
+            success:false,
+            errorCode:"IPC_INVALID_ARGUMENTS"
+          }
+        });
+      }
+
+      return ipcRenderer.invoke(
+        "paisarule:cloud:settings-read",
+        args[0],
+        args[1]
+      );
+    },
+
+    save:(...args) => {
+
+      if (
+        args.length !== 3 ||
+        typeof args[2] !== "string" ||
+        !/^[a-f0-9]{64}$/.test(args[2]) ||
+        ![
+          "BUSINESS","BRANCH","OWNER","NUMBERING",
+          "GOLD_STORAGE"
+        ].includes(args[0]) ||
+        !args[1] ||
+        typeof args[1] !== "object" ||
+        Array.isArray(args[1])
+      ) {
+
+        return Promise.resolve({
+          httpStatus:400,
+          body:{
+            success:false,
+            errorCode:"IPC_INVALID_ARGUMENTS"
+          }
+        });
+      }
+
+      return ipcRenderer.invoke(
+        "paisarule:cloud:settings-save",
+        args[0],
+        args[1],
+        args[2]
+      );
+    }
+
+  })
+);

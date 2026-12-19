@@ -31,6 +31,46 @@ final class CloudWebMessageBridge {
 
     private static final int MAX_MESSAGE = 8192;
 
+    // PAISARULE R199S11B - Settings envelope limits.
+    private static final int SETTINGS_SMALL_MESSAGE =
+        36 * 1024;
+
+    private static final int SETTINGS_PHOTO_MESSAGE =
+        22 * 1024 * 1024 + 4096;
+
+    private static final int SETTINGS_PHOTO_RESPONSE =
+        24 * 1024 * 1024 + 4096;
+
+    private static boolean settingsOperation(
+        String operation
+    ) {
+        return "settings.read".equals(operation) ||
+            "settings.save".equals(operation);
+    }
+
+    private static boolean photoSection(
+        JSONObject input
+    ) {
+        String section = text(input,"section");
+
+        return "BRANCH".equals(section) ||
+            "OWNER".equals(section);
+    }
+
+    private static int messageLimit(
+        String operation,
+        JSONObject input
+    ) {
+
+        if (!"settings.save".equals(operation)) {
+            return MAX_MESSAGE;
+        }
+
+        return photoSection(input)
+            ? SETTINGS_PHOTO_MESSAGE
+            : SETTINGS_SMALL_MESSAGE;
+    }
+
     private final WebView webView;
 
     private final CloudBridgeDispatcher dispatcher;
@@ -193,6 +233,8 @@ final class CloudWebMessageBridge {
             case "registration.intent":
             case "registration.send":
             case "registration.verify":
+            case "settings.read":
+            case "settings.save":
             case "health.check":
 
                 return true;
@@ -207,6 +249,17 @@ final class CloudWebMessageBridge {
         Object value,
         boolean recoveryGrant,
         int depth
+    ) {
+        return containsPrivateFields(
+            value,recoveryGrant,depth,100
+        );
+    }
+
+    private static boolean containsPrivateFields(
+        Object value,
+        boolean recoveryGrant,
+        int depth,
+        int arrayLimit
     ) {
 
         if (depth > 12) {
@@ -265,7 +318,8 @@ final class CloudWebMessageBridge {
                     containsPrivateFields(
                         object.opt(key),
                         recoveryGrant,
-                        depth+1
+                        depth+1,
+                        arrayLimit
                     )
                 ) {
 
@@ -277,7 +331,7 @@ final class CloudWebMessageBridge {
 
             JSONArray array = (JSONArray)value;
 
-            if (array.length() > 100) {
+            if (array.length() > arrayLimit) {
 
                 return true;
             }
@@ -288,7 +342,8 @@ final class CloudWebMessageBridge {
                     containsPrivateFields(
                         array.opt(i),
                         recoveryGrant,
-                        depth+1
+                        depth+1,
+                        arrayLimit
                     )
                 ) {
 
@@ -300,14 +355,131 @@ final class CloudWebMessageBridge {
         return false;
     }
 
+    private static boolean privateSettingsField(
+        Object value,
+        int depth
+    ) {
+        return privateSettingsField(value,depth,100);
+    }
+
+    private static boolean privateSettingsField(
+        Object value,
+        int depth,
+        int arrayLimit
+    ) {
+
+        if (depth > 12) return true;
+
+        if (value instanceof JSONObject) {
+
+            JSONObject object = (JSONObject)value;
+            Iterator<String> names = object.keys();
+
+            while (names.hasNext()) {
+
+                String key = names.next();
+
+                if (
+                    key.toLowerCase(Locale.US).matches(
+                        "token|bearer|secret|privatekey|" +
+                        "accesstoken|refreshtoken|apikey|cookie"
+                    )
+                ) {
+                    return true;
+                }
+
+                if (
+                    privateSettingsField(
+                        object.opt(key),
+                        depth+1,
+                        arrayLimit
+                    )
+                ) {
+                    return true;
+                }
+            }
+
+        } else if (value instanceof JSONArray) {
+
+            JSONArray array = (JSONArray)value;
+
+            if (array.length() > arrayLimit) return true;
+
+            for (int i=0; i<array.length(); i++) {
+
+                if (
+                    privateSettingsField(
+                        array.opt(i),
+                        depth+1,
+                        arrayLimit
+                    )
+                ) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // PAISARULE R199S53
+    private static final int GOLD_ARRAY_LIMIT = 10000;
+
     private static JSONObject protectResult(
         String operation,
+        JSONObject input,
         JSONObject result
     ) {
 
         if (result == null) {
 
             return fail("NATIVE_OPERATION_UNAVAILABLE");
+        }
+
+        String section =
+            input == null ? "" : text(input,"section");
+
+        JSONObject body = result.optJSONObject("body");
+
+        boolean goldStorage =
+            settingsOperation(operation) &&
+            "GOLD_STORAGE".equals(section);
+
+        boolean goldCustody =
+            "settings.read".equals(operation) &&
+            "GOLD_CUSTODY".equals(section);
+
+        boolean goldResponse =
+            (goldStorage || goldCustody) &&
+            result.optInt("httpStatus",0) == 200 &&
+            body != null &&
+            Boolean.TRUE.equals(body.opt("success")) &&
+            section.equals(text(body,"section"));
+
+        int arrayLimit = 100;
+
+        if (goldResponse) {
+
+            int byteLimit = goldCustody
+                ? 8 * 1024 * 1024 + 4096
+                : 1024 * 1024 + 4096;
+
+            if (
+                result.toString().getBytes(
+                    StandardCharsets.UTF_8
+                ).length > byteLimit
+            ) {
+                return fail("SETTINGS_RESPONSE_TOO_LARGE");
+            }
+
+            arrayLimit = GOLD_ARRAY_LIMIT;
+        }
+
+        if (
+            settingsOperation(operation) &&
+            privateSettingsField(result,0,arrayLimit)
+        ) {
+            return fail("NATIVE_RESPONSE_DENIED");
         }
 
         boolean grant = false;
@@ -330,7 +502,7 @@ final class CloudWebMessageBridge {
 
         if (
             containsPrivateFields(
-                result,grant,0
+                result,grant,0,arrayLimit
             )
         ) {
 
@@ -452,10 +624,7 @@ final class CloudWebMessageBridge {
 
             if (
                 raw == null ||
-                raw.length() > MAX_MESSAGE ||
-                raw.getBytes(
-                    StandardCharsets.UTF_8
-                ).length > MAX_MESSAGE
+                raw.length() > SETTINGS_PHOTO_MESSAGE
             ) {
 
                 return;
@@ -497,6 +666,47 @@ final class CloudWebMessageBridge {
                 return;
             }
 
+            final int limit =
+                messageLimit(operation,input);
+
+            if (
+                raw.length() > limit ||
+                raw.getBytes(
+                    StandardCharsets.UTF_8
+                ).length > limit
+            ) {
+
+                reply(
+                    proxy,id,
+                    fail("REQUEST_BODY_TOO_LARGE"),
+                    current
+                );
+
+                return;
+            }
+
+            // Settings are available only in
+            // the authenticated application page.
+            if (settingsOperation(operation)) {
+
+                String path =
+                    Uri.parse(webView.getUrl()).getPath();
+
+                if (
+                    !"/".equals(path) &&
+                    !"/index.html".equals(path)
+                ) {
+
+                    reply(
+                        proxy,id,
+                        fail("IPC_OPERATION_DENIED"),
+                        current
+                    );
+
+                    return;
+                }
+            }
+
             if (pending) {
 
                 reply(
@@ -529,9 +739,7 @@ final class CloudWebMessageBridge {
 
                     } else {
 
-                        result = protectResult(
-                            operation,
-                            dispatcher.execute(
+                        result = protectResult(operation,input,dispatcher.execute(
                                 operation,input
                             )
                         );
@@ -543,6 +751,30 @@ final class CloudWebMessageBridge {
                         fail(
                             "NATIVE_OPERATION_UNAVAILABLE"
                         );
+                }
+
+                if (settingsOperation(operation)) {
+
+                    String section = text(input,"section");
+
+                    int responseLimit =
+                        "GOLD_CUSTODY".equals(section)
+                            ? 8 * 1024 * 1024 + 4096
+                            : "GOLD_STORAGE".equals(section)
+                                ? 1024 * 1024 + 4096
+                                : photoSection(input)
+                                    ? SETTINGS_PHOTO_RESPONSE
+                                    : 36 * 1024;
+
+                    if (
+                        result.toString().getBytes(
+                            StandardCharsets.UTF_8
+                        ).length > responseLimit
+                    ) {
+                        result = fail(
+                            "SETTINGS_RESPONSE_TOO_LARGE"
+                        );
+                    }
                 }
 
                 final JSONObject output =

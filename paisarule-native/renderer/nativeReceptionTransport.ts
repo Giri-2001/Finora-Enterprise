@@ -10,11 +10,20 @@ type NativeReceptionBridge = Readonly<{
 function getBridge(): NativeReceptionBridge | null {
 
   if (
-    window.location.protocol !== "paisarule-app:" ||
-    window.location.hostname !== "app" ||
-    window.location.port !== "" ||
-    window.top !== window ||
-    !window.isSecureContext
+    !(
+        (
+          window.location.protocol === "paisarule-app:" &&
+          window.location.hostname === "app"
+        ) ||
+        (
+          window.location.protocol === "https:" &&
+          window.location.hostname === "localhost" &&
+          window.location.origin === "https://localhost"
+        )
+      ) ||
+      window.location.port !== "" ||
+      window.top !== window ||
+      !window.isSecureContext
   ) {
     return null;
   }
