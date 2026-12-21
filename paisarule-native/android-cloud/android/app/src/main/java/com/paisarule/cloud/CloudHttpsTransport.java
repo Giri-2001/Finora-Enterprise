@@ -64,6 +64,7 @@ final class CloudHttpsTransport {
     private static int responseLimit(
         Operation operation
     ) {
+        if (operation == Operation.CUSTOMER_READ) return 8 * 1024 * 1024;
         if (!isSettings(operation)) {
             return MAX_RESPONSE;
         }
@@ -104,6 +105,9 @@ final class CloudHttpsTransport {
             "/owner/auth/remote-logout/verify",
             "POST"
         ),
+
+        // TASK3 R12: fixed, read-only Customer operation.
+        CUSTOMER_READ("/owner/storage/customers/read", "GET"),
 
         // PAISARULE R199S9 - Settings only.
         SETTINGS_BUSINESS_READ(
@@ -205,11 +209,215 @@ final class CloudHttpsTransport {
         }
     }
 
-    Result execute(
-        Operation operation,
+    // TASK3 R12: only a validated, fixed Customer query can carry URL parameters.
+    static String customerQuery(JSONObject query) {
+        if (query == null || !query.has("limit") || !query.has("offset") ||
+            query.length() != (query.has("id") ? 3 : 2)) return null;
+        Object rawLimit = query.opt("limit");
+        Object rawOffset = query.opt("offset");
+        if (!(rawLimit instanceof Number) || !(rawOffset instanceof Number)) return null;
+        double limit = ((Number) rawLimit).doubleValue();
+        double offset = ((Number) rawOffset).doubleValue();
+        if (Double.isNaN(limit) || Double.isNaN(offset) || Double.isInfinite(limit) || Double.isInfinite(offset) ||
+            limit != Math.floor(limit) || offset != Math.floor(offset) ||
+            limit < 1 || limit > 100 || offset < 0 || offset > 1000000) return null;
+        String result = "limit=" + (int)limit + "&offset=" + (int)offset;
+        if (query.has("id")) {
+            Object id = query.opt("id");
+            if (!(id instanceof String) || !((String)id).matches("PAISA-CUS-(?!000000$)[0-9]{6}")) return null;
+            result += "&id=" + (String)id;
+        }
+        return result;
+    }
+
+    static boolean validPhotoId(String id) {
+        return id != null &&
+            id.matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}");
+    }
+
+    private static boolean photoMagic(byte[] b,int offset,int... values) {
+        if(offset+values.length>b.length)return false;
+        for(int i=0;i<values.length;i++){
+            if((b[offset+i]&255)!=values[i])return false;
+        }
+        return true;
+    }
+
+    private static String photoMime(byte[] b) {
+        if(photoMagic(b,0,255,216,255))return "image/jpeg";
+        if(photoMagic(b,0,137,80,78,71,13,10,26,10))return "image/png";
+        if(photoMagic(b,0,82,73,70,70)&&photoMagic(b,8,87,69,66,80))return "image/webp";
+        if(photoMagic(b,0,71,73,70,56,55,97)||photoMagic(b,0,71,73,70,56,57,97))return "image/gif";
+        if(photoMagic(b,4,102,116,121,112)&&
+           (photoMagic(b,8,97,118,105,102)||photoMagic(b,8,97,118,105,115)))return "image/avif";
+        return null;
+    }
+
+    Result executeCustomerPhoto(String mediaId,String bearer,String binding) {
+
+        final int max=16*1024*1024;
+
+        if(!validPhotoId(mediaId)||
+           bearer==null||!bearer.matches("[a-f0-9]{64}")||
+           binding==null||!binding.matches("[a-f0-9]{64}"))
+            return unavailable();
+
+        HttpsURLConnection connection=null;
+
+        try {
+
+            URL url=new URL(BASE+
+                "/owner/storage/customers/media/original/"+mediaId);
+
+            if(!"https".equals(url.getProtocol())||
+               !"native-api.paisarule.com".equals(url.getHost())||
+               url.getPort()!=-1||url.getUserInfo()!=null||
+               url.getQuery()!=null||url.getRef()!=null)
+                return unavailable();
+
+            connection=(HttpsURLConnection)url.openConnection();
+
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            connection.setUseCaches(false);
+            connection.setRequestMethod("GET");
+
+            connection.setRequestProperty("Authorization","Bearer "+bearer);
+            connection.setRequestProperty("X-Paisarule-Session-Binding",binding);
+            connection.setRequestProperty("Accept-Encoding","identity");
+            connection.setRequestProperty("Cache-Control","no-store");
+            connection.setRequestProperty("Accept",
+                "image/jpeg,image/png,image/webp,image/gif,image/avif");
+
+            int status=connection.getResponseCode();
+
+            if(status!=200) {
+
+                if(status!=400&&status!=401&&status!=403&&
+                   status!=404&&status!=405&&status!=415&&status!=503)
+                    status=503;
+
+                return new Result(status,new JSONObject()
+                    .put("success",false)
+                    .put("error","PRIVATE_PHOTO_UNAVAILABLE"));
+            }
+
+            long length=connection.getContentLengthLong();
+
+            String encoding=connection.getContentEncoding();
+
+            if(length<1||length>max||
+               (encoding!=null&&!"identity".equalsIgnoreCase(encoding)))
+                return unavailable();
+
+            byte[] bytes=readBounded(connection.getInputStream(),(int)length);
+
+            if(bytes.length!=length)return unavailable();
+
+            String mime=photoMime(bytes);
+
+            if(mime==null||!mime.equals(connection.getContentType()))
+                return new Result(415,new JSONObject()
+                    .put("success",false)
+                    .put("error","INVALID_PHOTO_FORMAT"));
+
+            return new Result(200,new JSONObject()
+                .put("success",true)
+                .put("mediaId",mediaId)
+                .put("mimeType",mime)
+                .put("base64",android.util.Base64.encodeToString(
+                    bytes,android.util.Base64.NO_WRAP)));
+
+        }catch(Exception ignored){
+
+            return unavailable();
+
+        }finally{
+
+            if(connection!=null)connection.disconnect();
+        }
+    }
+
+    // TASK3 R37H3B - fixed Customer write transport connection.
+    CloudCustomerWriteHttps.Result executeCustomerWrite(
+        String operation,
+        JSONObject payload,
+        byte[] originalPart,
+        CloudCustomerWriteHttps.Scope scope,
         String bearer,
-        JSONObject body
+        CloudCustomerWriteHttps.CurrentScope currentScope
     ) {
+
+        CloudCustomerWriteHttps client =
+            new CloudCustomerWriteHttps(
+                true,
+                url -> {
+
+                    final String prefix =
+                        "/native/v1/owner/storage/customers/";
+
+                    if (!"https".equals(url.getProtocol()))
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    if (!"native-api.paisarule.com".equals(url.getHost()))
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    if (url.getPort() != -1)
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    if (url.getUserInfo() != null)
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    if (url.getQuery() != null)
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    if (url.getRef() != null)
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    if (!url.getPath().startsWith(prefix))
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    String selected =
+                        url.getPath().substring(prefix.length());
+
+                    if (!CloudCustomerWriteRequest.allowed(selected))
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    if (!selected.equals(operation))
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    if (!url.toExternalForm().equals(
+                        BASE + "/owner/storage/customers/" + selected
+                    ))
+                        throw new IOException("INVALID_CUSTOMER_ENDPOINT");
+
+                    // Existing native HTTPS connection mechanism.
+                    return (HttpsURLConnection)url.openConnection();
+                }
+            );
+
+        return client.execute(
+            operation,
+            payload,
+            originalPart,
+            scope,
+            bearer,
+            currentScope
+        );
+    }
+
+    Result executeCustomerRead(JSONObject query, String bearer) {
+        String validated = customerQuery(query);
+        if (validated == null) return unavailable();
+        return execute(Operation.CUSTOMER_READ,bearer,null,validated);
+    }
+
+    Result execute(Operation operation, String bearer, JSONObject body) {
+        return execute(operation,bearer,body,null);
+    }
+
+    private Result execute(Operation operation, String bearer, JSONObject body, String customerQuery) {
 
         HttpsURLConnection connection = null;
 
@@ -218,6 +426,10 @@ final class CloudHttpsTransport {
             if (operation == null) {
                 return unavailable();
             }
+
+            if ((operation == Operation.CUSTOMER_READ) != (customerQuery != null)) return unavailable();
+            if (operation == Operation.CUSTOMER_READ &&
+                (bearer == null || !bearer.matches("[a-f0-9]{64}") || body != null)) return unavailable();
 
             if (isSettings(operation)) {
 
@@ -254,7 +466,7 @@ final class CloudHttpsTransport {
                 return unavailable();
             }
 
-            URL url = new URL(BASE + operation.route);
+            URL url = new URL(BASE + operation.route + (customerQuery == null ? "" : "?" + customerQuery));
 
             if (
                 !"https".equals(url.getProtocol()) ||
@@ -263,7 +475,7 @@ final class CloudHttpsTransport {
                 ) ||
                 url.getPort() != -1 ||
                 url.getUserInfo() != null ||
-                url.getQuery() != null ||
+                (customerQuery == null ? url.getQuery() != null : !customerQuery.equals(url.getQuery())) ||
                 url.getRef() != null
             ) {
                 return unavailable();

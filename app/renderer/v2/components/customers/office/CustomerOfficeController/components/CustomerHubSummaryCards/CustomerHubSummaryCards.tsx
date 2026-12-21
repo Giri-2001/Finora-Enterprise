@@ -234,9 +234,9 @@ export default function CustomerHubSummaryCards({
       >
         <div style={{ ...titleStyle(summaryStyles), color: valueStyle(summaryStyles).color }}>Active Customers</div>
 
-        <div style={valueStyle(summaryStyles)}>{financialDataAvailable && Number.isFinite(activeCustomers) ? activeCustomers : "--"}</div>
+        <div style={valueStyle(summaryStyles)}>{Number.isSafeInteger(activeCustomers) && activeCustomers >= 0 ? activeCustomers : "--"}</div>
 
-        <div style={descriptionStyle(summaryStyles)}>{financialDataAvailable ? "Currently Active" : "Finance data unavailable"}</div>
+        <div style={descriptionStyle(summaryStyles)}>{Number.isSafeInteger(activeCustomers) && activeCustomers >= 0 ? "Currently Active" : "Count unavailable"}</div>
       </div>
 
       {/* =====================================================

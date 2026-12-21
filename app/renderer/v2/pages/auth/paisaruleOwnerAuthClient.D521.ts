@@ -241,9 +241,111 @@ export async function recoverCloudOwner(
       "OWNER_SESSION_VALID"
     );
 
-    return session
-      ? {kind:"ACTIVE",session}
-      : {kind:"UNAVAILABLE"};
+    if (!session) {
+      return {kind:"UNAVAILABLE"};
+    }
+
+    // PAISARULE_R37N_WEBSITE_RESUME_RENEWAL
+    // Status-only recovery must precede activity renewal.
+
+    try {
+
+      const renewedResponse = await fetch(
+        "/owner/auth/session/touch",
+        {
+          method:"POST",
+          headers:{
+            Accept:"application/json",
+            "Content-Type":"application/json",
+            "X-Paisarule-Browser-Session":"1",
+            "X-Paisarule-Session-Binding":session.binding
+          },
+          credentials:"same-origin",
+          cache:"no-store",
+          redirect:"error",
+          referrerPolicy:"no-referrer",
+          body:"{}",
+          signal
+        }
+      );
+
+      const renewedData = await renewedResponse.json();
+
+      if (
+        renewedResponse.status === 401 &&
+        renewedData?.success === false &&
+        [
+          "SESSION_REQUIRED",
+          "SESSION_INVALID",
+          "OWNER_SESSION_INVALID",
+          "SESSION_EXPIRED"
+        ].includes(
+          renewedData.error ?? renewedData.status
+        )
+      ) {
+        return {kind:"NONE"};
+      }
+
+      if (renewedResponse.status >= 500) {
+
+        // Preserve the verified original expiry.
+        // Never fabricate a renewal.
+
+        return {kind:"ACTIVE",session};
+      }
+
+      if (
+        renewedResponse.status !== 200 ||
+        renewedData?.success !== true ||
+        renewedData.status !== "OWNER_SESSION_RENEWED"
+      ) {
+        return {kind:"UNAVAILABLE"};
+      }
+
+      const sameIdentity = [
+        "ownerId",
+        "businessId",
+        "branchId",
+        "username",
+        "loginAt",
+        "binding"
+      ].every(key =>
+        typeof data[key] === "string" &&
+        data[key] === renewedData[key]
+      );
+
+      if (
+        !sameIdentity ||
+        !validDate(renewedData.databaseNow) ||
+        !validDate(renewedData.expiresAt) ||
+        Date.parse(renewedData.expiresAt) <=
+          Date.parse(renewedData.databaseNow) ||
+        Date.parse(renewedData.expiresAt) <
+          Date.parse(data.expiresAt)
+      ) {
+        return {kind:"UNAVAILABLE"};
+      }
+
+      const renewed = normalizeSession(
+        {
+          ...renewedData,
+          status:"OWNER_SESSION_VALID"
+        },
+        "OWNER_SESSION_VALID"
+      );
+
+      return renewed
+        ? {kind:"ACTIVE",session:renewed}
+        : {kind:"UNAVAILABLE"};
+
+    } catch {
+
+      if (signal?.aborted) {
+        return {kind:"UNAVAILABLE"};
+      }
+
+      return {kind:"ACTIVE",session};
+    }
 
   }catch{
 

@@ -26,7 +26,7 @@ final class CloudSessionEventStream implements AutoCloseable {
     private volatile HttpsURLConnection connection;
 
     private Thread worker;
-    private String bearer;
+    private String bearer; private boolean cleanReconnect;
 
     CloudSessionEventStream(
         String bearer,
@@ -194,17 +194,28 @@ final class CloudSessionEventStream implements AutoCloseable {
 
                 int frameSize = 0;
                 boolean hasData = false;
-                String eventName = "";
+                String eventName = ""; boolean ready = false;
 
                 while (!closed) {
 
                     String line = readLine(input);
 
                     if (line == null) {
+
+                        cleanReconnect =
+                            ready && frameSize == 0;
+
                         break;
                     }
 
                     if (line.isEmpty()) {
+
+                        if (
+                            hasData &&
+                            "session-ready".equals(eventName)
+                        ) {
+                            ready = true;
+                        }
 
                         if (
                             hasData &&
@@ -265,11 +276,15 @@ final class CloudSessionEventStream implements AutoCloseable {
 
             while (!closed) {
 
+                cleanReconnect = false;
+
                 try {
 
                     connect();
 
                 } catch (Exception ignored) {
+
+                    cleanReconnect = false;
 
                     // Never log raw events or credentials.
                 }
@@ -278,10 +293,11 @@ final class CloudSessionEventStream implements AutoCloseable {
                     break;
                 }
 
-                // Reconnect also triggers authority
-                // verification, without session renewal.
-
-                hint();
+                // Only an abnormal disconnect requires
+                // additional authoritative verification.
+                if (!cleanReconnect) {
+                    hint();
+                }
 
                 Thread.sleep(3000L);
             }

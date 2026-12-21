@@ -63,6 +63,8 @@ import {
 
 import {
   readCloudCustomers,
+  isNativeCustomerPlatform,
+  readNativeCustomerOwnerSession,
 } from "../../../../storage/adapters/paisaruleCloudCustomerTransport.D521";
 
 import type {
@@ -127,6 +129,8 @@ interface Step5NomineeProps {
 
   authenticatedCloud?: boolean;
 
+  nativeExpectedScope?: Parameters<typeof readCloudCustomers>[0];
+
   wizardData:
     CustomerWizardData;
 
@@ -175,6 +179,7 @@ export default function Step5Nominee({
   updateWizardData,
 
   authenticatedCloud = false,
+  nativeExpectedScope,
 
 }: Step5NomineeProps) {
 
@@ -189,8 +194,10 @@ export default function Step5Nominee({
     useResponsive();
 
 
+  const nativeNomineePlatform = isNativeCustomerPlatform();
+
   const useCloudNomineeLookup =
-    authenticatedCloud;
+    nativeNomineePlatform || authenticatedCloud;
 
   const nomineeTokens =
     getNomineeResponsiveTokens(
@@ -294,9 +301,11 @@ export default function Step5Nominee({
 
 
 
-    const cloudScope = useCloudNomineeLookup
-      ? getPaisaruleVerifiedNumberingScope()
-      : undefined;
+    const cloudScope = nativeNomineePlatform
+      ? nativeExpectedScope
+      : useCloudNomineeLookup
+        ? getPaisaruleVerifiedNumberingScope()
+        : undefined;
 
     const session = useCloudNomineeLookup
       ? undefined
@@ -353,8 +362,11 @@ let candidates: CustomerProfile[];
 
           if (cancelled) return;
 
-          const current =
-            getPaisaruleVerifiedNumberingScope();
+          const current = nativeNomineePlatform
+            ? await readNativeCustomerOwnerSession()
+            : getPaisaruleVerifiedNumberingScope();
+
+          if (cancelled) return;
 
           if (
             !current ||
@@ -557,6 +569,11 @@ let candidates: CustomerProfile[];
     nominee.nomineeCustomerId,
     wizardData.customerId,
     useCloudNomineeLookup,
+    nativeNomineePlatform,
+    nativeExpectedScope?.ownerId,
+    nativeExpectedScope?.businessId,
+    nativeExpectedScope?.branchId,
+    nativeExpectedScope?.binding,
   ]);
 
 

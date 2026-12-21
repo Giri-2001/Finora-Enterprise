@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
 
 final class CloudSessionMonitor {
 
-    private static final long INTERVAL_SECONDS = 15L;
+    private static final long INTERVAL_SECONDS = 600L;
     private static final long MIN_HINT_INTERVAL = 1000L;
 
     interface Listener {

@@ -1,3 +1,18 @@
+import {
+ isNativeCustomerPlatform,
+ readNativeCustomerOwnerSession,
+ readNativeCustomerPhoto,
+ subscribeNativeCustomerSession
+} from "../../../../../storage/adapters/paisaruleCloudCustomerTransport.D521";
+
+import {
+ getBusinessContext
+} from "../../../../../services/business/businessContextService";
+
+import {
+ storageManager
+} from "../../../../../storage/storageManager";
+
 /* ===========================================================
    FINORA ENTERPRISE OS™
 
@@ -149,6 +164,183 @@ export default function useCustomerPagination(
      NEXT PAGE
   ========================================================= */
 
+  // TASK3 R22B: temporary private photos for the current page.
+
+  const nativePhotoMode=isNativeCustomerPlatform();
+
+  function photoScopeKey():string {
+
+    const scope=getBusinessContext();
+
+    return JSON.stringify([
+      scope?.ownerId??"",
+      scope?.businessId??"",
+      scope?.branchId??""
+    ]);
+  }
+
+  const nativeRevision=nativePhotoMode
+    ?storageManager.getLifecycleRevision():-1;
+
+  const ownerScopeKey=nativePhotoMode
+    ?photoScopeKey():"";
+
+  const pagePhotoKey=nativePhotoMode
+    ?JSON.stringify([
+        nativeRevision,
+        ownerScopeKey,
+        paginatedCustomers.map(customer=>[
+          customer.id,customer.photo??""
+        ])
+      ])
+    :"";
+
+  const [nativePhotos,setNativePhotos]=useState<{
+    key:string;
+    urls:Map<string,string>;
+  }>({
+    key:"",
+    urls:new Map()
+  });
+
+  useEffect(()=>{
+
+    if(!nativePhotoMode)return;
+
+    let live=true;
+
+    let unsubscribe:(()=>void)|undefined;
+
+    const urls=new Map<string,string>();
+
+    const active=()=>(
+      live &&
+      storageManager.isInitialized() &&
+      storageManager.getLifecycleRevision()===nativeRevision &&
+      photoScopeKey()===ownerScopeKey
+    );
+
+    function releasePhotos(){
+
+      for(const url of urls.values()){
+        URL.revokeObjectURL(url);
+      }
+
+      urls.clear();
+    }
+
+    setNativePhotos({
+      key:pagePhotoKey,
+      urls:new Map()
+    });
+
+    void(async()=>{
+
+      try{
+
+        const session=await readNativeCustomerOwnerSession();
+
+        if(!active()||
+           JSON.stringify([
+             session.ownerId,
+             session.businessId,
+             session.branchId
+           ])!==ownerScopeKey)
+          return;
+
+        unsubscribe=subscribeNativeCustomerSession(raw=>{
+
+          if(!raw||typeof raw!=="object")return;
+
+          const event=raw as Record<string,unknown>;
+
+          if(event.binding!==session.binding||
+             !["SESSION_REVOKED","SESSION_REVALIDATION_REQUIRED"]
+               .includes(String(event.status)))
+            return;
+
+          live=false;
+
+          releasePhotos();
+
+          setNativePhotos({
+            key:pagePhotoKey,
+            urls:new Map()
+          });
+        });
+
+        for(const customer of paginatedCustomers){
+
+          if(!active())return;
+          if(!customer.photo)continue;
+
+          try{
+
+            const blob=await readNativeCustomerPhoto(
+              customer.photo,
+              session,
+              active
+            );
+
+            if(!active())return;
+
+            const url=URL.createObjectURL(blob);
+
+            urls.set(customer.id,url);
+
+            setNativePhotos({
+              key:pagePhotoKey,
+              urls:new Map(urls)
+            });
+
+          }catch{
+
+            if(!active())return;
+          }
+        }
+
+      }catch{
+
+        // Keep existing Customer Card photo fallback.
+      }
+    })();
+
+    return ()=>{
+
+      live=false;
+
+      unsubscribe?.();
+
+      releasePhotos();
+    };
+
+  },[
+    nativePhotoMode,
+    nativeRevision,
+    ownerScopeKey,
+    pagePhotoKey
+  ]);
+
+  const displayCustomers=useMemo(()=>{
+
+    if(!nativePhotoMode)return paginatedCustomers;
+
+    return paginatedCustomers.map(customer=>({
+
+      ...customer,
+
+      photo:nativePhotos.key===pagePhotoKey
+        ?nativePhotos.urls.get(customer.id)
+        :undefined
+    }));
+
+  },[
+    paginatedCustomers,
+    nativePhotoMode,
+    nativePhotos,
+    pagePhotoKey
+  ]);
+
   function nextPage() {
 
     setCurrentPage((page) =>
@@ -223,7 +415,7 @@ export default function useCustomerPagination(
 
     totalPages,
 
-    paginatedCustomers,
+    paginatedCustomers: displayCustomers,
 
     nextPage,
 

@@ -148,6 +148,89 @@ function normalizeQuery(input = {}) {
     return { id, limit, offset };
 }
 
+async function readActiveCustomerCount(client, params) {
+    await client.query("SAVEPOINT task3_active_customer_count");
+
+    try {
+        const result = await client.query(`
+            SELECT COUNT(DISTINCT l.customer_id)::text
+                AS active_customer_count
+
+            FROM public.paisarule_loans l
+
+            INNER JOIN public.paisarule_customers c
+                ON c.owner_id = l.owner_id
+               AND c.business_id = l.business_id
+               AND c.branch_id = l.branch_id
+               AND c.customer_id = l.customer_id
+
+            WHERE l.owner_id = $1::uuid
+              AND l.business_id = $2::uuid
+              AND l.branch_id = $3::uuid
+
+              AND UPPER(
+                  BTRIM(
+                      COALESCE(
+                          l.loan_payload->>'status',
+                          ''
+                      )
+                  )
+              ) IN ('ACTIVE','RUNNING')
+
+              AND EXISTS (
+                  SELECT 1
+                  FROM public.paisarule_owner_sessions s
+
+                  WHERE s.token_digest = $4
+                    AND s.owner_id = $1::uuid
+                    AND s.branch_id = $3::uuid
+                    AND s.revoked_at IS NULL
+                    AND s.expires_at > clock_timestamp()
+              )
+
+            HAVING EXISTS (
+                SELECT 1
+                FROM public.paisarule_owner_sessions s
+
+                WHERE s.token_digest = $4
+                  AND s.owner_id = $1::uuid
+                  AND s.branch_id = $3::uuid
+                  AND s.revoked_at IS NULL
+                  AND s.expires_at > clock_timestamp()
+            )
+        `, params);
+
+        const raw =
+            result.rows.length === 1
+                ? result.rows[0].active_customer_count
+                : null;
+
+        const count =
+            typeof raw === "string" &&
+            /^(0|[1-9][0-9]*)$/.test(raw)
+                ? Number(raw)
+                : NaN;
+
+        await client.query(
+            "RELEASE SAVEPOINT task3_active_customer_count"
+        );
+
+        return Number.isSafeInteger(count) && count >= 0
+            ? count
+            : null;
+
+    } catch (error) {
+        await client.query(
+            "ROLLBACK TO SAVEPOINT task3_active_customer_count"
+        );
+
+        await client.query(
+            "RELEASE SAVEPOINT task3_active_customer_count"
+        );
+
+        return null;
+    }
+}
 function createPaisaruleCloudCustomerReadRepository({
 
     pool,
@@ -376,13 +459,22 @@ function createPaisaruleCloudCustomerReadRepository({
                 };
             });
 
+            const activeCustomerCount =
+                await readActiveCustomerCount(client, [
+                    ownerId,
+                    businessId,
+                    branchId,
+                    digest
+                ]);
+
             await client.query("COMMIT");
 
             transaction = false;
 
             return {
                 success: true,
-                data
+                data,
+                activeCustomerCount
             };
 
         } catch (error) {

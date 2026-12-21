@@ -57,10 +57,112 @@ final class CloudWebMessageBridge {
             "OWNER".equals(section);
     }
 
+    // TASK3 R37H4C - Customer write envelope protection.
+    private static final int CUSTOMER_PART_MESSAGE =
+        ((CloudCustomerWriteRequest.PART_BYTES+2)/3)*4+8192;
+
+    private static int customerWriteResponseLimit(
+        JSONObject input
+    ) {
+
+        if (text(input,"operation").startsWith("media/"))
+            return 8*1024*1024+4096;
+
+        return 131072+4096;
+    }
+
+    private static JSONObject customerWriteFailure(
+        JSONObject input,
+        int status,
+        String error
+    ) {
+
+        try {
+            return new JSONObject()
+                .put("httpStatus",status)
+                .put("body",new JSONObject()
+                    .put("success",false)
+                    .put("error",error));
+        } catch (Exception ignored) {
+            throw new IllegalStateException(
+                "CUSTOMER_RESULT_FAILED"
+            );
+        }
+    }
+
+    private static JSONObject customerWriteUncertain(
+        JSONObject input
+    ) {
+
+        String error = "RECONCILIATION_REQUIRED";
+
+        if (text(input,"operation").startsWith("media/"))
+            error = "MEDIA_RECONCILIATION_REQUIRED";
+
+        return customerWriteFailure(
+            input,503,error
+        );
+    }
+
+    private static JSONObject protectCustomerWriteResult(
+        JSONObject input,
+        JSONObject result
+    ) {
+
+        try {
+
+            if (result == null)
+                return customerWriteUncertain(input);
+
+            if (result.length() != 2)
+                return customerWriteUncertain(input);
+
+            Object status = result.opt("httpStatus");
+
+            if (!(status instanceof Number))
+                return customerWriteUncertain(input);
+
+            int code = result.optInt("httpStatus",0);
+
+            if (code < 200)
+                return customerWriteUncertain(input);
+
+            if (code > 599)
+                return customerWriteUncertain(input);
+
+            if (code >= 300) {
+                if (code < 400)
+                    return customerWriteUncertain(input);
+            }
+
+            if (result.optJSONObject("body") == null)
+                return customerWriteUncertain(input);
+
+            if (CloudCustomerWriteRequest.hiddenField(
+                result,null
+            ))
+                return customerWriteUncertain(input);
+
+            return result;
+
+        } catch (Exception ignored) {
+
+            return customerWriteUncertain(input);
+        }
+    }
+
     private static int messageLimit(
         String operation,
         JSONObject input
     ) {
+
+        if ("customer.write".equals(operation)) {
+
+            if ("media/part".equals(text(input,"operation")))
+                return CUSTOMER_PART_MESSAGE;
+
+            return MAX_MESSAGE;
+        }
 
         if (!"settings.save".equals(operation)) {
             return MAX_MESSAGE;
@@ -212,6 +314,8 @@ final class CloudWebMessageBridge {
 
             case "auth.login":
             case "auth.verify":
+            case "auth.navigation.read":
+            case "auth.navigation.save":
             case "auth.recover":
             case "auth.touch":
             case "auth.logout":
@@ -233,6 +337,9 @@ final class CloudWebMessageBridge {
             case "registration.intent":
             case "registration.send":
             case "registration.verify":
+            case "customer.write":
+            case "customer.photo":
+            case "customer.read":
             case "settings.read":
             case "settings.save":
             case "health.check":
@@ -476,7 +583,7 @@ final class CloudWebMessageBridge {
         }
 
         if (
-            settingsOperation(operation) &&
+            (settingsOperation(operation) || "customer.read".equals(operation) || "customer.photo".equals(operation)) &&
             privateSettingsField(result,0,arrayLimit)
         ) {
             return fail("NATIVE_RESPONSE_DENIED");
@@ -687,7 +794,36 @@ final class CloudWebMessageBridge {
 
             // Settings are available only in
             // the authenticated application page.
-            if (settingsOperation(operation)) {
+            if ("customer.write".equals(operation)) {
+
+                if (binding == null) {
+
+                    reply(
+                        proxy,id,
+                        customerWriteFailure(
+                            input,401,"SESSION_INVALID"
+                        ),
+                        current
+                    );
+
+                    return;
+                }
+
+                if (!binding.equals(text(input,"binding"))) {
+
+                    reply(
+                        proxy,id,
+                        customerWriteFailure(
+                            input,401,"SESSION_INVALID"
+                        ),
+                        current
+                    );
+
+                    return;
+                }
+            }
+
+            if (settingsOperation(operation) || "customer.read".equals(operation) || "customer.photo".equals(operation) || "customer.write".equals(operation)) {
 
                 String path =
                     Uri.parse(webView.getUrl()).getPath();
@@ -739,10 +875,20 @@ final class CloudWebMessageBridge {
 
                     } else {
 
-                        result = protectResult(operation,input,dispatcher.execute(
-                                operation,input
-                            )
-                        );
+                        if ("customer.write".equals(operation)) {
+
+                            result = protectCustomerWriteResult(
+                                input,
+                                dispatcher.execute(operation,input)
+                            );
+
+                        } else {
+
+                            result = protectResult(operation,input,dispatcher.execute(
+                                    operation,input
+                                )
+                            );
+                        }
                     }
 
                 } catch (Exception ignored) {
@@ -751,6 +897,27 @@ final class CloudWebMessageBridge {
                         fail(
                             "NATIVE_OPERATION_UNAVAILABLE"
                         );
+                }
+
+                if ("customer.write".equals(operation)) {
+
+                    if (result.toString().getBytes(
+                        StandardCharsets.UTF_8
+                    ).length > customerWriteResponseLimit(input)) {
+
+                        result = customerWriteUncertain(input);
+                    }
+                }
+
+                if ("customer.photo".equals(operation) &&
+                    result.toString().getBytes(StandardCharsets.UTF_8).length >
+                    24 * 1024 * 1024 + 4096) {
+                    result = fail("CUSTOMER_PHOTO_RESPONSE_TOO_LARGE");
+                }
+
+                if ("customer.read".equals(operation) &&
+                    result.toString().getBytes(StandardCharsets.UTF_8).length > 8 * 1024 * 1024 + 4096) {
+                    result = fail("CUSTOMER_RESPONSE_TOO_LARGE");
                 }
 
                 if (settingsOperation(operation)) {
@@ -794,9 +961,36 @@ final class CloudWebMessageBridge {
                         return;
                     }
 
-                    updateSession(
-                        output,proxy
-                    );
+                    if ("customer.write".equals(operation)) {
+
+                        if (binding == null) {
+
+                            reply(
+                                proxy,id,
+                                customerWriteUncertain(input),
+                                current
+                            );
+
+                            return;
+                        }
+
+                        if (!binding.equals(text(input,"binding"))) {
+
+                            reply(
+                                proxy,id,
+                                customerWriteUncertain(input),
+                                current
+                            );
+
+                            return;
+                        }
+
+                    } else {
+
+                        updateSession(
+                            output,proxy
+                        );
+                    }
 
                     reply(
                         proxy,id,

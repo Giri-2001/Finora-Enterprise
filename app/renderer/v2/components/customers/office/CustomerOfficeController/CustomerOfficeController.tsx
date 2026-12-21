@@ -31,6 +31,8 @@ import type { CustomerOfficeControllerProps } from "./types";
 
 import { getLoansResult } from "../../../../repositories/loan/loanRepository";
 
+
+
 /* ===========================================================
    VIEW MODE
 =========================================================== */
@@ -54,12 +56,12 @@ export default function CustomerOfficeController({
 
   onEditCustomer,
 
-  financialDataAvailable = true,
+  financialDataAvailable = true, cloudActiveCustomerCount,
   initialCustomerId,
   onInitialCustomerSelected,
 
 }: CustomerOfficeControllerProps & {
-  financialDataAvailable?: boolean;
+  financialDataAvailable?: boolean; cloudActiveCustomerCount?: number;
   initialCustomerId?: string;
   onInitialCustomerSelected?: () => void;
 }) {
@@ -90,8 +92,7 @@ export default function CustomerOfficeController({
     onInitialCustomerSelected
   ]);
 
-  const [activeCustomers, setActiveCustomers] =
-    useState(0);
+  const [activeCustomers, setActiveCustomers] = useState(Number.NaN);
 
   useEffect(() => {
     let cancelled = false;
@@ -423,7 +424,15 @@ export default function CustomerOfficeController({
 
             currentPage={controller.currentPage}
             totalCustomers={controller.filteredCustomers.length}
-            activeCustomers={activeCustomers}
+            activeCustomers={
+              financialDataAvailable
+                ? activeCustomers
+                : typeof cloudActiveCustomerCount === "number" &&
+                  Number.isSafeInteger(cloudActiveCustomerCount) &&
+                  cloudActiveCustomerCount >= 0
+                    ? cloudActiveCustomerCount
+                    : Number.NaN
+            }
             financialDataAvailable={financialDataAvailable}
             customersPerPage={controller.customersPerPage}
             onPrevious={controller.previousPage}

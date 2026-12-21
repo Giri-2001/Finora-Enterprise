@@ -39,6 +39,8 @@ final class CloudBridgeDispatcher {
                     context.getApplicationContext()
                 );
 
+            auth.attachResumeVault(vault);
+
             saved = new CloudSavedAccounts(
                 vault,auth
             );
@@ -689,6 +691,177 @@ final class CloudBridgeDispatcher {
 
             switch(operation) {
 
+                // TASK3 R37H4B - narrow native Customer write dispatch.
+                case "customer.write": {
+
+                    if (!(input.opt("operation") instanceof String))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    if (!(input.opt("binding") instanceof String))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    final String selected =
+                        text(input,"operation");
+
+                    final String expectedBinding =
+                        text(input,"binding");
+
+                    final JSONObject payload =
+                        input.optJSONObject("payload");
+
+                    if (!CloudCustomerWriteRequest.allowed(selected))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    if (!expectedBinding.matches("[a-f0-9]{64}"))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    if (payload == null)
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    byte[] originalPart = null;
+
+                    if ("media/part".equals(selected)) {
+
+                        if (!keys(
+                            input,
+                            "operation",
+                            "payload",
+                            "binding",
+                            "partBase64"
+                        ))
+                            return settingsFailure(
+                                400,"IPC_INVALID_ARGUMENTS"
+                            );
+
+                        if (!(input.opt("partBase64") instanceof String))
+                            return settingsFailure(
+                                400,"IPC_INVALID_ARGUMENTS"
+                            );
+
+                        final String base64 =
+                            text(input,"partBase64");
+
+                        final int maxEncoded =
+                            ((CloudCustomerWriteRequest.PART_BYTES+2)/3)*4;
+
+                        if (base64.isEmpty())
+                            return settingsFailure(
+                                400,"IPC_INVALID_ARGUMENTS"
+                            );
+
+                        if (base64.length() > maxEncoded)
+                            return settingsFailure(
+                                400,"IPC_INVALID_ARGUMENTS"
+                            );
+
+                        if (base64.length()%4 != 0)
+                            return settingsFailure(
+                                400,"IPC_INVALID_ARGUMENTS"
+                            );
+
+                        try {
+
+                            originalPart =
+                                android.util.Base64.decode(
+                                    base64,
+                                    android.util.Base64.NO_WRAP
+                                );
+
+                            if (originalPart.length < 1)
+                                return settingsFailure(
+                                    400,"IPC_INVALID_ARGUMENTS"
+                                );
+
+                            if (originalPart.length >
+                                    CloudCustomerWriteRequest.PART_BYTES)
+                                return settingsFailure(
+                                    400,"IPC_INVALID_ARGUMENTS"
+                                );
+
+                            String canonical =
+                                android.util.Base64.encodeToString(
+                                    originalPart,
+                                    android.util.Base64.NO_WRAP
+                                );
+
+                            if (!canonical.equals(base64))
+                                return settingsFailure(
+                                    400,"IPC_INVALID_ARGUMENTS"
+                                );
+
+                        } catch (IllegalArgumentException ignored) {
+
+                            return settingsFailure(
+                                400,"IPC_INVALID_ARGUMENTS"
+                            );
+                        }
+
+                    } else {
+
+                        if (!keys(
+                            input,
+                            "operation",
+                            "payload",
+                            "binding"
+                        ))
+                            return settingsFailure(
+                                400,"IPC_INVALID_ARGUMENTS"
+                            );
+                    }
+
+                    // Validate exact operation fields and binary SHA
+                    // before entering privileged Owner session logic.
+                    try {
+
+                        CloudCustomerWriteRequest.prepare(
+                            selected,payload,originalPart
+                        );
+
+                    } catch (Exception ignored) {
+
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+                    }
+
+                    return auth.executeCustomerWrite(
+                        selected,
+                        payload,
+                        originalPart,
+                        expectedBinding
+                    );
+                }
+
+                case "customer.photo":
+
+                    if(!keys(input,"mediaId","binding")||
+                       !(input.opt("mediaId") instanceof String)||
+                       !(input.opt("binding") instanceof String)||
+                       !CloudHttpsTransport.validPhotoId(text(input,"mediaId"))||
+                       !text(input,"binding").matches("[a-f0-9]{64}"))
+                        return settingsFailure(400,"IPC_INVALID_ARGUMENTS");
+
+                    return auth.executeCustomerPhoto(
+                        text(input,"mediaId"),text(input,"binding")
+                    );
+
+                case "customer.read":
+                    if (!keys(input,"query","binding") || !(input.opt("binding") instanceof String) ||
+                        !text(input,"binding").matches("[a-f0-9]{64}") || input.optJSONObject("query") == null) {
+                        return settingsFailure(400,"IPC_INVALID_ARGUMENTS");
+                    }
+                    return auth.executeCustomerRead(input.optJSONObject("query"),text(input,"binding"));
+
                 case "auth.login":
 
                     if (
@@ -720,6 +893,22 @@ final class CloudBridgeDispatcher {
                         : fail(
                             "IPC_INVALID_ARGUMENTS"
                         );
+
+                case "auth.navigation.read":
+
+                    return keys(input)
+                        ? auth.getResumeNavigation()
+                        : fail("IPC_INVALID_ARGUMENTS");
+
+                case "auth.navigation.save":
+
+                    return keys(
+                        input,
+                        "page",
+                        "collectionStudioOpen"
+                    )
+                        ? auth.saveResumeNavigation(input)
+                        : fail("IPC_INVALID_ARGUMENTS");
 
                 case "auth.recover":
 

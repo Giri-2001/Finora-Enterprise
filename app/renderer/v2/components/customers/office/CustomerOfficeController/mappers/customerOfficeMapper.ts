@@ -46,6 +46,10 @@ import { fetchLoans } from "../../../../../services/loan/loanService";
 
 import { collectionRepository } from "../../../../../repositories/collection/collectionRepository";
 
+import { readAccountsCloudLoans } from "../../../../../services/accounts/accountsCloudLoanReader";
+
+import { readApprovedCloudCollections } from "../../../../../services/collection/collectionDepartmentReader.D521";
+
 // ============================================================
 // HELPERS
 // ============================================================
@@ -148,7 +152,17 @@ function resolveCollectionPaymentTimestamp(
 
 export default async function customerOfficeMapper(
   customers: CustomerProfile[],
-): Promise<OfficeCustomer[]> {
+  financialSource?: {
+    loans: Awaited<ReturnType<typeof readAccountsCloudLoans>>;
+    collections: Awaited<ReturnType<typeof readApprovedCloudCollections>>;
+  },
+): Promise<Array<OfficeCustomer & {
+  totalLoans: number;
+  activeLoans: number;
+  closedLoans: number;
+  lastPaymentDate: string;
+  lastPaymentAmount: number;
+}>> {
   // ==========================================================
   // LOANS
   //
@@ -158,7 +172,7 @@ export default async function customerOfficeMapper(
   // Customer Office without exposing the repository directly.
   // ==========================================================
 
-  const loans = await fetchLoans();
+  const loans = financialSource ? financialSource.loans : await fetchLoans();
 
   // ==========================================================
   // COLLECTIONS
@@ -167,7 +181,7 @@ export default async function customerOfficeMapper(
   // persistence boundary.
   // ==========================================================
 
-  const collections = await collectionRepository.getAll();
+  const collections = financialSource ? financialSource.collections : await collectionRepository.getAll();
 
   // ==========================================================
   // CUSTOMER → OFFICE CUSTOMER
@@ -586,3 +600,93 @@ export function mapCloudCustomerIdentity(
     });
 }
 
+
+
+// PAISARULE TASK3 R37N6H
+// Website-only read-only financial card summary.
+// Native Customer identity mode remains unchanged.
+
+export async function readWebsiteCloudCustomerFinance(
+  profiles: CustomerProfile[],
+): Promise<OfficeCustomer[]> {
+
+  if (
+    typeof window === "undefined" ||
+    window.location.origin !== "https://paisarule.com"
+  ) {
+    throw Error("WEBSITE_FINANCE_ORIGIN_REQUIRED");
+  }
+
+  const loans = await readAccountsCloudLoans();
+
+  const collections = await readApprovedCloudCollections();
+
+  if (!Array.isArray(loans) || !Array.isArray(collections)) {
+    throw Error("CLOUD_FINANCIAL_DATA_UNAVAILABLE");
+  }
+
+  const visibleProfiles = profiles.filter(
+    profile =>
+      !profile.identity.isDeleted &&
+      !profile.internal.isDeleted &&
+      !profile.internal.isArchived
+  );
+
+  const customerIds = new Set(
+    visibleProfiles.map(
+      profile => profile.identity.customerId
+    )
+  );
+
+  const relevantLoans = loans.filter(
+    loan => (typeof loan.customerId === "string" && customerIds.has(loan.customerId))
+  );
+
+  if (
+    relevantLoans.some(
+      loan =>
+        typeof loan.outstanding !== "number" ||
+        !Number.isFinite(loan.outstanding)
+    )
+  ) {
+    throw Error("UNVERIFIED_CUSTOMER_OUTSTANDING");
+  }
+
+  const financial = await customerOfficeMapper(
+    visibleProfiles,
+    {loans,collections}
+  );
+
+  const identities = mapCloudCustomerIdentity(
+    visibleProfiles
+  );
+
+  const summaries = new Map(
+    financial.map(customer => [customer.id,customer])
+  );
+
+  return identities.map(identity => {
+
+    const summary = summaries.get(identity.id);
+
+    if (
+      !summary ||
+      !Number.isSafeInteger(summary.totalLoans) ||
+      !Number.isSafeInteger(summary.activeLoans) ||
+      !Number.isSafeInteger(summary.closedLoans) ||
+      !Number.isFinite(summary.outstandingAmount)
+    ) {
+      throw Error("CUSTOMER_FINANCIAL_SUMMARY_UNAVAILABLE");
+    }
+
+    return {
+      ...identity,
+      totalLoans: summary.totalLoans,
+      activeLoans: summary.activeLoans,
+      closedLoans: summary.closedLoans,
+      outstandingAmount: summary.outstandingAmount,
+      lastPaymentDate: summary.lastPaymentDate,
+      lastPaymentAmount: summary.lastPaymentAmount
+    };
+  });
+}

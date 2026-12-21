@@ -243,7 +243,15 @@ function createPaisaruleCustomerReadHttp({
 
                 success:true,
 
-                data:result.data
+                data:result.data,
+
+                ...(Number.isSafeInteger(result.activeCustomerCount) &&
+                    result.activeCustomerCount >= 0
+                    ? {
+                        activeCustomerCount:
+                            result.activeCustomerCount
+                    }
+                    : {})
 
             });
 

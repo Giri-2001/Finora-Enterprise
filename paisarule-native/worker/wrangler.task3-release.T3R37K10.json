@@ -1,0 +1,25 @@
+{
+    "name":  "paisarule-native-gateway",
+    "main":  "worker.production.T3R37K6.mjs",
+    "compatibility_date":  "2026-12-10",
+    "workers_dev":  false,
+    "preview_urls":  false,
+    "routes":  [
+                   {
+                       "pattern":  "native-api.paisarule.com",
+                       "custom_domain":  true
+                   }
+               ],
+    "vars":  {
+                 "PAISARULE_NATIVE_ENABLED":  "1",
+                 "PAISARULE_NATIVE_RECOVERY_RELEASE_APPROVED":  "1",
+                 "PAISARULE_NATIVE_ACCOUNT_RELEASE_APPROVED":  "0",
+                 "PAISARULE_REMOTE_LOGOUT_RELEASE_APPROVED":  "1",
+                 "PAISARULE_NATIVE_SETTINGS_RELEASE_APPROVED":  "1",
+                 "PAISARULE_NATIVE_GOLD_SETTINGS_RELEASE_APPROVED":  "1",
+                 "PAISARULE_NATIVE_CUSTOMER_READ_RELEASE_APPROVED":  "1",
+                 "PAISARULE_NATIVE_CUSTOMER_PHOTO_RELEASE_APPROVED":  "1",
+                 "PAISARULE_NATIVE_CUSTOMER_WRITE_RELEASE_APPROVED":  "1",
+                 "PAISARULE_NATIVE_CUSTOMER_MEDIA_RELEASE_APPROVED":  "1"
+             }
+}

@@ -1,4 +1,16 @@
 import {
+    isNativeCustomerPlatform
+} from "./paisaruleCloudCustomerTransport.D521";
+
+import type {
+    openNativeCustomerWizardScope
+} from "./paisaruleNativeCustomerWizardScope.T3";
+
+type NativeScopeHandle = Awaited<
+    ReturnType<typeof openNativeCustomerWizardScope>
+>;
+
+import {
     getPaisaruleVerifiedNumberingScope
 } from "../../services/business/businessContextService";
 
@@ -61,10 +73,22 @@ function requireAuthenticatedScope():VerifiedScope {
     });
 }
 
-export async function openAuthenticatedCustomerWizard() {
+export async function openAuthenticatedCustomerWizard(
+    nativeScope?: NativeScopeHandle
+) {
+    const native = isNativeCustomerPlatform();
+
+    if (native !== Boolean(nativeScope)) {
+        throw Error("CUSTOMER_WIZARD_PLATFORM_SCOPE_MISMATCH");
+    }
+
+    const getCurrentScope = nativeScope
+        ? () => nativeScope.getCurrentScope()
+        : requireAuthenticatedScope;
+
 
     const initialScope =
-        requireAuthenticatedScope();
+        getCurrentScope();
 
     return createCustomerWizardCloudBridge({
 
@@ -79,7 +103,7 @@ export async function openAuthenticatedCustomerWizard() {
         },
 
         getCurrentScope:
-            requireAuthenticatedScope
+            getCurrentScope
 
     });
 }

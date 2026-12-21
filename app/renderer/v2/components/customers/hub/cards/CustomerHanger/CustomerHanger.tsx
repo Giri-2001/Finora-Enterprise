@@ -706,7 +706,24 @@ export default function CustomerHanger({
             }
             back={
               <CustomerIdCardBack
-                financialDataAvailable={financialDataAvailable}
+                financialDataAvailable={
+                financialDataAvailable ||
+                (
+                  typeof window !== "undefined" &&
+                  window.location.origin === "https://paisarule.com" &&
+                  typeof totalLoans === "number" &&
+                  Number.isSafeInteger(totalLoans) &&
+                  totalLoans >= 0 &&
+                  typeof activeLoans === "number" &&
+                  Number.isSafeInteger(activeLoans) &&
+                  activeLoans >= 0 &&
+                  typeof closedLoans === "number" &&
+                  Number.isSafeInteger(closedLoans) &&
+                  closedLoans >= 0 &&
+                  typeof outstandingAmount === "number" &&
+                  Number.isFinite(outstandingAmount)
+                )
+              }
                 customerId={id}
                 fatherName={fatherName}
                 village={village}

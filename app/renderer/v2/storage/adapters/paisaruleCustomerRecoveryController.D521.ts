@@ -189,6 +189,8 @@ type Options = {
 
     initialRevision?:number;
 
+    initialStep?:number;
+
     createRequestId?:()=>string;
 
     onState?:(state:State)=>void;
@@ -207,6 +209,8 @@ export function createCustomerRecoveryController({
 
     initialRevision=0,
 
+    initialStep=1,
+
     createRequestId=()=>crypto.randomUUID(),
 
     onState=()=>{},
@@ -223,7 +227,13 @@ export function createCustomerRecoveryController({
 
         !Number.isSafeInteger(initialRevision) ||
 
-        initialRevision<0
+        initialRevision<0 ||
+
+        !Number.isInteger(initialStep) ||
+
+        initialStep<1 ||
+
+        initialStep>3
 
     ) {
 
@@ -234,7 +244,7 @@ export function createCustomerRecoveryController({
 
     let revision=initialRevision;
 
-    let currentStep=1;
+    let currentStep=initialStep;
 
     let pending:Patch={};
 

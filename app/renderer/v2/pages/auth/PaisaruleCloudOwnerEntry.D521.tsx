@@ -137,9 +137,11 @@ export default function PaisaruleCloudOwnerEntry() {
 
     const controller=new AbortController();
 
+    const nativeStartup = "paisaruleNativeAuth" in window;
+
     const timer=window.setTimeout(
       ()=>controller.abort(),
-      15000
+      (nativeStartup || window.location.origin === "https://paisarule.com") ? 155000 : 15000
     );
 
     setRecovery("CHECKING");
@@ -149,26 +151,38 @@ export default function PaisaruleCloudOwnerEntry() {
     // NONE is authoritative and must not be retried.
     async function recoverWithRetry() {
 
-      let result = await recoverCloudOwner(
-        controller.signal
-      );
+      const limit = (nativeStartup || window.location.origin === "https://paisarule.com") ? 5 : 1;
 
-      if (
+      async function recoverAttempt() {
+        try {
+          return await recoverCloudOwner(
+            controller.signal
+          );
+        } catch {
+          return {kind:"UNAVAILABLE"} as const;
+        }
+      }
+
+      let result = await recoverAttempt();
+
+      for (
+        let attempt = 1;
+        attempt < limit &&
         result.kind === "UNAVAILABLE" &&
         active &&
-        !controller.signal.aborted &&
-        window.location.origin === "https://paisarule.com"
+        !controller.signal.aborted;
+        attempt++
       ) {
 
         await new Promise<void>(resolve => {
           window.setTimeout(resolve, 400);
         });
 
-        if (active && !controller.signal.aborted) {
-          result = await recoverCloudOwner(
-            controller.signal
-          );
+        if (!active || controller.signal.aborted) {
+          break;
         }
+
+        result = await recoverAttempt();
       }
 
       return result;

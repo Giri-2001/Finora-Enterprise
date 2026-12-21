@@ -549,11 +549,16 @@ export class CloudStorageAdapter
         );
       }
 
+      let activeCustomerCount: number | undefined;
+
       const records = await readCloudCustomers<T>(
         scope,
         query.id === undefined
           ? {}
-          : { id: query.id }
+          : { id: query.id },
+        count => {
+          activeCustomerCount = count;
+        }
       );
 
       if (
@@ -569,6 +574,8 @@ export class CloudStorageAdapter
       return {
 
         success: true,
+
+        activeCustomerCount,
 
         data: limit === undefined
           ? records.slice(offset)

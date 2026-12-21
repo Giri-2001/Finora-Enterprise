@@ -1,3 +1,7 @@
+import {
+  evaluateOwnerRenewalWindow,
+  OWNER_RENEWAL_INTERVAL_MS,
+} from "../../services/auth/paisaruleOwnerRenewalWindow.T3";
 import GlobalLoadingOverlay from "../../components/common/feedback/GlobalLoadingOverlay";
 import { lazy, Suspense } from "react";
 const loadSettingsPage = () => import("../settings/SettingsPage");
@@ -88,24 +92,113 @@ export default function PaisaruleCloudReception({
       ])
     : "";
 
+  function websiteNavigationStorage(): Storage {
+
+    // PAISARULE TASK3 R37N8D6M6S5D5
+    // Website page metadata only.
+    // Authentication remains server-authoritative.
+
+    const isWebsite =
+      window.location.origin === "https://paisarule.com" &&
+      !("paisaruleNativeAuth" in window);
+
+    return isWebsite
+      ? window.localStorage
+      : window.sessionStorage;
+  }
+
   function clearReloadNavigation(): void {
     try {
-      window.sessionStorage.removeItem(navigationKey);
+      websiteNavigationStorage().removeItem(navigationKey);
     } catch {
       // Storage availability must not block navigation.
     }
   }
 
-  function restoreReloadNavigation(): void {
+  // PAISARULE_TASK3_NATIVE_NAVIGATION_IPC
+
+  type NativeNavigation = {
+    getResumeNavigation: () => Promise<{
+      success?: boolean;
+      navigation?: {
+        page?: unknown;
+        collectionStudioOpen?: unknown;
+      };
+    }>;
+    saveResumeNavigation: (value: {
+      page: string;
+      collectionStudioOpen: boolean;
+    }) => Promise<unknown>;
+  };
+
+  const nativeNavigationReady = useRef(false);
+
+  function getNativeNavigation(): NativeNavigation | null {
+
+    const bridge = (
+      window as unknown as {
+        paisaruleNativeAuth?: NativeNavigation;
+      }
+    ).paisaruleNativeAuth;
+
+    if (
+      typeof bridge?.getResumeNavigation === "function" &&
+      typeof bridge?.saveResumeNavigation === "function"
+    ) {
+      return bridge;
+    }
+
+    return null;
+  }
+
+  async function restoreReloadNavigation(): Promise<void> {
+
     if (!navigationScope) return;
 
     try {
-      const raw =
-        window.sessionStorage.getItem(navigationKey);
 
-      if (!raw) return;
+      const native = getNativeNavigation();
 
-      const saved = JSON.parse(raw);
+      let saved: {
+        scope?: string;
+        page?: unknown;
+        collectionStudioOpen?: unknown;
+      };
+
+      if (native) {
+
+        const result = await native.getResumeNavigation();
+
+        if (
+          logoutRef.current ||
+          logoutPendingRef.current
+        ) {
+          return;
+        }
+
+        if (
+          result?.success !== true ||
+          !result.navigation
+        ) {
+          return;
+        }
+
+        saved = {
+          ...result.navigation,
+          scope: navigationScope
+        };
+
+        nativeNavigationReady.current = true;
+
+      } else {
+
+        const raw =
+          websiteNavigationStorage().getItem(navigationKey);
+
+        if (!raw) return;
+
+        saved = JSON.parse(raw);
+      }
 
       if (saved?.scope !== navigationScope) {
         clearReloadNavigation();
@@ -120,39 +213,70 @@ export default function PaisaruleCloudReception({
         case "accounts":
         case "reports":
         case "settings":
+
           setPage(saved.page);
+
           setCollectionStudioOpen(
             saved.page === "collections" &&
             saved.collectionStudioOpen === true
           );
+
           break;
+
         default:
           clearReloadNavigation();
       }
+
     } catch {
       clearReloadNavigation();
     }
   }
 
   useEffect(() => {
-    if (phase !== "READY" || !navigationScope) {
+
+    if (
+      phase !== "READY" ||
+      !navigationScope ||
+      logoutRef.current ||
+      logoutPendingRef.current
+    ) {
+      return;
+    }
+
+    const value = {
+      page,
+      collectionStudioOpen:
+        page === "collections" &&
+        collectionStudioOpen
+    };
+
+    const native = getNativeNavigation();
+
+    if (native) {
+
+      if (nativeNavigationReady.current) {
+
+        void native.saveResumeNavigation(value)
+          .catch(() => {});
+      }
+
       return;
     }
 
     try {
-      window.sessionStorage.setItem(
+
+      websiteNavigationStorage().setItem(
         navigationKey,
         JSON.stringify({
           scope: navigationScope,
-          page,
-          collectionStudioOpen:
-            page === "collections" &&
-            collectionStudioOpen
+          ...value
         })
       );
+
     } catch {
       // Navigation works normally without browser storage.
     }
+
   }, [phase, page, collectionStudioOpen, navigationScope]);
 
   const [collectionsRefreshKey, setCollectionsRefreshKey] =
@@ -606,8 +730,52 @@ export default function PaisaruleCloudReception({
   const [loggingOut,setLoggingOut] =
     useState(false);
 
-  const [expiresAt,setExpiresAt] =
+  const [expiresAt,setExpiryState] =
     useState(session.expiresAt);
+
+  const verifiedExpiryRef = useRef({
+    binding: session.binding,
+    expiryMs: Date.parse(session.expiresAt),
+    deadline:
+      performance.now() +
+      Math.max(0, Date.parse(session.expiresAt) - Date.now())
+  });
+
+  function setExpiresAt(
+    value: string,
+    databaseNow?: string
+  ): void {
+
+    const expiryMs = Date.parse(value);
+
+    const serverNow =
+      databaseNow === undefined
+        ? Date.now()
+        : Date.parse(databaseNow);
+
+    if (
+      !Number.isFinite(expiryMs) ||
+      !Number.isFinite(serverNow)
+    ) return;
+
+    const deadline =
+      performance.now() +
+      Math.max(0, expiryMs - serverNow);
+
+    const previous = verifiedExpiryRef.current;
+
+    verifiedExpiryRef.current = {
+      binding: session.binding,
+      expiryMs,
+      deadline:
+        previous.binding === session.binding &&
+        previous.expiryMs === expiryMs
+          ? Math.min(previous.deadline, deadline)
+          : deadline
+    };
+
+    setExpiryState(value);
+  }
 
   const [retry,setRetry] =
     useState(0);
@@ -927,7 +1095,7 @@ export default function PaisaruleCloudReception({
 
       if(mountedRef.current && !signal.aborted){
 
-        setExpiresAt(data.expiresAt);
+        setExpiresAt(data.expiresAt, data.databaseNow);
       }
 
       return "OK";
@@ -958,7 +1126,7 @@ export default function PaisaruleCloudReception({
 
     let networkLocked=false;
 
-    let lastTouch=performance.now();
+    let attemptedWindow=0; let attemptedExpiry=NaN;
     let lastVerifiedAt=-Infinity;
 
     let timeout:
@@ -1041,7 +1209,7 @@ export default function PaisaruleCloudReception({
           }
         }
 
-        if(!active || logoutRef.current || logoutPendingRef.current)return;
+        if(!active || terminal || logoutRef.current || logoutPendingRef.current)return;
 
 
 
@@ -1059,7 +1227,14 @@ export default function PaisaruleCloudReception({
 
           if (restorePageOnReady) {
             restorePageOnReady=false;
-            restoreReloadNavigation();
+            await restoreReloadNavigation();
+
+            if (
+              logoutRef.current ||
+              logoutPendingRef.current
+            ) {
+              return;
+            }
           }
 
           setPhase("READY");
@@ -1111,42 +1286,82 @@ export default function PaisaruleCloudReception({
       }
     }
 
+    const expireIfDue = (): boolean => {
+
+      if (
+        !active ||
+        terminal ||
+        logoutRef.current ||
+        logoutPendingRef.current
+      ) return true;
+
+      const evidence = verifiedExpiryRef.current;
+
+      if (
+        evidence.binding === session.binding &&
+        Number.isFinite(evidence.deadline) &&
+        performance.now() < evidence.deadline
+      ) return false;
+
+      terminal=true;
+      authorized=false;
+      networkLocked=false;
+
+      requestRef.current?.abort();
+
+      clearReloadNavigation();
+      invalidateCloudContext();
+
+      setPhase("SESSION_LOCK");
+
+      onLogout();
+
+      return true;
+    };
+
     const activity=(event:Event)=>{
 
-      if(
-
+      if (
         !event.isTrusted ||
-
+        expireIfDue() ||
         !authorized ||
-
         terminal ||
-
         busy ||
-
         logoutRef.current ||
         logoutPendingRef.current ||
         document.visibilityState!=="visible"
+      ) return;
 
-      )return;
+      const evidence = verifiedExpiryRef.current;
 
-      const now=performance.now();
+      if (attemptedExpiry !== evidence.expiryMs) {
 
-      if(now-lastTouch<30000)return;
+        attemptedExpiry=evidence.expiryMs;
+        attemptedWindow=0;
+      }
 
-      lastTouch=now;
+      const decision = evaluateOwnerRenewalWindow(
+        performance.now(),
+        evidence.deadline,
+        attemptedWindow,
+        true
+      );
+
+      if (decision.action !== "RENEW") return;
+
+      attemptedWindow=decision.window;
 
       void check("touch");
     };
 
-    const validate=()=>{
 
-      if(document.visibilityState==="visible"){
+    const validate=()=>{ if(!expireIfDue() && document.visibilityState==="visible"){
 
         void check("validate");
       }
     };
 
-    const resume=()=>{
+    const resume=()=>{ if(expireIfDue()) return;
 
       // PAISARULE_R88H14R2A
       // Coalesce closely spaced focus events.
@@ -1203,7 +1418,12 @@ export default function PaisaruleCloudReception({
 
     const interval=window.setInterval(
       validate,
-      30000
+      OWNER_RENEWAL_INTERVAL_MS
+    );
+
+    const expiryTimer=window.setInterval(
+      expireIfDue,
+      1000
     );
 
     // Initial verification never renews expiry.
@@ -1225,7 +1445,7 @@ export default function PaisaruleCloudReception({
         clearTimeout(timeout);
       }
 
-      clearInterval(interval);
+      clearInterval(interval); clearInterval(expiryTimer);
 
       for(const event of events){
 

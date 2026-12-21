@@ -1,3 +1,8 @@
+import {
+  isNativeCustomerPlatform,
+  readNativeCustomerOwnerSession,
+} from "../../storage/adapters/paisaruleCloudCustomerTransport.D521";
+
 import { cloudStorageAdapter } from "../../storage/adapters/cloudStorage.adapter";
 /**
  * FINORA_P1_725S_SETTINGS_IDENTITY
@@ -131,6 +136,65 @@ export async function loadFinoraServerSettingsIdentity(
       success: false,
       errorCode: "BUSINESS_SCOPE_REQUIRED",
     };
+  }
+
+  // PAISARULE TASK3 R37N8D6H
+  // Native Cloud never falls back to legacy USB identity.
+  if (isNativeCustomerPlatform()) {
+    try {
+      const session = await readNativeCustomerOwnerSession();
+
+      if (
+        !isNativeCustomerPlatform() ||
+        session.ownerId !== scope.ownerId ||
+        session.businessId !== scope.businessId ||
+        session.branchId !== scope.branchId
+      ) {
+        return {
+          success: false,
+          errorCode: "BUSINESS_IDENTITY_SCOPE_MISMATCH",
+        };
+      }
+
+      const businessName =
+        typeof session.businessName === "string"
+          ? session.businessName.trim()
+          : "";
+
+      const branchName =
+        typeof session.branchName === "string"
+          ? session.branchName.trim()
+          : "";
+
+      if (
+        !businessName ||
+        !branchName ||
+        businessName.length > 256 ||
+        branchName.length > 256
+      ) {
+        return {
+          success: false,
+          errorCode: "CLOUD_SETTINGS_IDENTITY_UNAVAILABLE",
+        };
+      }
+
+      return {
+        success: true,
+        data: {
+          ownerId: scope.ownerId,
+          businessId: scope.businessId,
+          branchId: scope.branchId,
+          businessName,
+          branchName,
+          storageMode: "CLOUD",
+        },
+      };
+    } catch {
+      return {
+        success: false,
+        errorCode: "CLOUD_SETTINGS_IDENTITY_UNAVAILABLE",
+      };
+    }
   }
 
   try {

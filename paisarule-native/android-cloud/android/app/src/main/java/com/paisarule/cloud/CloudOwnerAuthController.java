@@ -367,6 +367,403 @@ final class CloudOwnerAuthController {
         return new JSONObject(data.toString());
     }
 
+    // PAISARULE_R37N_ANDROID_RESUME_STORE
+    // Privileged encrypted storage only.
+    // The stored record cannot authorize renderer access.
+
+    private CloudSecureVault resumeVault;
+
+    synchronized void attachResumeVault(CloudSecureVault vault) {
+        resumeVault = vault;
+    }
+
+    private JSONObject readResumeRecord() throws Exception {
+
+        if (resumeVault == null) {
+            return null;
+        }
+
+        byte[] bytes = resumeVault.read(
+            CloudSecureVault.Slot.SESSION
+        );
+
+        if (bytes == null) {
+            return null;
+        }
+
+        try {
+
+            if (bytes.length == 0 || bytes.length > 8192) {
+                throw new IllegalArgumentException(
+                    "INVALID_RESUME_RECORD"
+                );
+            }
+
+            JSONObject saved = new JSONObject(
+                new String(
+                    bytes,
+                    StandardCharsets.UTF_8
+                )
+            );
+
+            if (
+                saved.optInt("version",-1) != 1 ||
+                !text(saved,"sessionToken").matches(TOKEN) ||
+                !sameScope(saved,saved) ||
+                !text(saved,"username").matches(USERNAME)
+            ) {
+                throw new IllegalArgumentException(
+                    "INVALID_RESUME_IDENTITY"
+                );
+            }
+
+            time(text(saved,"loginAt"));
+
+            return saved;
+
+        } finally {
+
+            java.util.Arrays.fill(bytes,(byte)0);
+        }
+    }
+
+    private boolean hasSavedResume() {
+
+        try {
+
+            return readResumeRecord() != null;
+
+        } catch (Exception ignored) {
+
+            // Unreadable stored session must not permit
+            // an unverified replacement login.
+
+            return true;
+        }
+    }
+
+    private void rememberResume() {
+
+        if (
+            resumeVault == null ||
+            token == null ||
+            identity == null
+        ) {
+            return;
+        }
+
+        byte[] bytes = null;
+
+        try {
+
+            JSONObject saved = new JSONObject();
+
+            saved.put("version",1);
+            saved.put("sessionToken",token);
+
+            for (String key : new String[] {
+                "ownerId",
+                "businessId",
+                "branchId",
+                "username",
+                "loginAt"
+            }) {
+
+                saved.put(key,text(identity,key));
+            }
+
+            bytes = saved.toString().getBytes(
+                StandardCharsets.UTF_8
+            );
+
+            resumeVault.write(
+                CloudSecureVault.Slot.SESSION,
+                bytes
+            );
+
+        } catch (Exception ignored) {
+
+            android.util.Log.w(
+                "PAISARULE_SESSION",
+                "RESUME_STORAGE_UNAVAILABLE"
+            );
+
+        } finally {
+
+            if (bytes != null) {
+
+                java.util.Arrays.fill(bytes,(byte)0);
+            }
+        }
+    }
+
+    // PAISARULE_R37N_ANDROID_NAVIGATION
+    // Navigation metadata belongs to the verified session.
+
+    private static boolean validResumePage(String page) {
+
+        return "reception".equals(page) ||
+            "customerDepartment".equals(page) ||
+            "loans".equals(page) ||
+            "collections".equals(page) ||
+            "accounts".equals(page) ||
+            "reports".equals(page) ||
+            "settings".equals(page);
+    }
+
+    private JSONObject currentNavigationRecord()
+        throws Exception {
+
+        if (
+            token == null ||
+            identity == null ||
+            SystemClock.elapsedRealtime() >= deadline
+        ) {
+            return null;
+        }
+
+        JSONObject saved = readResumeRecord();
+
+        if (
+            saved == null ||
+            !token.equals(text(saved,"sessionToken")) ||
+            !sameScope(identity,saved) ||
+            !text(identity,"username").equals(
+                text(saved,"username")
+            ) ||
+            !text(identity,"loginAt").equals(
+                text(saved,"loginAt")
+            )
+        ) {
+            return null;
+        }
+
+        return saved;
+    }
+
+    synchronized JSONObject getResumeNavigation() {
+
+        try {
+
+            JSONObject saved = currentNavigationRecord();
+
+            if (saved == null) {
+
+                return fail("SESSION_REQUIRED");
+            }
+
+            String page = text(saved,"page");
+
+            if (!validResumePage(page)) {
+
+                page = "reception";
+            }
+
+            JSONObject navigation = new JSONObject();
+
+            navigation.put("page",page);
+
+            navigation.put(
+                "collectionStudioOpen",
+                "collections".equals(page) &&
+                saved.optBoolean(
+                    "collectionStudioOpen",false
+                )
+            );
+
+            JSONObject output = result(
+                true,"OWNER_NAVIGATION_READY"
+            );
+
+            output.put("navigation",navigation);
+
+            return output;
+
+        } catch (Exception ignored) {
+
+            return fail("SESSION_UNAVAILABLE");
+        }
+    }
+
+    synchronized JSONObject saveResumeNavigation(JSONObject input) {
+
+        byte[] bytes = null;
+
+        try {
+
+            JSONObject saved = currentNavigationRecord();
+
+            if (saved == null) {
+
+                return fail("SESSION_REQUIRED");
+            }
+
+            if (
+                input == null ||
+                input.length() != 2 ||
+                !input.has("page") ||
+                !validResumePage(text(input,"page")) ||
+                !(input.opt("collectionStudioOpen")
+                    instanceof Boolean)
+            ) {
+
+                return fail("INVALID_NAVIGATION");
+            }
+
+            String page = text(input,"page");
+
+            saved.put("page",page);
+
+            saved.put(
+                "collectionStudioOpen",
+                "collections".equals(page) &&
+                input.optBoolean(
+                    "collectionStudioOpen",false
+                )
+            );
+
+            bytes = saved.toString().getBytes(
+                StandardCharsets.UTF_8
+            );
+
+            resumeVault.write(
+                CloudSecureVault.Slot.SESSION,
+                bytes
+            );
+
+            JSONObject output = getResumeNavigation();
+
+            if (output.optBoolean("success",false)) {
+
+                output.put(
+                    "status",
+                    "OWNER_NAVIGATION_SAVED"
+                );
+            }
+
+            return output;
+
+        } catch (Exception ignored) {
+
+            return fail("SESSION_UNAVAILABLE");
+
+        } finally {
+
+            if (bytes != null) {
+
+                java.util.Arrays.fill(bytes,(byte)0);
+            }
+        }
+    }
+
+    private void clearResumeRecord() {
+
+        if (resumeVault == null) {
+            return;
+        }
+
+        try {
+
+            resumeVault.clear(
+                CloudSecureVault.Slot.SESSION
+            );
+
+        } catch (Exception ignored) {
+
+            android.util.Log.w(
+                "PAISARULE_SESSION",
+                "RESUME_CLEAR_UNAVAILABLE"
+            );
+        }
+    }
+
+    private JSONObject restoreStoredSession() {
+
+        if (token != null || identity != null) {
+
+            return fail("SESSION_CLEANUP_REQUIRED");
+        }
+
+        try {
+
+            JSONObject saved = readResumeRecord();
+
+            if (saved == null) {
+
+                return fail("SESSION_REQUIRED");
+            }
+
+            String bearer = text(saved,"sessionToken");
+
+            // No local expiry or local identity grants access.
+            // Always obtain a fresh server verification.
+
+            CloudHttpsTransport.Result response =
+                transport.execute(
+                    CloudHttpsTransport.Operation.VERIFY,
+                    bearer,
+                    null
+                );
+
+            if (invalidSession(response)) {
+
+                clearResumeRecord();
+
+                return fail("SESSION_INVALID");
+            }
+
+            if (
+                !matchesResponse(
+                    response,
+                    200,
+                    "OWNER_SESSION_VALID"
+                )
+            ) {
+
+                return fail("SESSION_UNAVAILABLE");
+            }
+
+            JSONObject data = response.body;
+
+            if (
+                !validIdentity(data) ||
+                !sameScope(saved,data) ||
+                !text(saved,"username").equals(
+                    text(data,"username")
+                ) ||
+                !text(saved,"loginAt").equals(
+                    text(data,"loginAt")
+                )
+            ) {
+
+                return fail("SESSION_SCOPE_MISMATCH");
+            }
+
+            long remaining = duration(data);
+
+            JSONObject safe = publicIdentity(
+                data,
+                bearer,
+                "OWNER_SESSION_VALID"
+            );
+
+            JSONObject output = copy(safe);
+
+            token = bearer;
+            identity = safe;
+
+            deadline =
+                SystemClock.elapsedRealtime() +
+                remaining;
+
+            return output;
+
+        } catch (Exception ignored) {
+
+            return fail("SESSION_UNAVAILABLE");
+        }
+    }
+
     private void clear() {
 
         token = null;
@@ -473,6 +870,11 @@ final class CloudOwnerAuthController {
         String username,
         String password
     ) {
+        if (token == null && hasSavedResume()) {
+
+            return fail("SESSION_CLEANUP_REQUIRED");
+        }
+
 
         if (token != null) {
 
@@ -592,6 +994,8 @@ final class CloudOwnerAuthController {
             deadline =
                 SystemClock.elapsedRealtime() +
                 remaining;
+
+            rememberResume();
 
             issued = null;
 
@@ -967,7 +1371,365 @@ final class CloudOwnerAuthController {
         }
     }
 
+    // TASK3 R12: same authenticated session discipline as Settings; no mutations.
+    private static JSONObject customerFailure(int status,String error) {
+        try {
+            return new JSONObject().put("httpStatus",status)
+                .put("body",new JSONObject().put("success",false).put("error",error));
+        } catch (Exception ignored) {
+            throw new IllegalStateException("CUSTOMER_RESULT_FAILED");
+        }
+    }
+
+    private static Long safeActiveCustomerCount(Object value) {
+        if (!(value instanceof Number)) {
+            return null;
+        }
+
+        double count = ((Number)value).doubleValue();
+
+        if (!Double.isFinite(count)) {
+            return null;
+        }
+
+        if (count < 0) {
+            return null;
+        }
+
+        if (count > 9007199254740991d) {
+            return null;
+        }
+
+        if (Math.floor(count) != count) {
+            return null;
+        }
+
+        return Long.valueOf((long)count);
+    }
+    synchronized JSONObject executeCustomerRead(JSONObject query,String expectedBinding) {
+        try {
+            if (CloudHttpsTransport.customerQuery(query) == null) return customerFailure(400,"INVALID_CUSTOMER_QUERY");
+            if (token == null || identity == null || SystemClock.elapsedRealtime() >= deadline) return customerFailure(401,"SESSION_REQUIRED");
+            if (expectedBinding == null || !expectedBinding.matches("[a-f0-9]{64}") ||
+                !expectedBinding.equals(text(identity,"binding"))) return customerFailure(401,"SESSION_INVALID");
+            final String expectedToken = token;
+            final JSONObject original = copy(identity);
+            JSONObject verified = verifySession();
+            if (!Boolean.TRUE.equals(verified.opt("success")) || identity == null ||
+                !expectedToken.equals(token) || !sameScope(original,identity) ||
+                !text(original,"binding").equals(text(identity,"binding"))) return customerFailure(401,"SESSION_REVALIDATION_REQUIRED");
+
+            CloudHttpsTransport.Result response = transport.executeCustomerRead(query,expectedToken);
+            if (identity == null || !expectedToken.equals(token) || !sameScope(original,identity) ||
+                !text(original,"binding").equals(text(identity,"binding")) ||
+                SystemClock.elapsedRealtime() >= deadline) return customerFailure(401,"SESSION_REVALIDATION_REQUIRED");
+            if (response == null || response.body == null) return customerFailure(503,"CUSTOMER_STORAGE_UNAVAILABLE");
+            if (response.httpStatus != 200) {
+                int status = response.httpStatus;
+                if (status != 400 && status != 401 && status != 403 && status != 405 && status != 409 && status != 503) status = 503;
+                String error = text(response.body,"error");
+                if (!error.matches("[A-Z0-9_]{1,100}")) error = "CUSTOMER_STORAGE_UNAVAILABLE";
+                return customerFailure(status,error);
+            }
+            org.json.JSONArray rows = response.body.optJSONArray("data");
+            if (!Boolean.TRUE.equals(response.body.opt("success")) || rows == null ||
+                rows.length() > query.optInt("limit",0)) return customerFailure(503,"INVALID_CUSTOMER_RESPONSE");
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            for (int i=0;i<rows.length();i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null) return customerFailure(503,"INVALID_CUSTOMER_RESPONSE");
+                String id = text(row,"id");
+                if (id.isEmpty() || !"CUSTOMER".equals(text(row,"entity")) || !seen.add(id) ||
+                    (query.has("id") && !id.equals(text(query,"id")))) return customerFailure(503,"INVALID_CUSTOMER_RESPONSE");
+            }
+            JSONObject output = new JSONObject()
+                .put("success",true)
+                .put("data",rows);
+
+            Long count = safeActiveCustomerCount(
+                response.body.opt("activeCustomerCount")
+            );
+
+            if (count != null) {
+                output.put("activeCustomerCount",count);
+            }
+
+            return new JSONObject()
+                .put("httpStatus",200)
+                .put("body",output);
+        } catch (Exception ignored) {
+            return customerFailure(503,"CUSTOMER_STORAGE_UNAVAILABLE");
+        }
+    }
+
+    synchronized JSONObject executeCustomerPhoto(String mediaId,String expectedBinding) {
+
+        try {
+
+            if(!CloudHttpsTransport.validPhotoId(mediaId))
+                return customerFailure(400,"INVALID_PHOTO_ID");
+
+            if(token==null||identity==null||
+               SystemClock.elapsedRealtime()>=deadline)
+                return customerFailure(401,"SESSION_REQUIRED");
+
+            if(expectedBinding==null||
+               !expectedBinding.matches("[a-f0-9]{64}")||
+               !expectedBinding.equals(text(identity,"binding")))
+                return customerFailure(401,"SESSION_INVALID");
+
+            final String expectedToken=token;
+            final JSONObject original=copy(identity);
+
+            JSONObject verified=verifySession();
+
+            if(!Boolean.TRUE.equals(verified.opt("success"))||
+               identity==null||!expectedToken.equals(token)||
+               !sameScope(original,identity)||
+               !text(original,"binding").equals(text(identity,"binding")))
+                return customerFailure(401,"SESSION_REVALIDATION_REQUIRED");
+
+            CloudHttpsTransport.Result response=
+                transport.executeCustomerPhoto(
+                    mediaId,expectedToken,expectedBinding
+                );
+
+            if(identity==null||!expectedToken.equals(token)||
+               !sameScope(original,identity)||
+               !text(original,"binding").equals(text(identity,"binding"))||
+               SystemClock.elapsedRealtime()>=deadline)
+                return customerFailure(401,"SESSION_REVALIDATION_REQUIRED");
+
+            if(response==null||response.body==null)
+                return customerFailure(503,"PRIVATE_PHOTO_UNAVAILABLE");
+
+            if(response.httpStatus!=200)
+                return customerFailure(response.httpStatus,"PRIVATE_PHOTO_UNAVAILABLE");
+
+            if(!Boolean.TRUE.equals(response.body.opt("success"))||
+               !mediaId.equals(text(response.body,"mediaId")))
+                return customerFailure(503,"INVALID_PHOTO_RESPONSE");
+
+            return new JSONObject()
+                .put("httpStatus",200)
+                .put("body",response.body);
+
+        }catch(Exception ignored){
+
+            return customerFailure(503,"PRIVATE_PHOTO_UNAVAILABLE");
+        }
+    }
+
+    // TASK3 R37H3B - existing Owner session only.
+    synchronized JSONObject executeCustomerWrite(
+        String operation,
+        JSONObject payload,
+        byte[] originalPart,
+        String expectedBinding
+    ) {
+
+        String uncertain = "RECONCILIATION_REQUIRED";
+
+        if (operation != null) {
+            if (operation.startsWith("media/"))
+                uncertain = "MEDIA_RECONCILIATION_REQUIRED";
+        }
+
+        boolean dispatched = false;
+
+        try {
+
+            if (!CloudCustomerWriteRequest.allowed(operation))
+                return customerFailure(
+                    400,"INVALID_CUSTOMER_OPERATION"
+                );
+
+            if (payload == null)
+                return customerFailure(
+                    400,"INVALID_CUSTOMER_OPERATION"
+                );
+
+            if (token == null)
+                return customerFailure(
+                    401,"SESSION_REQUIRED"
+                );
+
+            if (identity == null)
+                return customerFailure(
+                    401,"SESSION_REQUIRED"
+                );
+
+            if (SystemClock.elapsedRealtime() >= deadline)
+                return customerFailure(
+                    401,"SESSION_REQUIRED"
+                );
+
+            if (expectedBinding == null)
+                return customerFailure(
+                    401,"SESSION_INVALID"
+                );
+
+            if (!expectedBinding.matches("[a-f0-9]{64}"))
+                return customerFailure(
+                    401,"SESSION_INVALID"
+                );
+
+            if (!expectedBinding.equals(text(identity,"binding")))
+                return customerFailure(
+                    401,"SESSION_INVALID"
+                );
+
+            final String expectedToken = token;
+            final JSONObject original = copy(identity);
+
+            try {
+
+                CloudCustomerWriteRequest.prepare(
+                    operation,payload,originalPart
+                );
+
+                if (CloudCustomerWriteRequest.hiddenField(
+                    payload,expectedToken
+                ))
+                    return customerFailure(
+                        400,"INVALID_CUSTOMER_OPERATION"
+                    );
+
+            } catch (Exception ignored) {
+
+                return customerFailure(
+                    400,"INVALID_CUSTOMER_OPERATION"
+                );
+            }
+
+            // Existing fresh session verification.
+            // No new login or session renewal mechanism.
+            JSONObject verified = verifySession();
+
+            if (verified == null)
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (!Boolean.TRUE.equals(verified.opt("success")))
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (identity == null)
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (!expectedToken.equals(token))
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (!sameScope(original,identity))
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (!expectedBinding.equals(text(identity,"binding")))
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (SystemClock.elapsedRealtime() >= deadline)
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            final CloudCustomerWriteHttps.Scope initial =
+                new CloudCustomerWriteHttps.Scope(
+                    text(original,"ownerId"),
+                    text(original,"businessId"),
+                    text(original,"branchId"),
+                    text(original,"binding")
+                );
+
+            dispatched = true;
+
+            CloudCustomerWriteHttps.Result response =
+                transport.executeCustomerWrite(
+                    operation,payload,originalPart,
+                    initial,expectedToken,
+                    () -> {
+
+                        if (identity == null)
+                            return null;
+
+                        if (!expectedToken.equals(token))
+                            return null;
+
+                        if (!sameScope(original,identity))
+                            return null;
+
+                        if (!expectedBinding.equals(
+                            text(identity,"binding")
+                        ))
+                            return null;
+
+                        if (SystemClock.elapsedRealtime() >= deadline)
+                            return null;
+
+                        return new CloudCustomerWriteHttps.Scope(
+                            text(identity,"ownerId"),
+                            text(identity,"businessId"),
+                            text(identity,"branchId"),
+                            text(identity,"binding")
+                        );
+                    }
+                );
+
+            if (identity == null)
+                return customerFailure(503,uncertain);
+
+            if (!expectedToken.equals(token))
+                return customerFailure(503,uncertain);
+
+            if (!sameScope(original,identity))
+                return customerFailure(503,uncertain);
+
+            if (!expectedBinding.equals(text(identity,"binding")))
+                return customerFailure(503,uncertain);
+
+            if (SystemClock.elapsedRealtime() >= deadline)
+                return customerFailure(503,uncertain);
+
+            if (response == null)
+                return customerFailure(503,uncertain);
+
+            if (response.body == null)
+                return customerFailure(503,uncertain);
+
+            if (CloudCustomerWriteRequest.hiddenField(
+                response.body,expectedToken
+            ))
+                return customerFailure(503,uncertain);
+
+            return new JSONObject()
+                .put("httpStatus",response.httpStatus)
+                .put("body",response.body);
+
+        } catch (Exception ignored) {
+
+            return customerFailure(
+                503,
+                dispatched
+                    ? uncertain
+                    : "CUSTOMER_WRITE_UNAVAILABLE"
+            );
+        }
+    }
+
     synchronized JSONObject verifySession() {
+
+        if (token == null) {
+
+            return restoreStoredSession();
+        }
 
         return checkSession(false);
     }
@@ -1008,6 +1770,7 @@ final class CloudOwnerAuthController {
 
             if (invalidSession(expired)) {
 
+                clearResumeRecord();
                 clear();
 
                 return fail("SESSION_INVALID");
@@ -1032,6 +1795,7 @@ final class CloudOwnerAuthController {
 
             if (invalidSession(response)) {
 
+                clearResumeRecord();
                 clear();
 
                 return fail("SESSION_INVALID");
@@ -1124,13 +1888,18 @@ final class CloudOwnerAuthController {
 
     synchronized JSONObject recoverSession() {
 
+        // PAISARULE_R37N_ANDROID_RESUME_RENEWAL
+        // Reopen is activity only after server verification.
+
         JSONObject checked = verifySession();
 
         String status = text(checked,"status");
 
         if (
             "SESSION_REQUIRED".equals(status) ||
-            "SESSION_INVALID".equals(status)
+            "SESSION_INVALID".equals(status) ||
+            "OWNER_SESSION_INVALID".equals(status) ||
+            "SESSION_EXPIRED".equals(status)
         ) {
 
             return result(
@@ -1138,7 +1907,92 @@ final class CloudOwnerAuthController {
             );
         }
 
-        return checked;
+        if (
+            !checked.optBoolean("success",false) ||
+            !"OWNER_SESSION_VALID".equals(status)
+        ) {
+
+            return checked;
+        }
+
+        JSONObject renewed = touchSession();
+
+        String renewedStatus =
+            text(renewed,"status");
+
+        if (
+            renewed.optBoolean("success",false) &&
+            "OWNER_SESSION_RENEWED".equals(renewedStatus)
+        ) {
+
+            String[] identityFields = {
+                "ownerId",
+                "businessId",
+                "branchId",
+                "username",
+                "loginAt"
+            };
+
+            for (String field : identityFields) {
+
+                String before = text(checked,field);
+                String after = text(renewed,field);
+
+                if (
+                    before.isEmpty() ||
+                    !before.equals(after)
+                ) {
+                    return fail(
+                        "SESSION_SCOPE_MISMATCH"
+                    );
+                }
+            }
+
+            try {
+
+                JSONObject recovered =
+                    new JSONObject(renewed.toString());
+
+                recovered.put(
+                    "status",
+                    "OWNER_SESSION_VALID"
+                );
+
+                return recovered;
+
+            } catch (Exception error) {
+
+                return fail(
+                    "SESSION_UNAVAILABLE"
+                );
+            }
+        }
+
+        if (
+            "SESSION_REQUIRED".equals(renewedStatus) ||
+            "SESSION_INVALID".equals(renewedStatus) ||
+            "OWNER_SESSION_INVALID".equals(renewedStatus) ||
+            "SESSION_EXPIRED".equals(renewedStatus)
+        ) {
+
+            return result(
+                true,"NO_LOCAL_SESSION"
+            );
+        }
+
+        // Retain only the already verified server expiry.
+        // Never calculate a new expiry on the device.
+
+        if (
+            "SESSION_UNAVAILABLE".equals(renewedStatus) ||
+            "OWNER_AUTH_UNAVAILABLE".equals(renewedStatus) ||
+            "REQUEST_IN_PROGRESS".equals(renewedStatus)
+        ) {
+
+            return checked;
+        }
+
+        return renewed;
     }
 
     private void clearOtpRecovery() {
@@ -1540,6 +2394,8 @@ final class CloudOwnerAuthController {
                 SystemClock.elapsedRealtime() +
                 remaining;
 
+            rememberResume();
+
             issued = null;
 
             return output;
@@ -1626,8 +2482,7 @@ final class CloudOwnerAuthController {
 
     synchronized boolean canStartAccountOperation() {
 
-        return token == null &&
-            identity == null &&
+        return !hasSavedResume() && token == null && identity == null &&
             recovery == null &&
             challenge == null;
     }
@@ -1644,6 +2499,7 @@ final class CloudOwnerAuthController {
             return fail("LOGOUT_UNCONFIRMED");
         }
 
+        clearResumeRecord();
         clear();
 
         return result(

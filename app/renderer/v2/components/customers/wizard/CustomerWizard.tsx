@@ -52,6 +52,22 @@ import {
   getPaisaruleVerifiedNumberingScope,
 } from "../../../services/business/businessContextService";
 
+import {
+  isNativeCustomerPlatform,
+} from "../../../storage/adapters/paisaruleCloudCustomerTransport.D521";
+
+import {
+  openNativeCustomerWizardScope,
+} from "../../../storage/adapters/paisaruleNativeCustomerWizardScope.T3";
+
+import {
+  storageManager as nativeWizardStorageManager,
+} from "../../../storage/storageManager";
+
+type NativeWizardScopeHandle = Awaited<
+  ReturnType<typeof openNativeCustomerWizardScope>
+>;
+
 /* ===========================================================
    FINORA ENTERPRISE OS™
 
@@ -599,13 +615,14 @@ function buildEditWizardData(
 =========================================================== */
 
 export default function CustomerWizard({
+  nativeExpectedScope,
   authenticatedCloud = false,
 
   editCustomer,
 
   onBackToCustomersHub,
 
-}: CustomerWizardProps) {
+}: (CustomerWizardProps) & { nativeExpectedScope?: Parameters<typeof openNativeCustomerWizardScope>[0] }) {
 
 
   /* =========================================================
@@ -1373,6 +1390,76 @@ export default function CustomerWizard({
     setLoadingDraft(false);
   }
 
+  const nativeWizardScopeRef =
+    useRef<NativeWizardScopeHandle | undefined>(undefined);
+
+  function getCurrentWizardScope() {
+
+    const lease = nativeWizardScopeRef.current;
+
+    if (lease || isNativeCustomerPlatform()) {
+
+      try {
+
+        return lease?.getCurrentScope() ?? null;
+
+      } catch {
+
+        return null;
+      }
+    }
+
+    return getPaisaruleVerifiedNumberingScope();
+  }
+
+  async function openWizardNativeScope(
+    isCurrent: () => boolean
+  ): Promise<NativeWizardScopeHandle> {
+
+    const expected = nativeExpectedScope;
+
+    if (
+      !isCurrent() ||
+      !isNativeCustomerPlatform() ||
+      !expected
+    ) {
+      throw Error("NATIVE_WIZARD_SCOPE_REQUIRED");
+    }
+
+    const revision =
+      nativeWizardStorageManager.getLifecycleRevision();
+
+    if (expected.revision !== revision) {
+      throw Error("NATIVE_WIZARD_CONTEXT_CHANGED");
+    }
+
+    // The authoritative lease verifies the Owner, binding,
+    // business, branch and storage revision before returning.
+    const lease = await openNativeCustomerWizardScope(expected);
+
+    if (!isCurrent()) {
+
+      lease.dispose();
+
+      throw Error("NATIVE_WIZARD_CONTEXT_CHANGED");
+    }
+
+    return lease;
+  }
+
+  function releaseNativeWizardScope(
+    lease: NativeWizardScopeHandle | undefined
+  ): void {
+
+    if (!lease) return;
+
+    if (nativeWizardScopeRef.current === lease) {
+      nativeWizardScopeRef.current = undefined;
+    }
+
+    lease.dispose();
+  }
+
   useEffect(() => {
 
     if (!authenticatedCloud || !isEditMode) {
@@ -1389,6 +1476,8 @@ export default function CustomerWizard({
     >;
 
     let opened: EditInitializer | null = null;
+
+    let nativeLease: NativeWizardScopeHandle | undefined;
 
     function isCurrent(): boolean {
       return (
@@ -1424,9 +1513,25 @@ export default function CustomerWizard({
           throw Error("EDIT_CUSTOMER_REQUIRED");
         }
 
+        if (isNativeCustomerPlatform()) {
+
+          nativeLease =
+            await openWizardNativeScope(isCurrent);
+
+          if (!isCurrent()) {
+
+            releaseNativeWizardScope(nativeLease);
+
+            return;
+          }
+
+          nativeWizardScopeRef.current = nativeLease;
+        }
+
         const pending =
           openAuthenticatedCustomerEdit(
-            cloudEditCustomerId
+            cloudEditCustomerId,
+            nativeLease
           );
 
         cloudEditOpenRef.current = pending;
@@ -1496,6 +1601,8 @@ export default function CustomerWizard({
 
         opened?.dispose();
 
+        releaseNativeWizardScope(nativeLease);
+
         if (isCurrent()) {
 
           cloudControllerRef.current = null;
@@ -1525,6 +1632,8 @@ export default function CustomerWizard({
 
       opened?.dispose();
 
+      releaseNativeWizardScope(nativeLease);
+
       cloudControllerRef.current = null;
 
       cloudEditInitializerRef.current = null;
@@ -1534,7 +1643,7 @@ export default function CustomerWizard({
       cloudHydrationRef.current = {};
     };
 
-  }, [
+  }, [nativeExpectedScope,
     authenticatedCloud,
     isEditMode,
     cloudEditCustomerId,
@@ -1562,14 +1671,36 @@ export default function CustomerWizard({
 
     setCloudDraftMessage("");
 
+    let nativeLease: NativeWizardScopeHandle | undefined;
+
+    function isCurrentAdd(): boolean {
+      return !cancelled &&
+        generation === cloudLifecycleRef.current;
+    }
+
     async function initializeCloudDraft() {
 
       let bridge: CloudWizardBridge | null = null;
 
       try {
 
+        if (isNativeCustomerPlatform()) {
+
+          nativeLease =
+            await openWizardNativeScope(isCurrentAdd);
+
+          if (!isCurrentAdd()) {
+
+            releaseNativeWizardScope(nativeLease);
+
+            return;
+          }
+
+          nativeWizardScopeRef.current = nativeLease;
+        }
+
         bridge =
-          await openAuthenticatedCustomerWizard();
+          await openAuthenticatedCustomerWizard(nativeLease);
 
         if (
           cancelled ||
@@ -1632,6 +1763,8 @@ export default function CustomerWizard({
 
         bridge?.dispose();
 
+        releaseNativeWizardScope(nativeLease);
+
         if (
           !cancelled &&
           generation === cloudLifecycleRef.current
@@ -1662,6 +1795,12 @@ export default function CustomerWizard({
 
       cloudBridgeRef.current?.dispose();
 
+      if (nativeLease) {
+        resetCloudOriginalPhotoRuntime();
+      }
+
+      releaseNativeWizardScope(nativeLease);
+
       cloudBridgeRef.current = null;
 
       cloudControllerRef.current = null;
@@ -1670,7 +1809,7 @@ export default function CustomerWizard({
 
     };
 
-  }, [
+  }, [nativeExpectedScope,
     authenticatedCloud,
     isEditMode,
     cloudInitAttempt,
@@ -1902,7 +2041,17 @@ export default function CustomerWizard({
 
       setCloudDraftStatus("READY");
 
-    } catch {
+    } catch (draftRecoveryError) {
+            const recoveryCode =
+                draftRecoveryError instanceof Error &&
+                /^[A-Z][A-Z0-9_]{2,99}$/.test(draftRecoveryError.message)
+                    ? draftRecoveryError.message
+                    : "DRAFT_RECOVERY_UNKNOWN";
+
+            console.warn(
+                "[PAISARULE_DRAFT_RECOVERY]",
+                recoveryCode
+            );
 
       if (
         generation === cloudLifecycleRef.current
@@ -1959,20 +2108,26 @@ export default function CustomerWizard({
       Promise<void> {
         if (authenticatedCloud) {
 
+          const nativeNumberScope =
+            nativeWizardScopeRef.current;
+
           const scope =
-            getPaisaruleVerifiedNumberingScope();
+            getCurrentWizardScope();
 
           if (!scope) return;
 
           try {
 
             const preview =
-              await readCloudCustomerNumberPreview();
+              await readCloudCustomerNumberPreview(
+                nativeNumberScope
+              );
 
             if (
               cancelled ||
+              nativeNumberScope !== nativeWizardScopeRef.current ||
               (() => {
-    const current = getPaisaruleVerifiedNumberingScope();
+    const current = getCurrentWizardScope();
     return !current ||
         current.ownerId !== scope.ownerId ||
         current.businessId !== scope.businessId ||
@@ -2395,7 +2550,10 @@ export default function CustomerWizard({
 
       const controller = cloudControllerRef.current;
 
-      const scope = getPaisaruleVerifiedNumberingScope();
+      const nativePhotoScope =
+        nativeWizardScopeRef.current;
+
+      const scope = getCurrentWizardScope();
 
       if (!controller || !scope) {
         return;
@@ -2452,12 +2610,13 @@ export default function CustomerWizard({
       function assertCurrent(): void {
 
         const current =
-          getPaisaruleVerifiedNumberingScope();
+          getCurrentWizardScope();
 
         if (
           abort.signal.aborted ||
           generation !== cloudLifecycleRef.current ||
           controller !== cloudControllerRef.current ||
+          nativePhotoScope !== nativeWizardScopeRef.current ||
           !current ||
           current.ownerId !== scope!.ownerId ||
           current.businessId !== scope!.businessId ||
@@ -2564,7 +2723,8 @@ export default function CustomerWizard({
 
         const transport =
           createCloudCustomerMediaTransport({
-            expectedScope: scope
+            expectedScope: scope,
+            nativeScope: nativePhotoScope
           });
 
         const initialSnapshot =
@@ -2961,8 +3121,39 @@ export default function CustomerWizard({
           photo: previewUrl
         }));
 
-        setOriginalPhotoMessage(
-          "Uploading: 0%"
+        function reportConfirmedPhotoProgress(
+          confirmedBytes: number
+        ): void {
+
+          const percent = Math.min(
+            99,
+            Math.max(
+              0,
+              Math.floor(
+                confirmedBytes / file!.size * 100
+              )
+            )
+          );
+
+          setOriginalPhotoMessage(
+            "Uploading: " + percent + "%" +
+            " (" + confirmedBytes + "/" +
+            file!.size + " bytes confirmed)"
+          );
+        }
+
+        const alreadyConfirmedBytes = plan
+          .filter(part =>
+            confirmedParts.has(part.number)
+          )
+          .reduce(
+            (total, part) =>
+              total + part.end - part.start,
+            0
+          );
+
+        reportConfirmedPhotoProgress(
+          alreadyConfirmedBytes
         );
 
         if (!recovering) {
@@ -3056,13 +3247,8 @@ export default function CustomerWizard({
           completedBytes +=
             part.end - part.start;
 
-          setOriginalPhotoMessage(
-            "Uploading: " + Math.min(99,
-              Math.round(
-                completedBytes / file.size * 100
-              )
-            ) +
-            "%"
+          reportConfirmedPhotoProgress(
+            completedBytes
           );
         }
 
@@ -3286,7 +3472,7 @@ export default function CustomerWizard({
         cloudLifecycleRef.current;
 
       const scope =
-        getPaisaruleVerifiedNumberingScope();
+        getCurrentWizardScope();
 
       if (!scope) {
 
@@ -3415,7 +3601,7 @@ export default function CustomerWizard({
           cloudControllerRef.current !== controller ||
 
           (() => {
-    const current = getPaisaruleVerifiedNumberingScope();
+    const current = getCurrentWizardScope();
     return !current ||
         current.ownerId !== scope.ownerId ||
         current.businessId !== scope.businessId ||
@@ -3497,7 +3683,7 @@ export default function CustomerWizard({
       }
 
       const generation = cloudLifecycleRef.current;
-      const before = getPaisaruleVerifiedNumberingScope();
+      const before = getCurrentWizardScope();
 
       if (!before) return false;
 
@@ -3507,7 +3693,7 @@ export default function CustomerWizard({
 
         const confirmed = await controller.cancel();
 
-        const after = getPaisaruleVerifiedNumberingScope();
+        const after = getCurrentWizardScope();
 
         if (
           !confirmed ||
@@ -3840,7 +4026,8 @@ case 3:
         }}
       >
 
-        <Step5Nominee authenticatedCloud={authenticatedCloud}
+        <Step5Nominee
+          nativeExpectedScope={nativeExpectedScope ?? undefined} authenticatedCloud={authenticatedCloud}
 
           key={
             `nominee-${editHydrationRevision}`

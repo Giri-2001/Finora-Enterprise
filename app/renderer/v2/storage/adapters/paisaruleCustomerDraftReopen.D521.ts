@@ -461,6 +461,9 @@ export function createCustomerDraftReopen({
                 initialRevision:
                     recovered.revision,
 
+                initialStep:
+                    recovered.currentStep,
+
                 sessionBinding:
                     session.sessionBinding
 

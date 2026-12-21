@@ -1,4 +1,16 @@
 import {
+    isNativeCustomerPlatform
+} from "./paisaruleCloudCustomerTransport.D521";
+
+import type {
+    openNativeCustomerWizardScope
+} from "./paisaruleNativeCustomerWizardScope.T3";
+
+type NativeScopeHandle = Awaited<
+    ReturnType<typeof openNativeCustomerWizardScope>
+>;
+
+import {
     getPaisaruleVerifiedNumberingScope
 } from "../../services/business/businessContextService";
 
@@ -93,10 +105,21 @@ function requireDraftId(value: unknown): string {
 }
 
 export async function openAuthenticatedCustomerEdit(
-    customerId: string
+    customerId: string,
+    nativeScope?: NativeScopeHandle
 ) {
+    const native = isNativeCustomerPlatform();
 
-    const scope = requireScope();
+    if (native !== Boolean(nativeScope)) {
+        throw Error("CUSTOMER_EDIT_PLATFORM_SCOPE_MISMATCH");
+    }
+
+    const getCurrentScope = nativeScope
+        ? () => nativeScope.getCurrentScope()
+        : requireScope;
+
+
+    const scope = getCurrentScope();
 
     let disposed = false;
 
@@ -106,7 +129,7 @@ export async function openAuthenticatedCustomerEdit(
             throw Error("CUSTOMER_EDIT_DISPOSED");
         }
 
-        const current = requireScope();
+        const current = getCurrentScope();
 
         if (
             current.ownerId !== scope.ownerId ||
@@ -167,7 +190,8 @@ export async function openAuthenticatedCustomerEdit(
     function attachController(
         draftId: string,
         revision: number,
-        onState?: ControllerOptions["onState"]
+        onState?: ControllerOptions["onState"],
+        initialStep = 1
     ) {
 
         assertCurrentScope();
@@ -270,6 +294,8 @@ export async function openAuthenticatedCustomerEdit(
                 sessionBinding: scope.binding,
 
                 initialRevision: revision,
+
+                initialStep,
 
                 createRequestId: () =>
                     crypto.randomUUID(),
@@ -572,7 +598,8 @@ export async function openAuthenticatedCustomerEdit(
                 controller: attachController(
                     draftId,
                     revision,
-                    onState
+                    onState,
+                    currentStep
                 )
             };
 

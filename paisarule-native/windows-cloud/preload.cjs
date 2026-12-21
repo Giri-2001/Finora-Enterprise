@@ -35,6 +35,11 @@ const CHANNELS = Object.freeze({
     "paisarule:cloud:session-event"
 });
 
+const NAVIGATION = Object.freeze({
+  READ: "paisarule:cloud:navigation-read",
+  SAVE: "paisarule:cloud:navigation-save"
+});
+
 function failure(status) {
 
   return Object.freeze({
@@ -204,6 +209,12 @@ contextBridge.exposeInMainWorld(
 
     login,
 
+    getResumeNavigation: () =>
+      invoke(NAVIGATION.READ),
+
+    saveResumeNavigation: (navigation) =>
+      invoke(NAVIGATION.SAVE, navigation),
+
     verifySession: () =>
       invoke(CHANNELS.VERIFY),
 
@@ -230,10 +241,86 @@ contextBridge.exposeInMainWorld(
         });
       }
 
-      // Preserve active sessions, connection errors
-      // and all other server outcomes unchanged.
+      // PAISARULE_R37N_RESUME_RENEWAL
+      // Reopening is recognized activity only after
+      // the existing server session is verified.
 
-      return result;
+      if (
+        result?.success !== true ||
+        result.status !== "OWNER_SESSION_VALID"
+      ) {
+        return result;
+      }
+
+      const renewed = await invoke(CHANNELS.TOUCH);
+
+      if (
+        renewed?.success === true &&
+        renewed.status === "OWNER_SESSION_RENEWED"
+      ) {
+
+        const sameIdentity = [
+          "ownerId",
+          "businessId",
+          "branchId",
+          "username",
+          "loginAt"
+        ].every(key =>
+          typeof result[key] === "string" &&
+          result[key] === renewed[key]
+        );
+
+        const expiry = Date.parse(renewed.expiresAt);
+        const databaseNow = Date.parse(renewed.databaseNow);
+        const previousExpiry = Date.parse(result.expiresAt);
+
+        if (
+          !sameIdentity ||
+          !Number.isFinite(expiry) ||
+          !Number.isFinite(databaseNow) ||
+          !Number.isFinite(previousExpiry) ||
+          expiry <= databaseNow ||
+          expiry < previousExpiry
+        ) {
+          return failure("SESSION_SCOPE_MISMATCH");
+        }
+
+        return Object.freeze({
+          ...renewed,
+          status: "OWNER_SESSION_VALID"
+        });
+      }
+
+      if (
+        renewed?.success === false &&
+        [
+          "SESSION_REQUIRED",
+          "SESSION_INVALID",
+          "OWNER_SESSION_INVALID",
+          "SESSION_EXPIRED"
+        ].includes(renewed.status)
+      ) {
+        return Object.freeze({
+          success: true,
+          status: "NO_LOCAL_SESSION"
+        });
+      }
+
+      // Temporary renewal failure must not fabricate
+      // a new expiry or erase a verified session.
+
+      if (
+        renewed?.success === false &&
+        [
+          "SESSION_UNAVAILABLE",
+          "OWNER_AUTH_UNAVAILABLE",
+          "REQUEST_IN_PROGRESS"
+        ].includes(renewed.status)
+      ) {
+        return result;
+      }
+
+      return failure("OWNER_AUTH_UNAVAILABLE");
     },
 
     touchSession: () =>
@@ -648,3 +735,69 @@ contextBridge.exposeInMainWorld(
 
   })
 );
+
+// TASK3 R11 - named, read-only Customer operation. No bearer or generic fetch exposed.
+contextBridge.exposeInMainWorld("paisaruleNativeCustomers", Object.freeze({
+  // TASK3 R37G - named and allowlisted Customer writes.
+  write:(...args) => {
+    const denied = () => Promise.resolve({
+      httpStatus:400,
+      body:{success:false,error:"IPC_INVALID_ARGUMENTS"}
+    });
+
+    if (args.length !== 3) return denied();
+
+    const operation = args[0];
+    const payload = args[1];
+    const binding = args[2];
+
+    const allowed = Object.freeze(["save","update","draft/patch","draft/recover","draft/discover","draft/cancel","draft/edit/start","draft/edit/recover","draft/edit/discover","media/start","media/status","media/part","media/finish","media/replace"]);
+
+    if (!allowed.includes(operation)) return denied();
+    if (payload === null) return denied();
+    if (typeof payload !== "object") return denied();
+    if (Array.isArray(payload)) return denied();
+    if (typeof binding !== "string") return denied();
+    if (!/^[a-f0-9]{64}$/.test(binding)) return denied();
+
+    return ipcRenderer.invoke(
+      "paisarule:cloud:customer-write",
+      operation,payload,binding
+    );
+  },
+
+  readPhoto:(...args) => {
+
+    const mediaId=args[0];
+    const binding=args[1];
+
+    if(args.length!==2||
+       typeof mediaId!=="string"||
+       !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(mediaId)||
+       typeof binding!=="string"||
+       !/^[a-f0-9]{64}$/.test(binding)){
+
+      return Promise.resolve({
+        httpStatus:400,
+        body:{success:false,error:"IPC_INVALID_ARGUMENTS"}
+      });
+    }
+
+    return ipcRenderer.invoke(
+      "paisarule:cloud:customer-photo",mediaId,binding
+    );
+  },
+  read:(...args) => {
+    const query = args[0];
+    const binding = args[1];
+    if (args.length !== 2 || !query || typeof query !== "object" || Array.isArray(query) ||
+        !Object.keys(query).every(key=>["id","limit","offset"].includes(key)) ||
+        !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 100 ||
+        !Number.isSafeInteger(query.offset) || query.offset < 0 || query.offset > 1000000 ||
+        (query.id !== undefined && (typeof query.id !== "string" || !/^PAISA-CUS-(?!000000$)[0-9]{6}$/.test(query.id))) ||
+        typeof binding !== "string" || !/^[a-f0-9]{64}$/.test(binding)) {
+      return Promise.resolve({httpStatus:400,body:{success:false,error:"IPC_INVALID_ARGUMENTS"}});
+    }
+    return ipcRenderer.invoke("paisarule:cloud:customer-read",query,binding);
+  }
+}));

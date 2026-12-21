@@ -35,6 +35,9 @@
         operation === "settings.read" ||
         operation === "settings.save";
 
+    const boundOperation = operation =>
+        settingsOperation(operation) || operation === "customer.read" || operation === "customer.photo" || operation === "customer.write";
+
     const settingsSection = section =>
         [
             "BUSINESS","BRANCH","OWNER","NUMBERING",
@@ -138,7 +141,7 @@
 
         if (
             active &&
-            settingsOperation(active.operation) &&
+            boundOperation(active.operation) &&
             active.binding === binding
         ) {
             active.invalidated = true;
@@ -152,7 +155,7 @@
             const item = queue[i];
 
             if (
-                settingsOperation(item.operation) &&
+                boundOperation(item.operation) &&
                 item.binding === binding
             ) {
                 queue.splice(i,1);
@@ -196,11 +199,20 @@
                 failure("NATIVE_REQUEST_TIMEOUT")
             );
 
-        }, settingsOperation(item.operation)
-            ? SETTINGS_TIMEOUT
-            : TIMEOUT);
+        }, item.operation === "customer.write"
+            ? 210000
+            : (settingsOperation(item.operation) || item.operation === "customer.photo")
+                ? SETTINGS_TIMEOUT
+                : TIMEOUT);
 
         try {
+
+            const writeMessageLimit =
+                item.operation === "customer.write"
+                    ? item.input.operation === "media/part"
+                        ? Math.ceil(5242880/3)*4+8192
+                        : 8192
+                    : null;
 
             const message = JSON.stringify({
                 id: item.id,
@@ -225,6 +237,19 @@
                     new TextEncoder().encode(message).length
                         > limit
                 ) {
+
+                    finish(
+                        failure("REQUEST_BODY_TOO_LARGE")
+                    );
+
+                    return;
+                }
+            }
+
+            if (writeMessageLimit !== null) {
+
+                if (new TextEncoder().encode(message).length >
+                    writeMessageLimit) {
 
                     finish(
                         failure("REQUEST_BODY_TOO_LARGE")
@@ -260,7 +285,7 @@
         }
 
         if (
-            settingsOperation(operation) &&
+            boundOperation(operation) &&
             revokedBindings.has(input.binding)
         ) {
             return Promise.resolve(
@@ -284,7 +309,7 @@
                     ? input.section
                     : null,
                 input,
-                binding:settingsOperation(operation)
+                binding:boundOperation(operation)
                     ? input.binding
                     : null,
                 invalidated:false,
@@ -402,7 +427,13 @@
             if (
                 typeof message.data !== "string" ||
                 message.data.length > (
-                    active && settingsOperation(active.operation)
+                    active && active.operation === "customer.photo"
+                        ? SETTINGS_PHOTO_RESPONSE + 4096
+                        : active && active.operation === "customer.write"
+                        ? 8 * 1024 * 1024 + 8192
+                        : active && active.operation === "customer.read"
+                        ? 8 * 1024 * 1024 + 8192
+                        : active && settingsOperation(active.operation)
                         ? (
                             active.section === "GOLD_CUSTODY"
                                 ? 8 * 1024 * 1024 + 8192
@@ -529,6 +560,36 @@
         verifySession:noArgs("auth.verify"),
 
         recoverSession:noArgs("auth.recover"),
+
+        getResumeNavigation:noArgs("auth.navigation.read"),
+
+        saveResumeNavigation:(...args) => {
+
+            if (args.length !== 1) return invalid();
+
+            const value = args[0];
+
+            if (
+                !value ||
+                typeof value !== 'object' ||
+                Array.isArray(value) ||
+                Object.keys(value).sort().join(',') !==
+                    'collectionStudioOpen,page' ||
+                typeof value.page !== 'string' ||
+                typeof value.collectionStudioOpen !== 'boolean'
+            ) {
+                return invalid();
+            }
+
+            return request(
+                "auth.navigation.save",
+                {
+                    page:value.page,
+                    collectionStudioOpen:
+                        value.collectionStudioOpen
+                }
+            );
+        },
 
         touchSession:noArgs("auth.touch"),
 
@@ -863,6 +924,194 @@
             );
         }
 
+    });
+
+    // TASK3 R12: narrow read-only bridge, session-bound and revoked with other operations.
+    expose("paisaruleNativeCustomers",{
+        write:async (...args) => {
+
+            const denied = (status,error) => ({
+                httpStatus:status,
+                body:{success:false,error}
+            });
+
+            if (args.length !== 3)
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            const [operation,payload,binding] = args;
+
+            const allowed = [
+                "save","update",
+                "draft/patch","draft/recover",
+                "draft/discover","draft/cancel",
+                "draft/edit/start","draft/edit/recover",
+                "draft/edit/discover",
+                "media/start","media/status",
+                "media/part","media/finish",
+                "media/replace"
+            ];
+
+            if (!allowed.includes(operation))
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            if (!payload)
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            if (typeof payload !== "object")
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            if (Array.isArray(payload))
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            if (typeof binding !== "string")
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            if (!/^[a-f0-9]{64}$/.test(binding))
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            let input;
+
+            try {
+
+                if (operation === "media/part") {
+
+                    let bytes;
+
+                    if (payload.bytes instanceof ArrayBuffer) {
+
+                        bytes = new Uint8Array(payload.bytes);
+
+                    } else if (payload.bytes instanceof Uint8Array) {
+
+                        bytes = payload.bytes;
+
+                    } else {
+
+                        return denied(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+                    }
+
+                    if (bytes.byteLength < 1)
+                        return denied(400,"IPC_INVALID_ARGUMENTS");
+
+                    if (bytes.byteLength > 5242880)
+                        return denied(400,"IPC_INVALID_ARGUMENTS");
+
+                    let raw = "";
+
+                    for (let offset=0;
+                         offset<bytes.byteLength;
+                         offset+=32768) {
+
+                        raw += String.fromCharCode(
+                            ...bytes.subarray(offset,offset+32768)
+                        );
+                    }
+
+                    const partBase64 = btoa(raw);
+
+                    const metadata = {...payload};
+
+                    delete metadata.bytes;
+
+                    input = {
+                        operation,
+                        payload:JSON.parse(
+                            JSON.stringify(metadata)
+                        ),
+                        binding,
+                        partBase64
+                    };
+
+                } else {
+
+                    if (Object.prototype.hasOwnProperty.call(
+                        payload,"bytes"
+                    ))
+                        return denied(400,"IPC_INVALID_ARGUMENTS");
+
+                    input = {
+                        operation,
+                        payload:JSON.parse(
+                            JSON.stringify(payload)
+                        ),
+                        binding
+                    };
+                }
+
+            } catch {
+
+                return denied(
+                    400,"IPC_INVALID_ARGUMENTS"
+                );
+            }
+
+            const uncertain =
+                operation.startsWith("media/")
+                    ? "MEDIA_RECONCILIATION_REQUIRED"
+                    : "RECONCILIATION_REQUIRED";
+
+            try {
+
+                const result = await request(
+                    "customer.write",input
+                );
+
+                if (!result)
+                    return denied(503,uncertain);
+
+                if (!Number.isInteger(result.httpStatus))
+                    return denied(503,uncertain);
+
+                if (!result.body)
+                    return denied(503,uncertain);
+
+                if (typeof result.body !== "object")
+                    return denied(503,uncertain);
+
+                return result;
+
+            } catch {
+
+                return denied(503,uncertain);
+            }
+        },
+        read:(...args) => {
+            const query = args[0], binding = args[1];
+            if (args.length !== 2 || !query || typeof query !== "object" || Array.isArray(query) ||
+                !Object.keys(query).every(key=>["id","limit","offset"].includes(key)) ||
+                !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 100 ||
+                !Number.isSafeInteger(query.offset) || query.offset < 0 || query.offset > 1000000 ||
+                (query.id !== undefined && (typeof query.id !== "string" || !/^PAISA-CUS-(?!000000$)[0-9]{6}$/.test(query.id))) ||
+                typeof binding !== "string" || !/^[a-f0-9]{64}$/.test(binding)) {
+                return Promise.resolve({httpStatus:400,body:{success:false,error:"IPC_INVALID_ARGUMENTS"}});
+            }
+            const safe = {limit:query.limit,offset:query.offset,...(query.id === undefined ? {} : {id:query.id})};
+            return settingsRequest("customer.read",{query:safe,binding});
+        }
+    });
+
+    expose("paisaruleNativeCustomerPhotos",{
+
+        readPhoto:(...args)=>{
+
+            const mediaId=args[0], binding=args[1];
+
+            if(args.length!==2||
+               typeof mediaId!=="string"||
+               !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(mediaId)||
+               typeof binding!=="string"||
+               !/^[a-f0-9]{64}$/.test(binding)){
+
+                return Promise.resolve({
+                    httpStatus:400,
+                    body:{success:false,error:"IPC_INVALID_ARGUMENTS"}
+                });
+            }
+
+            return settingsRequest("customer.photo",{mediaId,binding});
+        }
     });
 
     expose("paisaruleNativeHealth",{

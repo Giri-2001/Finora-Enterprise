@@ -199,7 +199,7 @@ function createNativeSessionEvents({
     return "ACTIVE";
   }
 
-  function schedule(gen, expected) {
+  function schedule(gen, expected, cleanEof = false) {
 
     if (!current(gen, expected)) {
 
@@ -223,7 +223,14 @@ function createNativeSessionEvents({
       retry = null;
 
       if (!current(gen, expected)) {
+        return;
+      }
 
+      // A healthy stream ending normally can reconnect
+      // directly to the authenticated SSE endpoint.
+      // Invalid or failed streams still require confirmation.
+      if (cleanEof) {
+        void connect(gen, expected);
         return;
       }
 
@@ -261,7 +268,7 @@ function createNativeSessionEvents({
 
     let ready = false;
 
-    let reconnect = true;
+    let reconnect = true; let cleanEof = false;
 
     function heartbeat() {
 
@@ -460,10 +467,7 @@ function createNativeSessionEvents({
 
         const item = await reader.read();
 
-        if (item.done) {
-
-          break;
-        }
+        if (item.done) { cleanEof = ready && buffer.trim() === ""; break; }
 
         heartbeat();
 
@@ -531,21 +535,13 @@ function createNativeSessionEvents({
       }
 
       if (
-
         reconnect &&
-
         current(gen, expected)
-
       ) {
 
-        notify(onUnavailable, Object.freeze({
-
-          status: "SESSION_REVALIDATION_REQUIRED",
-
-          binding: expected.binding
-        }));
-
-        schedule(gen, expected);
+        // Healthy EOF reconnects to the authenticated stream.
+        // All abnormal reconnects retain authoritative verification.
+        schedule(gen, expected, cleanEof);
       }
     }
   }

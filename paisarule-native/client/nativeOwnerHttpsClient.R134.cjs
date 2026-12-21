@@ -165,6 +165,7 @@ function validIdentity(data) {
 }
 
 function createNativeOwnerHttpsClient({
+  resumeStore = null,
   enabled = false,
   testOnly = false,
   production = false,
@@ -288,6 +289,38 @@ function createNativeOwnerHttpsClient({
       ? globalThis.fetch.bind(globalThis)
       : async () => {
           throw Error("SETTINGS_NETWORK_DISABLED");
+        }
+  });
+
+  // TASK3 R11: separate, fixed read-only operation.
+  const {createNativeCustomerReadHttps} = require("./nativeCustomerReadHttps.T3R11.cjs");
+  const customerReadTransport = createNativeCustomerReadHttps({
+    enabled: enabled && production,
+    fetchImpl: production ? globalThis.fetch.bind(globalThis) : async () => {
+      throw Error("CUSTOMER_NETWORK_DISABLED");
+    }
+  });
+
+  const {createNativeCustomerPhotoHttps} = require("./nativeCustomerPhotoHttps.T3R19.cjs");
+
+  const customerPhotoTransport = createNativeCustomerPhotoHttps({
+    enabled: enabled && production,
+    fetchImpl: production ? globalThis.fetch.bind(globalThis) : async () => {
+      throw Error("CUSTOMER_PHOTO_NETWORK_DISABLED");
+    }
+  });
+
+  // TASK3 R37F - privileged write transport.
+  const {
+    createNativeCustomerWriteHttps
+  } = require("./nativeCustomerWriteHttps.T3R37F.cjs");
+
+  const customerWriteTransport = createNativeCustomerWriteHttps({
+    enabled: enabled && production,
+    fetchImpl: production
+      ? globalThis.fetch.bind(globalThis)
+      : async () => {
+          throw Error("CUSTOMER_WRITE_NETWORK_DISABLED");
         }
   });
 
@@ -470,6 +503,256 @@ function createNativeOwnerHttpsClient({
     vault.clear();
   }
 
+  // PAISARULE_TASK3_SERVER_VERIFIED_SESSION_RESUME
+
+  function rememberOwnerSession(loginEvidence, verified, value) {
+    if (!resumeStore) return;
+
+    resumeStore.save({
+      role: "OWNER",
+      sessionToken: value,
+      sessionId: loginEvidence.sessionId,
+      ownerId: verified.ownerId,
+      businessId: verified.businessId,
+      branchId: verified.branchId,
+      username: verified.username,
+      loginAt: verified.loginAt,
+      navigation: {
+        page: "reception",
+        collectionStudioOpen: false
+      }
+    });
+  }
+
+  async function restorePersistedOwnerSession() {
+    if (!resumeStore) {
+      return fail("SESSION_REQUIRED");
+    }
+
+    if (pending) {
+      return fail("REQUEST_IN_PROGRESS");
+    }
+
+    pending = true;
+
+    try {
+      const saved = resumeStore.load();
+
+      if (!saved) {
+        return fail("SESSION_REQUIRED");
+      }
+
+      const response = await send(
+        "verify",
+        saved.sessionToken
+      );
+
+      const verified = response.data;
+
+      if (
+        response.httpStatus === 401 &&
+        verified?.success === false &&
+        ["SESSION_INVALID", "OWNER_SESSION_INVALID"].includes(
+          verified.status ?? verified.error
+        ) &&
+        (
+          verified.status === undefined ||
+          verified.error === undefined ||
+          verified.status === verified.error
+        )
+      ) {
+        clear();
+        resumeStore.clear();
+        return fail("SESSION_INVALID");
+      }
+
+      if (
+        response.httpStatus !== 200 ||
+        verified?.success !== true ||
+        verified.status !== "OWNER_SESSION_VALID"
+      ) {
+        return fail("SESSION_UNAVAILABLE");
+      }
+
+      if (
+        !validIdentity(verified) ||
+        !sameScope(saved, verified) ||
+        verified.username !== saved.username ||
+        verified.loginAt !== saved.loginAt ||
+        (
+          verified.sessionId !== undefined &&
+          verified.sessionId !== saved.sessionId
+        )
+      ) {
+        clear();
+        return fail("SESSION_SCOPE_MISMATCH");
+      }
+
+      const verifiedLogin = Object.freeze({
+        success: true,
+        status: "OWNER_LOGGED_IN",
+        role: verified.role,
+        ownerId: verified.ownerId,
+        businessId: verified.businessId,
+        branchId: verified.branchId,
+        sessionId: saved.sessionId,
+        sessionToken: saved.sessionToken,
+        username: verified.username,
+        ownerName: verified.ownerName,
+        businessName: verified.businessName,
+        branchName: verified.branchName,
+        loginAt: verified.loginAt,
+        databaseNow: verified.databaseNow,
+        expiresAt: verified.expiresAt
+      });
+
+      vault.establish(verifiedLogin, verified);
+
+      const scope = vault.snapshot();
+
+      if (!scope) {
+        throw Error("PRIVATE_VAULT_REJECTED");
+      }
+
+      const restoredIdentity = publicSession(
+        verified, scope
+      );
+
+      if (!restoredIdentity) {
+        throw Error("PUBLIC_IDENTITY_REQUIRED");
+      }
+
+      token = saved.sessionToken;
+      identity = restoredIdentity;
+
+      return identity;
+
+    } catch {
+      clear();
+      return fail("SESSION_UNAVAILABLE");
+    } finally {
+      pending = false;
+    }
+  }
+
+  // PAISARULE_TASK3_NATIVE_LAST_PAGE_AUTHORITY
+
+  const resumePages = new Set([
+    "reception",
+    "customerDepartment",
+    "loans",
+    "collections",
+    "accounts",
+    "reports",
+    "settings"
+  ]);
+
+  function currentResumeRecord() {
+    if (!resumeStore || !token || !identity) {
+      return null;
+    }
+
+    const scope = vault.snapshot();
+
+    if (!scope) return null;
+
+    const record = resumeStore.load();
+
+    if (
+      !record ||
+      record.sessionToken !== token ||
+      !sameScope(record, scope) ||
+      record.username !== identity.username ||
+      record.loginAt !== identity.loginAt
+    ) {
+      return null;
+    }
+
+    return record;
+  }
+
+  function normalizeResumePage(value) {
+    if (
+      !value ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      !resumePages.has(value.page) ||
+      typeof value.collectionStudioOpen !== "boolean" ||
+      Object.keys(value).some(key =>
+        key !== "page" &&
+        key !== "collectionStudioOpen"
+      )
+    ) {
+      return null;
+    }
+
+    return Object.freeze({
+      page: value.page,
+      collectionStudioOpen:
+        value.page === "collections" &&
+        value.collectionStudioOpen === true
+    });
+  }
+
+  function getResumeNavigation() {
+    try {
+      const record = currentResumeRecord();
+
+      if (!record) {
+        return fail("SESSION_REQUIRED");
+      }
+
+      const navigation =
+        normalizeResumePage({
+          page: record.navigation?.page || "reception",
+          collectionStudioOpen:
+            record.navigation?.collectionStudioOpen === true
+        }) ||
+        Object.freeze({
+          page: "reception",
+          collectionStudioOpen: false
+        });
+
+      return Object.freeze({
+        success: true,
+        status: "NATIVE_NAVIGATION_AVAILABLE",
+        navigation
+      });
+
+    } catch {
+      return fail("NAVIGATION_UNAVAILABLE");
+    }
+  }
+
+  function saveResumeNavigation(value) {
+    const navigation = normalizeResumePage(value);
+
+    if (!navigation) {
+      return fail("INVALID_NAVIGATION");
+    }
+
+    try {
+      const record = currentResumeRecord();
+
+      if (!record) {
+        return fail("SESSION_REQUIRED");
+      }
+
+      resumeStore.save({
+        ...record,
+        navigation
+      });
+
+      return Object.freeze({
+        success: true,
+        status: "NATIVE_NAVIGATION_SAVED"
+      });
+
+    } catch {
+      return fail("NAVIGATION_UNAVAILABLE");
+    }
+  }
+
   async function revoke(value) {
 
     try {
@@ -493,6 +776,13 @@ function createNativeOwnerHttpsClient({
 
     if (!enabled) {
       return fail("NATIVE_CLIENT_DISABLED");
+    }
+
+    // A persisted session must be verified before
+    // another login request can be issued.
+
+    if (!token && resumeStore?.hasRecord()) {
+      return fail("SESSION_REVALIDATION_REQUIRED");
     }
 
     if (pending) {
@@ -527,9 +817,23 @@ function createNativeOwnerHttpsClient({
         response.httpStatus === 409 &&
         data?.status === "ALREADY_LOGGED_IN"
       ) {
-        const contract = await recoveryContract();
+        let checked;
 
-        const checked = contract.recoveryConflict(data);
+        try {
+
+          const contract = await recoveryContract();
+
+          checked = contract.recoveryConflict(data);
+
+        } catch {
+
+          // Preserve the authoritative HTTP 409 conflict.
+          // Never fabricate remote logout authorization.
+
+          clearRecovery();
+
+          return fail("ALREADY_LOGGED_IN");
+        }
 
         const remaining =
           Date.parse(checked.recoveryExpiresAt) -
@@ -630,6 +934,8 @@ function createNativeOwnerHttpsClient({
       identity = publicSession(
         verified, scope
       );
+
+      rememberOwnerSession(data, verified, issued);
 
       issued = null;
 
@@ -995,6 +1301,8 @@ function createNativeOwnerHttpsClient({
       token = issued;
       identity = safeIdentity;
 
+      rememberOwnerSession(verifiedLogin, verified, issued);
+
       issued = null;
 
       return Object.freeze({
@@ -1244,6 +1552,10 @@ function createNativeOwnerHttpsClient({
       return fail("REQUEST_IN_PROGRESS");
     }
 
+    if (!token && !identity && resumeStore) {
+      return restorePersistedOwnerSession();
+    }
+
     if (!token || !identity) {
       return fail("SESSION_REQUIRED");
     }
@@ -1270,6 +1582,11 @@ function createNativeOwnerHttpsClient({
       ) {
 
         clear();
+
+        if (resumeStore) {
+          resumeStore.clear();
+        }
+
         return fail("SESSION_INVALID");
       }
 
@@ -1621,6 +1938,154 @@ function createNativeOwnerHttpsClient({
     }
   }
 
+  async function executeCustomerWrite(
+    operation,
+    payload,
+    expectedBinding
+  ) {
+
+    const denied = (error,httpStatus=503) => ({
+      httpStatus,
+      body:{success:false,error}
+    });
+
+    const uncertain =
+      typeof operation === "string" &&
+      operation.startsWith("media/")
+        ? "MEDIA_RECONCILIATION_REQUIRED"
+        : "RECONCILIATION_REQUIRED";
+
+    if (!enabled || !production)
+      return denied("NATIVE_CUSTOMER_WRITE_DISABLED");
+
+    if (pending || accountLease !== null)
+      return denied("REQUEST_IN_PROGRESS",409);
+
+    const initial = vault.snapshot();
+
+    if (!token || !identity || !initial)
+      return denied("SESSION_REQUIRED",401);
+
+    if (
+      typeof expectedBinding !== "string" ||
+      !/^[a-f0-9]{64}$/.test(expectedBinding) ||
+      expectedBinding !== initial.binding
+    ) {
+      return denied("SESSION_INVALID",401);
+    }
+
+    const expectedToken = token;
+
+    const verified = await verifySession();
+
+    if (
+      verified?.success !== true ||
+      token !== expectedToken ||
+      !sameScope(initial,verified) ||
+      vault.snapshot()?.binding !== initial.binding
+    ) {
+      return denied("SESSION_REVALIDATION_REQUIRED",401);
+    }
+
+    if (pending || accountLease !== null)
+      return denied("REQUEST_IN_PROGRESS",409);
+
+    pending = true;
+
+    try {
+
+      const result = await customerWriteTransport.execute(
+        operation,
+        payload,
+        initial,
+        expectedToken,
+        () => token === expectedToken
+          ? vault.snapshot()
+          : null
+      );
+
+      const current = vault.snapshot();
+
+      if (
+        token !== expectedToken ||
+        !sameScope(initial,current) ||
+        current?.binding !== initial.binding
+      ) {
+        return denied(uncertain);
+      }
+
+      return result;
+
+    } catch {
+
+      return denied(uncertain);
+
+    } finally {
+
+      pending = false;
+    }
+  }
+
+  async function executeCustomerRead(query, expectedBinding) {
+    const denied = (error,httpStatus=503) => ({httpStatus,body:{success:false,error}});
+    if (!enabled || !production) return denied("NATIVE_CUSTOMER_READ_DISABLED");
+    if (pending || accountLease !== null) return denied("REQUEST_IN_PROGRESS",409);
+    const initial = vault.snapshot();
+    if (!token || !identity || !initial) return denied("SESSION_REQUIRED",401);
+    if (typeof expectedBinding !== "string" || !/^[a-f0-9]{64}$/.test(expectedBinding) || initial.binding !== expectedBinding) {
+      return denied("SESSION_INVALID",401);
+    }
+    const expectedToken = token;
+    const verified = await verifySession();
+    if (verified?.success !== true || token !== expectedToken || !sameScope(initial,verified) || vault.snapshot()?.binding !== initial.binding) {
+      return denied("SESSION_REVALIDATION_REQUIRED",401);
+    }
+    if (pending || accountLease !== null) return denied("REQUEST_IN_PROGRESS",409);
+    pending = true;
+    try {
+      const result = await customerReadTransport.execute(query,initial,expectedToken,() => token === expectedToken ? vault.snapshot() : null);
+      const current = vault.snapshot();
+      if (token !== expectedToken || !sameScope(initial,current) || current?.binding !== initial.binding) {
+        return denied("SESSION_REVALIDATION_REQUIRED",401);
+      }
+      return result;
+    } catch {
+      return denied("CUSTOMER_STORAGE_UNAVAILABLE");
+    } finally {
+      pending = false;
+    }
+  }
+
+  async function executeCustomerPhoto(mediaId, expectedBinding) {
+    const denied = (error,httpStatus=503) => ({httpStatus,body:{success:false,error}});
+    if (!enabled || !production) return denied("NATIVE_CUSTOMER_PHOTO_DISABLED");
+    if (pending || accountLease !== null) return denied("REQUEST_IN_PROGRESS",409);
+    const initial = vault.snapshot();
+    if (!token || !identity || !initial) return denied("SESSION_REQUIRED",401);
+    if (typeof expectedBinding !== "string" || !/^[a-f0-9]{64}$/.test(expectedBinding) || initial.binding !== expectedBinding) {
+      return denied("SESSION_INVALID",401);
+    }
+    const expectedToken = token;
+    const verified = await verifySession();
+    if (verified?.success !== true || token !== expectedToken || !sameScope(initial,verified) || vault.snapshot()?.binding !== initial.binding) {
+      return denied("SESSION_REVALIDATION_REQUIRED",401);
+    }
+    if (pending || accountLease !== null) return denied("REQUEST_IN_PROGRESS",409);
+    pending = true;
+    try {
+      const result = await customerPhotoTransport.execute(mediaId,initial,expectedToken,() => token === expectedToken ? vault.snapshot() : null);
+      const current = vault.snapshot();
+      if (token !== expectedToken || !sameScope(initial,current) || current?.binding !== initial.binding) {
+        return denied("SESSION_REVALIDATION_REQUIRED",401);
+      }
+      return result;
+    } catch {
+      return denied("PRIVATE_PHOTO_UNAVAILABLE");
+    } finally {
+      pending = false;
+    }
+  }
+
   async function logout() {
 
     if (!enabled) {
@@ -1645,6 +2110,14 @@ function createNativeOwnerHttpsClient({
 
       clear();
 
+      if (resumeStore) {
+        try {
+          resumeStore.clear();
+        } catch {
+          return fail("SESSION_LOCAL_CLEANUP_REQUIRED");
+        }
+      }
+
       return Object.freeze({
         success: true,
         status: "OWNER_LOGGED_OUT"
@@ -1664,6 +2137,8 @@ function createNativeOwnerHttpsClient({
     return (
 
       enabled === true &&
+
+      (!resumeStore || !resumeStore.hasRecord()) &&
 
       pending === false &&
 
@@ -1724,9 +2199,14 @@ function createNativeOwnerHttpsClient({
   }
 
   return Object.freeze({
+    getResumeNavigation,
+    saveResumeNavigation,
     canStartAccountOperation,
     tryAcquireAccountOperation,
     executeSettings,
+    executeCustomerWrite,
+    executeCustomerRead,
+    executeCustomerPhoto,
     login:guardOwnerOperation(login),
     verifySession:guardOwnerOperation(verifySession),
     touchSession:guardOwnerOperation(touchSession),

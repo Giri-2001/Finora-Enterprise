@@ -444,6 +444,25 @@ async function bootNativeCloudShell({
 
   try {
 
+    // PAISARULE production Developer Tools protection.
+    win.webContents.on("before-input-event", (event, input) => {
+      const key = String(input.key || "").toLowerCase();
+      const modifier = input.control || input.meta;
+
+      if (
+        key === "f12" ||
+        (modifier && input.shift &&
+          ["i", "j", "c"].includes(key)) ||
+        (modifier && key === "u")
+      ) {
+        event.preventDefault();
+      }
+    });
+
+    win.webContents.on("devtools-opened", () => {
+      win.webContents.closeDevTools();
+    });
+
     win.webContents.setWindowOpenHandler(
 
       () => ({action:"deny"})

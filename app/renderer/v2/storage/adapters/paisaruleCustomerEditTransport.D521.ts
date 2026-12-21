@@ -1,3 +1,11 @@
+import {
+    isNativeCustomerPlatform
+} from "./paisaruleCloudCustomerTransport.D521";
+
+import {
+    postNativeCustomerWrite
+} from "./paisaruleNativeCustomerWriteTransport.T3";
+
 const ORIGIN = "https://paisarule.com";
 
 const PREFIX = "/owner/storage/customers";
@@ -86,7 +94,7 @@ export function createCustomerEditTransport(
         payload: Record<string, unknown>
     ): Promise<CustomerEditResponse> {
 
-        if (window.location.origin !== ORIGIN) {
+        if (window.location.origin !== ORIGIN && !isNativeCustomerPlatform()) {
             throw Error("CUSTOMER_EDIT_ORIGIN_DENIED");
         }
 
@@ -96,6 +104,14 @@ export function createCustomerEditTransport(
             new TextEncoder().encode(body).byteLength > 1024
         ) {
             throw Error("CUSTOMER_EDIT_INTENT_TOO_LARGE");
+        }
+
+        if (isNativeCustomerPlatform()) {
+            return postNativeCustomerWrite(
+                route,
+                payload,
+                sessionBinding
+            );
         }
 
         const controller = new AbortController();

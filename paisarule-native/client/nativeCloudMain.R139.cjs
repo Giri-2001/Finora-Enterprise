@@ -25,10 +25,21 @@ const AUTH = Object.freeze({
   LOGOUT: "paisarule:cloud:logout"
 });
 
+const NAVIGATION = Object.freeze({
+  READ: "paisarule:cloud:navigation-read",
+  SAVE: "paisarule:cloud:navigation-save"
+});
+
 const SETTINGS = Object.freeze({
   READ:"paisarule:cloud:settings-read",
   SAVE:"paisarule:cloud:settings-save"
 });
+
+const CUSTOMER_READ = "paisarule:cloud:customer-read";
+const CUSTOMER_PHOTO = "paisarule:cloud:customer-photo";
+// TASK3 R37G - fixed Customer write operations.
+const CUSTOMER_WRITE = "paisarule:cloud:customer-write";
+const CUSTOMER_WRITE_OPERATIONS = Object.freeze(["save","update","draft/patch","draft/recover","draft/discover","draft/cancel","draft/edit/start","draft/edit/recover","draft/edit/discover","media/start","media/status","media/part","media/finish","media/replace"]);
 
 const BINDING = /^[a-f0-9]{64}$/;
 
@@ -519,6 +530,75 @@ function mountNativeCloudMain({
 
   async function run(event, channel, args) {
 
+    if (
+      channel === NAVIGATION.READ ||
+      channel === NAVIGATION.SAVE
+    ) {
+
+      const sender = {
+        sender: event.sender,
+        senderFrame: event.senderFrame,
+        generation
+      };
+
+      if (!trusted(sender)) {
+        return fail("IPC_SENDER_DENIED");
+      }
+
+      if (
+        activeChannel === AUTH.LOGIN ||
+        activeChannel === AUTH.LOGOUT
+      ) {
+        return fail("REQUEST_IN_PROGRESS");
+      }
+
+      try {
+
+        if (channel === NAVIGATION.READ) {
+
+          if (args.length !== 0) {
+            return fail("IPC_INVALID_ARGUMENTS");
+          }
+
+          const result = client.getResumeNavigation();
+
+          if (result?.success !== true) {
+            return fail("NAVIGATION_UNAVAILABLE");
+          }
+
+          return Object.freeze({
+            success: true,
+            status: "NATIVE_NAVIGATION_AVAILABLE",
+            navigation: Object.freeze({
+              page: result.navigation.page,
+              collectionStudioOpen:
+                result.navigation.collectionStudioOpen === true
+            })
+          });
+        }
+
+        if (args.length !== 1) {
+          return fail("IPC_INVALID_ARGUMENTS");
+        }
+
+        const result = client.saveResumeNavigation(
+          args[0]
+        );
+
+        if (result?.success !== true) {
+          return fail("NAVIGATION_UNAVAILABLE");
+        }
+
+        return Object.freeze({
+          success: true,
+          status: "NATIVE_NAVIGATION_SAVED"
+        });
+
+      } catch {
+        return fail("NAVIGATION_UNAVAILABLE");
+      }
+    }
+
     const isSettingsRead = channel === SETTINGS.READ;
 
     if (channel !== AUTH.VERIFY && !isSettingsRead) {
@@ -842,6 +922,106 @@ function mountNativeCloudMain({
       let result;
       let rememberInput = null;
       let selectedIdentity = null;
+
+      // TASK3 R37G - trusted native Customer writes.
+      if (channel === CUSTOMER_WRITE) {
+        const denied = (error,httpStatus=503) =>
+          ({httpStatus,body:{success:false,error}});
+
+        if (args.length !== 3)
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        const operation = args[0];
+        const payload = args[1];
+        const binding = args[2];
+
+        if (!CUSTOMER_WRITE_OPERATIONS.includes(operation))
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (payload === null)
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (typeof payload !== "object")
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (Array.isArray(payload))
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (typeof binding !== "string")
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (!BINDING.test(binding))
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (!trusted(sender))
+          return denied("IPC_SENDER_DENIED",403);
+
+        if (typeof client.executeCustomerWrite !== "function")
+          return denied("IPC_SENDER_DENIED",403);
+
+        if (!monitoredBinding)
+          return denied("SESSION_INVALID",401);
+
+        if (binding !== monitoredBinding)
+          return denied("SESSION_INVALID",401);
+
+        try {
+          const result = await client.executeCustomerWrite(
+            operation,payload,binding
+          );
+
+          if (!trusted(sender))
+            return denied("SESSION_INVALID",401);
+
+          if (binding !== monitoredBinding)
+            return denied("SESSION_INVALID",401);
+
+          return result;
+        } catch {
+          return denied("CUSTOMER_WRITE_RECONCILIATION_REQUIRED",503);
+        }
+      }
+
+      if (channel === CUSTOMER_PHOTO) {
+
+        const denied = (error,httpStatus=503) =>
+          ({httpStatus,body:{success:false,error}});
+
+        if (args.length !== 2 ||
+            typeof args[0] !== "string" ||
+            !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(args[0]) ||
+            typeof args[1] !== "string" ||
+            !BINDING.test(args[1])) {
+          return denied("IPC_INVALID_ARGUMENTS",400);
+        }
+
+        if (!trusted(sender) ||
+            typeof client.executeCustomerPhoto !== "function")
+          return denied("IPC_SENDER_DENIED",403);
+
+        if (!monitoredBinding || args[1] !== monitoredBinding)
+          return denied("SESSION_INVALID",401);
+
+        const result = await client.executeCustomerPhoto(args[0],args[1]);
+
+        if (!trusted(sender) || args[1] !== monitoredBinding)
+          return denied("SESSION_INVALID",401);
+
+        return result;
+      }
+
+      if (channel === CUSTOMER_READ) {
+        const denied = (error,httpStatus=503) => ({httpStatus,body:{success:false,error}});
+        if (args.length !== 2 || !args[0] || typeof args[0] !== "object" || Array.isArray(args[0]) ||
+            typeof args[1] !== "string" || !BINDING.test(args[1])) {
+          return denied("IPC_INVALID_ARGUMENTS",400);
+        }
+        if (!trusted(sender) || typeof client.executeCustomerRead !== "function") return denied("IPC_SENDER_DENIED",403);
+        if (!monitoredBinding || args[1] !== monitoredBinding) return denied("SESSION_INVALID",401);
+        const result = await client.executeCustomerRead(args[0],args[1]);
+        if (!trusted(sender) || args[1] !== monitoredBinding) return denied("SESSION_INVALID",401);
+        return result;
+      }
 
       if (
         channel === SETTINGS.READ ||
@@ -1427,7 +1607,11 @@ function mountNativeCloudMain({
     for (const channel of [
 
       ...Object.values(AUTH),
+      ...Object.values(NAVIGATION),
       ...Object.values(SETTINGS),
+      CUSTOMER_READ,
+      CUSTOMER_PHOTO,
+      CUSTOMER_WRITE,
       ...Object.values(SAVED),
 
       CHANNELS.SEND,

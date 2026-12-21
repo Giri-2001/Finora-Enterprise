@@ -3,7 +3,10 @@
 const path = require("node:path");
 const fs = require("node:fs");
 
-const {app} = require("electron");
+const {app, safeStorage} = require("electron");
+const {
+  createWindowsOwnerResumeStore
+} = require("./nativeOwnerResumeStore.T3R37N.cjs");
 
 const {
   registerScheme,
@@ -47,6 +50,10 @@ if (!fs.existsSync(
 
     const client =
       createNativeOwnerHttpsClient({
+        resumeStore:createWindowsOwnerResumeStore({
+          userData:app.getPath("userData"),
+          safeStorage
+        }),
 
         enabled:true,
 

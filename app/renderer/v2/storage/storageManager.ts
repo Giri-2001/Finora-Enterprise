@@ -52,6 +52,7 @@ import {
 import { localStorageAdapter } from "./adapters/localStorage.adapter";
 
 import { cloudStorageAdapter } from "./adapters/cloudStorage.adapter";
+import { isNativeCustomerPlatform } from "./adapters/paisaruleCloudCustomerTransport.D521";
 
 import { usbStorageAdapter } from "./adapters/usbStorage.adapter";
 
@@ -679,12 +680,14 @@ export class StorageManager {
       businessId: string;
       branchId: string;
       binding: string;
-    }>
+    }>,
+    nativeCustomerRead = false
   ): Promise<StorageResult<void>> {
 
     if (
       typeof window === "undefined" ||
-      window.location.origin !== "https://paisarule.com"
+      (window.location.origin !== "https://paisarule.com" &&
+        !(nativeCustomerRead && isNativeCustomerPlatform()))
     ) {
 
       return {
@@ -965,6 +968,13 @@ export class StorageManager {
       success: true,
 
       data: (result.data ?? []) as T[],
+
+      activeCustomerCount:
+        typeof result.activeCustomerCount === "number" &&
+        Number.isSafeInteger(result.activeCustomerCount) &&
+        result.activeCustomerCount >= 0
+          ? result.activeCustomerCount
+          : undefined,
     };
   }
 

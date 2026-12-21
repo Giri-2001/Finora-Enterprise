@@ -2,6 +2,24 @@ import {
     getPaisaruleVerifiedNumberingScope
 } from "../../services/business/businessContextService";
 
+import {
+    isNativeCustomerPlatform
+} from "./paisaruleCloudCustomerTransport.D521";
+
+import {
+    postNativeCustomerWrite
+} from "./paisaruleNativeCustomerWriteTransport.T3";
+
+import type {
+    NativeCustomerWizardScope,
+    openNativeCustomerWizardScope
+} from "./paisaruleNativeCustomerWizardScope.T3";
+
+type NativeScopeHandle = Pick<
+    Awaited<ReturnType<typeof openNativeCustomerWizardScope>>,
+    "getCurrentScope" | "verifyCurrentScope"
+>;
+
 const ORIGIN = "https://paisarule.com";
 
 const PREFIX = "/owner/storage/customers/media/";
@@ -40,7 +58,8 @@ type Scope = NonNullable<
 >;
 
 type Options = {
-    expectedScope: Scope;
+    expectedScope: Scope | NativeCustomerWizardScope;
+    nativeScope?: NativeScopeHandle;
     fetchImpl?: typeof fetch;
     getOrigin?: () => string;
     getCurrentScope?: typeof getPaisaruleVerifiedNumberingScope;
@@ -73,6 +92,7 @@ function validateOriginal(
 export function createCloudCustomerMediaTransport({
 
     expectedScope,
+    nativeScope,
     fetchImpl = (input, init) => globalThis.fetch(input, init),
     getOrigin = () => window.location.origin,
     getCurrentScope = getPaisaruleVerifiedNumberingScope
@@ -83,16 +103,35 @@ export function createCloudCustomerMediaTransport({
         ownerId: expectedScope.ownerId,
         businessId: expectedScope.businessId,
         branchId: expectedScope.branchId,
-        binding: expectedScope.binding
+        binding: expectedScope.binding,
+        revision: "revision" in expectedScope
+            ? expectedScope.revision
+            : undefined
     });
 
     function assertScope(): void {
 
-        const current = getCurrentScope();
+        const native = isNativeCustomerPlatform();
 
         if (
-            getOrigin() !== ORIGIN ||
+            (native && !nativeScope) ||
+            (!native && nativeScope)
+        ) {
+            throw Error("MEDIA_PLATFORM_SCOPE_REQUIRED");
+        }
+
+        const current = nativeScope
+            ? nativeScope.getCurrentScope()
+            : getCurrentScope();
+
+        if (
+            (!native && getOrigin() !== ORIGIN) ||
             !current ||
+            (native && (
+                !("revision" in current) ||
+                !Number.isSafeInteger(expected.revision) ||
+                current.revision !== expected.revision
+            )) ||
             current.ownerId !== expected.ownerId ||
             current.businessId !== expected.businessId ||
             current.branchId !== expected.branchId ||
@@ -112,6 +151,105 @@ export function createCloudCustomerMediaTransport({
     ): Promise<MediaTransportResult> {
 
         assertScope();
+
+        if (nativeScope) {
+
+            const uncertain = (): MediaTransportResult =>
+                Object.freeze({
+                    httpStatus: 503,
+                    data: {
+                        error: "MEDIA_RECONCILIATION_REQUIRED",
+                        reconcileRequired: true
+                    }
+                });
+
+            const isCurrent = (session: {
+                ownerId: string;
+                businessId: string;
+                branchId: string;
+                binding: string;
+            }): boolean => {
+
+                assertScope();
+
+                return !signal?.aborted &&
+                    session.ownerId === expected.ownerId &&
+                    session.businessId === expected.businessId &&
+                    session.branchId === expected.branchId &&
+                    session.binding === expected.binding;
+            };
+
+            try {
+
+                if (signal?.aborted) {
+                    return uncertain();
+                }
+
+                // The privileged write transport performs fresh
+                // server verification before and after dispatch.
+                const before =
+                    nativeScope.getCurrentScope();
+
+                if (!isCurrent(before)) {
+                    return uncertain();
+                }
+
+                let payload: object;
+
+                if (operation === "part") {
+
+                    if (!(body instanceof ArrayBuffer)) {
+                        throw Error("INVALID_ORIGINAL_PART");
+                    }
+
+                    payload = {
+                        mediaId: headers["X-Paisarule-Media-Id"],
+                        draftId: headers["X-Paisarule-Draft-Id"],
+                        partNumber: Number(
+                            headers["X-Paisarule-Media-Part-Number"]
+                        ),
+                        sha256: headers["X-Paisarule-Part-Sha256"],
+                        bytes: body
+                    };
+
+                } else {
+
+                    if (typeof body !== "string") {
+                        throw Error("MEDIA_REQUEST_INVALID");
+                    }
+
+                    payload = JSON.parse(body);
+                }
+
+                // Existing privileged transport owns native timeouts.
+                // Do not race an in-flight mutation or retry it.
+                const result = await postNativeCustomerWrite(
+                    PREFIX + operation,
+                    payload,
+                    expected.binding,
+                    isCurrent
+                );
+
+                // Recheck the active lease after the verified
+                // privileged operation has returned.
+                const after =
+                    nativeScope.getCurrentScope();
+
+                if (
+                    !isCurrent(after) ||
+                    result.httpStatus === 503 ||
+                    result.data.error === "RECONCILIATION_REQUIRED" ||
+                    result.data.error === "MEDIA_RECONCILIATION_REQUIRED"
+                ) {
+                    return uncertain();
+                }
+
+                return Object.freeze(result);
+
+            } catch {
+                return uncertain();
+            }
+        }
 
         const controller = new AbortController();
 

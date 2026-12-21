@@ -47,3 +47,7 @@ _finora-*-backup-*/
 # PAISARULE archived Windows renderer snapshots
 /paisarule-native/windows-cloud/renderer-r169a-original-df08077b82cf445b9a70304b8cb5de54/
 /paisarule-native/windows-cloud/renderer-r184-original-d88df85d7bab4073b8eaa1b0eecd3b4a/
+
+# PAISARULE native Android generated caches
+/paisarule-native/android-cloud/android/.gradle/
+/paisarule-native/android-cloud/android/build/

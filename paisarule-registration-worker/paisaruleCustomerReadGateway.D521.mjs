@@ -531,7 +531,15 @@ export function createCustomerReadGateway({
 
                 success:true,
 
-                data:data.data
+                data:data.data,
+
+                ...(Number.isSafeInteger(data.activeCustomerCount) &&
+                    data.activeCustomerCount >= 0
+                    ? {
+                        activeCustomerCount:
+                            data.activeCustomerCount
+                    }
+                    : {})
 
             });
 

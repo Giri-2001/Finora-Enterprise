@@ -67,11 +67,12 @@ import {
   clearCustomerCache,
 } from "../../../store/customers/customer.store";
 
-import customerOfficeMapper, { mapCloudCustomerIdentity } from "../office/CustomerOfficeController/mappers/customerOfficeMapper";
+import customerOfficeMapper, { mapCloudCustomerIdentity, readWebsiteCloudCustomerFinance } from "../office/CustomerOfficeController/mappers/customerOfficeMapper";
 
 import type { OfficeCustomer } from "../office/CustomerOffice/types";
 
 import { storageManager } from "../../../storage/storageManager";
+import { isNativeCustomerPlatform, readNativeCustomerOwnerSession, subscribeNativeCustomerSession } from "../../../storage/adapters/paisaruleCloudCustomerTransport.D521";
 
 import { StorageMode } from "../../../storage/storage.types";
 
@@ -174,13 +175,16 @@ interface CustomerDepartmentProps {
 
 
 export default function CustomerDepartment({
-  authenticatedCloud = false,
+  authenticatedCloud: websiteAuthenticatedCloud = false,
   companyName,
 
   branchName,
 
   customerCreateGate,
 }: CustomerDepartmentProps) {
+  const nativeCustomerRead = isNativeCustomerPlatform();
+  const authenticatedCloud = websiteAuthenticatedCloud || nativeCustomerRead;
+  const [nativeNames, setNativeNames] = useState<{scopeKey:string;businessName:string;branchName:string} | null>(null);
   // Same server-verified identity source as Customer Step 1.
   // Never reuse a name from a different authenticated scope.
   const cardContext = getBusinessContext();
@@ -238,7 +242,7 @@ export default function CustomerDepartment({
   }, [cardScopeKey, authenticatedCloud]);
 
   const resolvedCardCompanyName = authenticatedCloud
-    ? (companyName ?? "")
+    ? (nativeCustomerRead && nativeNames?.scopeKey === cardScopeKey ? nativeNames.businessName : companyName ?? "")
     :
     verifiedCardBusiness?.scopeKey === cardScopeKey
       ? verifiedCardBusiness.businessName
@@ -280,6 +284,7 @@ export default function CustomerDepartment({
     scopeKey: string;
     revision: number;
     profiles: CustomerProfile[];
+    activeCustomerCount?: number;
   } | null>(null);
 
 
@@ -422,13 +427,61 @@ export default function CustomerDepartment({
   // previous storage session can never remain visible.
   // ==========================================================
 
+  const [nativeWizardAuthority, setNativeWizardAuthority] =
+    useState<Readonly<{
+      ownerId: string;
+      businessId: string;
+      branchId: string;
+      binding: string;
+      revision: number;
+    }> | null>(null);
+
   useEffect(() => {
     let cancelled = false;
+    let nativeBinding: string | undefined;
+    let ownedNativeRevision: number | undefined;
+    let unsubscribeNative: (()=>void) | undefined;
+    let nativeRevoked = false;
+
+    function clearOwnedNativeScope(): void {
+      if (ownedNativeRevision !== undefined &&
+          ownedNativeRevision === storageManager.getLifecycleRevision()) {
+        storageManager.clearAuthenticatedCloud();
+        clearCustomerCache();
+      }
+      ownedNativeRevision = undefined;
+    }
 
     async function loadCustomerOffice(): Promise<void> {
+      // PAISARULE TASK3 R37N8D6J
+      // Native-only timing. No identity or business data logged.
+      const nativeNavigationStarted =
+        nativeCustomerRead ? performance.now() : 0;
+
+      let nativeNavigationPrevious = nativeNavigationStarted;
+
+      function nativeNavigationTiming(stage: string): void {
+        if (!nativeCustomerRead || cancelled || nativeRevoked) return;
+
+        try {
+          const now = performance.now();
+
+          console.info(
+            "[PAISARULE_NATIVE_CUSTOMER_PERF]",
+            stage,
+            "stageMs=" + Math.round(now - nativeNavigationPrevious),
+            "totalMs=" + Math.round(now - nativeNavigationStarted)
+          );
+
+          nativeNavigationPrevious = now;
+        } catch {
+          // Diagnostics must never affect business execution.
+        }
+      }
       try {
         setCustomersLoading(true);
         setCloudIdentity(null);
+        setNativeWizardAuthority(null);
 
         setCustomerLoadError(undefined);
 
@@ -437,6 +490,56 @@ export default function CustomerDepartment({
         // ----------------------------------------------------
 
         if (authenticatedCloud) {
+
+          if (nativeCustomerRead) {
+            setNativeNames(null);
+            const session = await readNativeCustomerOwnerSession();
+            nativeNavigationTiming("OWNER_SESSION");
+            if (cancelled) return;
+            const context = requireBusinessContext();
+            if (session.ownerId !== context.ownerId || session.businessId !== context.businessId ||
+                session.branchId !== context.branchId ||
+                JSON.stringify([session.ownerId,session.businessId,session.branchId]) !== cardScopeKey) {
+              throw Error("Cloud business context mismatch.");
+            }
+
+            nativeBinding = session.binding;
+
+            unsubscribeNative = subscribeNativeCustomerSession((raw) => {
+              if (cancelled || !raw || typeof raw !== "object") return;
+              const event = raw as Record<string,unknown>;
+              if (event.binding !== session.binding ||
+                  !["SESSION_REVOKED","SESSION_REVALIDATION_REQUIRED"].includes(String(event.status))) return;
+              nativeRevoked = true;
+              setNativeWizardAuthority(null);
+              setShowCustomerWizard(false);
+              setEditingCustomer(undefined);
+              clearOwnedNativeScope();
+              clearCustomerCache();
+              setCloudIdentity(null);
+              setCustomers([]);
+              setNativeNames(null);
+              setCustomerLoadError("Customer session changed. Reload Customers.");
+              setCustomersLoading(false);
+            });
+
+            if (cancelled || nativeRevoked) return;
+            const activation = storageManager.activateAuthenticatedCloud({
+              ownerId:session.ownerId,businessId:session.businessId,branchId:session.branchId,binding:session.binding
+            },true);
+            ownedNativeRevision = storageManager.getLifecycleRevision();
+            const activated = await activation;
+            nativeNavigationTiming("STORAGE_ACTIVATION");
+            if (cancelled || nativeRevoked) {
+              clearOwnedNativeScope();
+              return;
+            }
+            if (!activated.success) throw Error("Authenticated Native Customer storage unavailable.");
+            const businessName = typeof session.businessName === "string" ? session.businessName.trim() : "";
+            const verifiedBranch = typeof session.branchName === "string" ? session.branchName.trim() : "";
+            if (!businessName || !verifiedBranch || businessName.length > 256 || verifiedBranch.length > 256) throw Error("Native Customer identity unavailable.");
+            setNativeNames({scopeKey:cardScopeKey,businessName,branchName:verifiedBranch});
+          }
 
           if (
             !storageManager.isInitialized() ||
@@ -467,8 +570,9 @@ export default function CustomerDepartment({
           const result = await storageManager.getAll<CustomerProfile>({
             entity: "CUSTOMER"
           });
+          nativeNavigationTiming("CUSTOMER_LIST_READ");
 
-          if (cancelled) return;
+          if (cancelled || nativeRevoked) return;
 
           if (
             !result.success ||
@@ -531,16 +635,71 @@ export default function CustomerDepartment({
           }
 
           // No persistence, financial reads or fake zero balances.
-          const mappedCustomers =
+          let mappedCustomers: OfficeCustomer[] =
             mapCloudCustomerIdentity(profiles);
+
+          // Keep the original identity-only view if
+          // financial reads are temporarily unavailable.
+          if (!nativeCustomerRead && websiteAuthenticatedCloud) {
+            try {
+
+              mappedCustomers =
+                await readWebsiteCloudCustomerFinance(profiles);
+
+            } catch {
+              // No false zero balances or local fallback.
+            }
+          }
+
+          if (
+            cancelled ||
+            revision !== storageManager.getLifecycleRevision() ||
+            storageManager.getStorageMode() !== StorageMode.CLOUD
+          ) {
+            return;
+          }
+
+          const financeScope = requireBusinessContext();
+
+          if (
+            financeScope.ownerId !== scope.ownerId ||
+            financeScope.businessId !== scope.businessId ||
+            financeScope.branchId !== scope.branchId
+          ) {
+            throw Error("CLOUD_CUSTOMER_FINANCE_SCOPE_CHANGED");
+          }
 
           hydrateCustomers(profiles);
 
           setCustomers(mappedCustomers);
 
+          if (nativeCustomerRead) {
+
+            if (
+              !nativeBinding ||
+              typeof finalScope.ownerId !== "string" ||
+              !finalScope.ownerId ||
+              typeof finalScope.businessId !== "string" ||
+              !finalScope.businessId ||
+              typeof finalScope.branchId !== "string" ||
+              !finalScope.branchId
+            ) {
+              throw Error("Native Customer session unavailable.");
+            }
+
+            setNativeWizardAuthority(Object.freeze({
+              ownerId: finalScope.ownerId,
+              businessId: finalScope.businessId,
+              branchId: finalScope.branchId,
+              binding: nativeBinding,
+              revision
+            }));
+          }
+
           setCloudIdentity({
             scopeKey: cardScopeKey,
             revision,
+            activeCustomerCount: result.activeCustomerCount,
             profiles: profiles.filter(
               (profile) =>
                 !profile.identity.isDeleted &&
@@ -605,9 +764,10 @@ export default function CustomerDepartment({
 
         setCustomers(mappedCustomers);
       } catch (error) {
-        if (cancelled) {
+        if (cancelled || nativeRevoked) {
           return;
         }
+        if (nativeCustomerRead) clearOwnedNativeScope();
 
         console.error("FINORA CUSTOMER OFFICE LOAD ERROR:", error);
 
@@ -625,14 +785,38 @@ export default function CustomerDepartment({
 
     return () => {
       cancelled = true;
+      unsubscribeNative?.();
+      if (nativeCustomerRead) clearOwnedNativeScope();
     };
-  }, [customerDataVersion, authenticatedCloud, cardScopeKey]);
+  }, [customerDataVersion, authenticatedCloud, nativeCustomerRead, cardScopeKey]);
 
   // ==========================================================
   // OPEN CUSTOMER WIZARD
   // ==========================================================
 
+  const nativeWizardReady =
+    nativeCustomerRead &&
+    authenticatedCloud &&
+    nativeWizardAuthority !== null &&
+    cloudIdentity !== null &&
+    cloudIdentity.scopeKey === cardScopeKey &&
+    cloudIdentity.revision === nativeWizardAuthority.revision &&
+    storageManager.isInitialized() &&
+    storageManager.getStorageMode() === StorageMode.CLOUD &&
+    storageManager.getDataContext() === "REAL" &&
+    nativeWizardAuthority.revision ===
+      storageManager.getLifecycleRevision() &&
+    JSON.stringify([
+      nativeWizardAuthority.ownerId,
+      nativeWizardAuthority.businessId,
+      nativeWizardAuthority.branchId
+    ]) === cardScopeKey;
+
   const handleOpenCustomerWizard = useCallback(() => {
+    if (nativeCustomerRead && (
+      !nativeWizardReady ||
+      nativeWizardAuthority?.revision !== storageManager.getLifecycleRevision()
+    )) return;
     if (authenticatedCloud) {
       if (
         !storageManager.isInitialized() ||
@@ -709,13 +893,17 @@ export default function CustomerDepartment({
         );
       }
     })();
-  }, [authenticatedCloud]);
+  }, [nativeWizardReady, nativeWizardAuthority, authenticatedCloud,nativeCustomerRead]);
 
   // ==========================================================
   // OPEN CUSTOMER WIZARD — EDIT MODE
   // ==========================================================
 
   const handleEditCustomer = useCallback((customer: OfficeCustomer) => {
+    if (nativeCustomerRead && (
+      !nativeWizardReady ||
+      nativeWizardAuthority?.revision !== storageManager.getLifecycleRevision()
+    )) return;
     if (authenticatedCloud) {
       if (
         !storageManager.isInitialized() ||
@@ -755,8 +943,9 @@ export default function CustomerDepartment({
     // ----------------------------------------------------
 
     window.dispatchEvent(new CustomEvent(CUSTOMER_WIZARD_OPEN_EVENT));
-  }, [
+  }, [nativeWizardReady, nativeWizardAuthority,
     authenticatedCloud,
+    nativeCustomerRead,
     cardScopeKey,
     cloudIdentity,
     customers
@@ -807,8 +996,16 @@ export default function CustomerDepartment({
           CUSTOMER OFFICE / CUSTOMER WIZARD
           ==================================================== */}
 
-      {showCustomerWizard ? (
-        <CustomerWizard authenticatedCloud={authenticatedCloud} editCustomer={editingCustomer}
+      {showCustomerWizard && (!nativeCustomerRead || nativeWizardReady) ? (
+        <CustomerWizard
+          key={nativeCustomerRead
+            ? nativeWizardAuthority?.binding + ":" + nativeWizardAuthority?.revision
+            : undefined}
+          nativeExpectedScope={nativeCustomerRead
+            ? nativeWizardAuthority ?? undefined
+            : undefined}
+          authenticatedCloud={authenticatedCloud}
+          editCustomer={editingCustomer}
           onBackToCustomersHub={handleBackToCustomersHub}
         />
       ) : (
@@ -824,9 +1021,10 @@ export default function CustomerDepartment({
             storageManager.getStorageMode() === StorageMode.CLOUD ? (
               <CustomerOfficeController
                 key={cardScopeKey + ":" + cloudIdentity.revision}
+                cloudActiveCustomerCount={cloudIdentity.activeCustomerCount}
                 customers={customers}
                 companyName={resolvedCardCompanyName}
-                branchName={branchName}
+                branchName={nativeCustomerRead && nativeNames?.scopeKey === cardScopeKey ? nativeNames.branchName : branchName}
                 financialDataAvailable={false}
                 initialCustomerId={
                   savedCustomerSelection?.scopeKey === cardScopeKey
@@ -834,8 +1032,8 @@ export default function CustomerDepartment({
                     : undefined
                 }
                 onInitialCustomerSelected={clearSavedCustomerSelection}
-                addCustomerDisabled={false}
-                addCustomerTitle="Add Customer"
+                addCustomerDisabled={nativeCustomerRead && !nativeWizardReady}
+                addCustomerTitle={nativeCustomerRead && !nativeWizardReady ? "Customer session unavailable" : "Add Customer"}
                 onOpenCustomerWizard={handleOpenCustomerWizard}
                 onEditCustomer={handleEditCustomer}
               />
@@ -883,4 +1081,3 @@ export default function CustomerDepartment({
 // ============================================================
 // END
 // ============================================================
-

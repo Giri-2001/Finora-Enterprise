@@ -389,6 +389,8 @@ export interface StorageResetScope {
 // ============================================================
 
 export interface StorageResult<T = unknown> {
+  // Authoritative branch-wide count from Customer list read.
+  activeCustomerCount?: number;
   success: boolean;
 
   data?: T;

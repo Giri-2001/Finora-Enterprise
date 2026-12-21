@@ -83,12 +83,15 @@ const trackedAccount = {
   }
 };
 
+import { nativeCustomerWriteBridge } from "./vite.paisarule-native-customer-write.T3R37I2";
+
 export default defineConfig({
 
   ...baseConfig,
 
   plugins:[
 
+    nativeCustomerWriteBridge(),
     trackedAccount,
 
     ...(baseConfig.plugins || [])

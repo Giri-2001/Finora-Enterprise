@@ -1,3 +1,11 @@
+import {
+    isNativeCustomerPlatform
+} from "./paisaruleCloudCustomerTransport.D521";
+
+import {
+    postNativeCustomerWrite
+} from "./paisaruleNativeCustomerWriteTransport.T3";
+
 const ORIGIN = "https://paisarule.com";
 
 const UUID =
@@ -95,7 +103,7 @@ export function createCustomerWriteTransport({
 
     ): Promise<TransportResult> {
 
-        if (getOrigin() !== ORIGIN) {
+        if (getOrigin() !== ORIGIN && !isNativeCustomerPlatform()) {
 
             throw Error("CUSTOMER_ORIGIN_REQUIRED");
         }
@@ -121,6 +129,14 @@ export function createCustomerWriteTransport({
         ) {
 
             throw Error("CUSTOMER_REQUEST_TOO_LARGE");
+        }
+
+        if (isNativeCustomerPlatform()) {
+            return postNativeCustomerWrite(
+                route,
+                payload,
+                sessionBinding
+            );
         }
 
         const controller = new AbortController();
@@ -466,13 +482,38 @@ export async function cancelCloudCustomerDraft(
 ): Promise<boolean> {
 
     if (
-        window.location.origin !== ORIGIN ||
+        (window.location.origin !== ORIGIN && !isNativeCustomerPlatform()) ||
         !UUID.test(draftId) ||
         !Number.isSafeInteger(revision) ||
         revision < 1 ||
         !/^[a-f0-9]{64}$/.test(sessionBinding)
     ) {
         return false;
+    }
+
+    if (isNativeCustomerPlatform()) {
+
+        try {
+
+            const result = await postNativeCustomerWrite(
+                "/owner/storage/customers/draft/cancel",
+                {draftId, revision},
+                sessionBinding
+            );
+
+            const data = result.data;
+
+            return (
+                result.httpStatus === 200 &&
+                data.success === true &&
+                data.status === "DRAFT_CANCELLED" &&
+                data.draftId === draftId.toLowerCase() &&
+                data.revision === revision + 1
+            );
+
+        } catch {
+            return false;
+        }
     }
 
     const controller = new AbortController();

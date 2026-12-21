@@ -1,4 +1,17 @@
 import {
+  isNativeCustomerPlatform,
+} from "./paisaruleCloudCustomerTransport.D521";
+
+import type {
+  openNativeCustomerWizardScope,
+} from "./paisaruleNativeCustomerWizardScope.T3";
+
+type NativeNumberPreviewScope = Pick<
+  Awaited<ReturnType<typeof openNativeCustomerWizardScope>>,
+  "getCurrentScope" | "verifyCurrentScope"
+>;
+
+import {
   getPaisaruleVerifiedNumberingScope,
 } from "../../services/business/businessContextService";
 
@@ -15,11 +28,19 @@ export type CloudCustomerNumberPreview = Readonly<{
   customerId: string;
 }>;
 
-export async function readCloudCustomerNumberPreview():
-  Promise<CloudCustomerNumberPreview> {
+export async function readCloudCustomerNumberPreview(
+  nativeScope?: NativeNumberPreviewScope
+): Promise<CloudCustomerNumberPreview> {
 
-  const scope =
-    getPaisaruleVerifiedNumberingScope();
+  const native = isNativeCustomerPlatform();
+
+  if (native !== Boolean(nativeScope)) {
+    throw Error("NUMBERING_PLATFORM_SCOPE_MISMATCH");
+  }
+
+  const scope = nativeScope
+    ? await nativeScope.verifyCurrentScope()
+    : getPaisaruleVerifiedNumberingScope();
 
   if (!scope) {
 
@@ -42,9 +63,14 @@ export async function readCloudCustomerNumberPreview():
     const result =
       await client.read("NUMBERING");
 
+    const currentScope = nativeScope
+      ? await nativeScope.verifyCurrentScope()
+      : getPaisaruleVerifiedNumberingScope();
+
     if (
-      getPaisaruleVerifiedNumberingScope()
-        !== scope
+      currentScope !== scope ||
+      (nativeScope &&
+        nativeScope.getCurrentScope() !== scope)
     ) {
 
       throw Error(
