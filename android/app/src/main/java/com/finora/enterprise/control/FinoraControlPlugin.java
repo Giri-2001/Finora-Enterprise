@@ -13021,8 +13021,8 @@ private boolean isValidEntitlement(
             }
 
             String album = "loan".equals(kind)
-                ? "Finora Loan Receipts"
-                : "Finora Collection Receipts";
+                ? "PAISARULE Loan Receipts"
+                : "PAISARULE Collection Receipts";
 
             android.content.ContentValues values =
                 new android.content.ContentValues();

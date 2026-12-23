@@ -18,7 +18,7 @@ const rows=[{id:"PAISA-CUS-100001",entity:"CUSTOMER"},{id:"PAISA-CUS-100002",ent
 function reply(item,result){native.onmessage({data:JSON.stringify({type:"response",id:item.id,result})})}
 function revoke(){native.onmessage({data:JSON.stringify({type:"event",event:{status:"SESSION_REVOKED",binding}})})}
 (async()=>{
- assert.equal(typeof bridge.read,"function");assert.equal(Object.keys(bridge).join(","),"read");console.log("PASS: narrow Customer read bridge");
+ assert.equal(typeof bridge.read,"function");assert.equal(typeof bridge.write,"function");assert.equal(typeof bridge.requestLoan,"function");assert.equal(Object.keys(bridge).sort().join(","),"read,requestLoan,write");console.log("PASS: exact Customer and Loan bridge methods");
  let result=await bridge.read({...q,limit:101},binding);assert.equal(result.httpStatus,400);assert.equal(sent.length,0);console.log("PASS: invalid pagination denied");
  result=await bridge.read({...q,path:"/other"},binding);assert.equal(result.httpStatus,400);assert.equal(sent.length,0);console.log("PASS: arbitrary route denied");
  result=await bridge.read(q,"bad");assert.equal(result.httpStatus,400);assert.equal(sent.length,0);console.log("PASS: invalid binding denied");

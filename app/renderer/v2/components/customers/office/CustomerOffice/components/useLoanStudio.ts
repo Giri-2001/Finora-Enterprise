@@ -1,3 +1,10 @@
+
+import {
+  GOLD_STUDIO_RESUME_QUERY,
+  goldResumeScopeKey,
+  type GoldStudioResumeHint,
+} from "./GoldCloudLoanStudioContract.T4R19G2F";
+
 // ============================================================
 // FINORA ENTERPRISE OS™
 // LOAN STUDIO STATE / BUSINESS ENGINE
@@ -76,6 +83,10 @@
 // ============================================================
 
 import { useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  useGoldCloudStudioPersistence,
+} from "./useGoldCloudStudioPersistence.T4R19G2G";
 
 import {
   prepareCloudLoanDocument,
@@ -769,7 +780,19 @@ export function useLoanStudio({
   initialLoanAmount,
   goldStepOne,
   onGoldStepOneDetails,
+  goldCloudContinuation,
 }: LoanStudioProps) {
+
+  // PAISARULE T4R19-G2H
+  // Existing authenticated Gold draft lifecycle.
+  // Standard and legacy callers do not open this session.
+  const goldCloudPersistence =
+    useGoldCloudStudioPersistence(
+      entryMode === "GOLD" &&
+      requiresCloudLoanWorkspace()
+        ? goldCloudContinuation
+        : undefined
+    );
   /* ==========================================================
      INITIAL LAUNCH CONTEXT
 
@@ -2629,6 +2652,649 @@ export function useLoanStudio({
      - successful Loan creation
   ========================================================== */
 
+  // PAISARULE T4R19-G2I
+  // Gold financial fields only.
+  // The existing Gold persistence adapter owns draft identity,
+  // revision, immutable valuation and custody information.
+
+  function buildCurrentGoldFinancialFields():
+    Readonly<Record<string, unknown>> {
+
+    if (
+      draftMode !== "GOLD" ||
+      !requiresCloudLoanWorkspace() ||
+      !goldCloudContinuation ||
+      !goldCloudPersistence.ready ||
+      !goldCloudPersistence.confirmed ||
+      !getPaisaruleVerifiedNumberingScope() ||
+      !verifiedCloudSelectedCustomer
+    ) {
+      throw Error("GOLD_FINANCIAL_SCOPE_REQUIRED");
+    }
+
+    const identity = goldCloudContinuation.identity;
+    const confirmed = goldCloudPersistence.confirmed;
+
+    if (
+      confirmed.draftId !== identity.draftId ||
+      verifiedCloudSelectedCustomer.customerId !==
+        identity.customerId ||
+      !Number.isSafeInteger(confirmed.revision) ||
+      confirmed.revision < identity.revision
+    ) {
+      throw Error("GOLD_FINANCIAL_IDENTITY_CHANGED");
+    }
+
+    const amount = String(loanAmount);
+
+    if (
+      !/^[0-9]+(?:\.[0-9]{1,2})?$/.test(amount) ||
+      !Number.isFinite(Number(amount)) ||
+      Number(amount) !== identity.sanctionedAmount
+    ) {
+      throw Error("GOLD_FINANCIAL_PRINCIPAL_CHANGED");
+    }
+
+    const validLoanDate =
+      resolveBusinessDate(loanBusinessDate);
+
+    if (
+      !validLoanDate ||
+      validLoanDate !== loanBusinessDate ||
+      !isPermittedLoanDate(
+        validLoanDate,
+        getTrustedLoanToday()
+      )
+    ) {
+      throw Error("INVALID_GOLD_LOAN_BUSINESS_DATE");
+    }
+
+    return Object.freeze({
+      loanBusinessDate,
+      loanAmount: amount,
+      interest,
+      processingFee,
+      advanceDeduction,
+      penaltyType,
+      penaltyValue,
+      lateFee,
+      emiCalculation,
+      firstInstallmentDate,
+      repaymentType,
+      duration,
+      durationType,
+      guarantorName,
+      guarantorPhone,
+      guarantorOccupation,
+      guarantorAddress,
+      guarantorRelationship,
+      guarantorVerificationStatus,
+      guarantorIdentityVerification,
+      purpose,
+      remarks,
+      paymentMode,
+    });
+  }
+
+  // PAISARULE T4R19-G2J
+  // Explicit, serialized Gold financial save.
+  // Existing Gold lifecycle owns transport and revision.
+  // No duplicate creation or automatic retry.
+
+  // PAISARULE T4R19-G2K-R1
+  // Confirmed Gold financial recovery.
+  // No duplicate draft creation or recovery writes.
+
+  const goldHydratedKeyRef = useRef("");
+
+  const [
+    goldHydrationState,
+    setGoldHydrationState,
+  ] = useState<
+    "PENDING" | "READY" | "BLOCKED"
+  >("PENDING");
+
+  const goldHydrationKey = goldCloudContinuation
+    ? JSON.stringify([
+        goldCloudContinuation.identity.draftId,
+        goldCloudContinuation.identity.revision,
+        goldCloudContinuation.identity.customerId,
+        goldCloudContinuation.identity.sanctionedAmount,
+        goldCloudContinuation.initialStep,
+      ])
+    : "";
+
+  const goldRecoveryHydrated =
+    !!goldHydrationKey &&
+    goldHydrationState === "READY" &&
+    goldHydratedKeyRef.current === goldHydrationKey;
+
+  useEffect(() => {
+
+    if (
+      !goldHydrationKey ||
+      draftMode !== "GOLD" ||
+      !requiresCloudLoanWorkspace() ||
+      !goldCloudContinuation
+    ) {
+      goldHydratedKeyRef.current = "";
+      setGoldHydrationState("PENDING");
+      return;
+    }
+
+    if (
+      goldHydratedKeyRef.current === goldHydrationKey
+    ) {
+      return;
+    }
+
+    if (goldCloudPersistence.status === "BLOCKED") {
+      setGoldHydrationState("BLOCKED");
+      return;
+    }
+
+    if (
+      !goldCloudPersistence.ready ||
+      !goldCloudPersistence.confirmed
+    ) {
+      return;
+    }
+
+    // Trusted date may still be loading.
+    // Wait for existing server date authority.
+
+    const maximum = getTrustedLoanToday();
+
+    if (!maximum) {
+      setGoldHydrationState("PENDING");
+      return;
+    }
+
+    try {
+
+      const snapshot =
+        goldCloudPersistence.confirmed;
+
+      const identity =
+        goldCloudContinuation.identity;
+
+      if (
+        !getPaisaruleVerifiedNumberingScope() ||
+        snapshot.draftId !== identity.draftId ||
+        snapshot.revision !== identity.revision ||
+        snapshot.payload.customerId !== identity.customerId ||
+        snapshot.blocked ||
+        snapshot.busy
+      ) {
+        throw Error("GOLD_RECOVERY_IDENTITY_CHANGED");
+      }
+
+      const payload = snapshot.payload;
+
+      if (
+        snapshot.currentStep < 1 ||
+        snapshot.currentStep > 6 ||
+        goldCloudContinuation.initialStep !==
+          (snapshot.currentStep === 1
+            ? 2
+            : snapshot.currentStep)
+      ) {
+        throw Error("GOLD_RECOVERY_STEP_MISMATCH");
+      }
+
+      if (
+        payload.documents !== undefined &&
+        (
+          !Array.isArray(payload.documents) ||
+          payload.documents.length !== 0
+        )
+      ) {
+        throw Error("GOLD_DOCUMENT_RECOVERY_REQUIRED");
+      }
+
+      const allowedFields = [
+        "loanBusinessDate",
+        "loanAmount",
+        "interest",
+        "processingFee",
+        "advanceDeduction",
+        "penaltyType",
+        "penaltyValue",
+        "lateFee",
+        "emiCalculation",
+        "firstInstallmentDate",
+        "repaymentType",
+        "duration",
+        "durationType",
+        "guarantorName",
+        "guarantorPhone",
+        "guarantorOccupation",
+        "guarantorAddress",
+        "guarantorRelationship",
+        "guarantorVerificationStatus",
+        "guarantorIdentityVerification",
+        "purpose",
+        "remarks",
+        "paymentMode",
+      ] as const;
+
+      const values: Record<string, string> =
+        Object.create(null);
+
+      for (const field of allowedFields) {
+
+        const value = payload[field];
+
+        if (value === undefined) {
+          continue;
+        }
+
+        if (
+          typeof value !== "string" ||
+          value.length > 4096
+        ) {
+          throw Error("INVALID_GOLD_RECOVERY_FIELD");
+        }
+
+        values[field] = value;
+      }
+
+      if (
+        values.loanAmount !== undefined &&
+        (
+          !/^[0-9]+(?:\.[0-9]{1,2})?$/.test(
+            values.loanAmount
+          ) ||
+          Number(values.loanAmount) !==
+            identity.sanctionedAmount
+        )
+      ) {
+        throw Error("GOLD_RECOVERY_PRINCIPAL_CHANGED");
+      }
+
+      values.loanAmount =
+        String(identity.sanctionedAmount);
+
+      if (
+        values.paymentMode !== undefined &&
+        !["cash", "cheque", "bank", "upi"].includes(
+          values.paymentMode
+        )
+      ) {
+        throw Error("INVALID_GOLD_RECOVERY_PAYMENT_MODE");
+      }
+
+
+      if (values.loanBusinessDate !== undefined) {
+
+        const validDate =
+          resolveBusinessDate(
+            values.loanBusinessDate
+          );
+
+        if (
+          !validDate ||
+          validDate !== values.loanBusinessDate ||
+          !isPermittedLoanDate(
+            validDate,
+            maximum
+          )
+        ) {
+          throw Error("INVALID_GOLD_RECOVERY_DATE");
+        }
+      }
+
+      // Reuse existing repayment synchronization rules.
+
+      if (values.durationType !== undefined) {
+
+        if (
+          !["", "months", "years"].includes(
+            values.durationType
+          )
+        ) {
+          throw Error("INVALID_GOLD_RECOVERY_DURATION");
+        }
+
+        const expectedRepayment =
+          values.durationType === "months"
+            ? "MONTHLY"
+            : values.durationType === "years"
+              ? "YEARLY"
+              : "";
+
+        if (
+          values.repaymentType !== undefined &&
+          values.repaymentType !== expectedRepayment
+        ) {
+          throw Error("INVALID_GOLD_RECOVERY_REPAYMENT");
+        }
+      }
+
+      if (values.loanBusinessDate !== undefined) {
+        setLoanBusinessDate(values.loanBusinessDate as Parameters<typeof setLoanBusinessDate>[0]);
+      }
+
+      if (values.loanAmount !== undefined) {
+        setLoanAmount(values.loanAmount as Parameters<typeof setLoanAmount>[0]);
+      }
+
+      if (values.interest !== undefined) {
+        setInterest(values.interest as Parameters<typeof setInterest>[0]);
+      }
+
+      if (values.processingFee !== undefined) {
+        setProcessingFee(values.processingFee as Parameters<typeof setProcessingFee>[0]);
+      }
+
+      if (values.advanceDeduction !== undefined) {
+        setAdvanceDeduction(values.advanceDeduction as Parameters<typeof setAdvanceDeduction>[0]);
+      }
+
+      if (values.penaltyType !== undefined) {
+        setPenaltyType(values.penaltyType as Parameters<typeof setPenaltyType>[0]);
+      }
+
+      if (values.penaltyValue !== undefined) {
+        setPenaltyValue(values.penaltyValue as Parameters<typeof setPenaltyValue>[0]);
+      }
+
+      if (values.lateFee !== undefined) {
+        setLateFee(values.lateFee as Parameters<typeof setLateFee>[0]);
+      }
+
+      if (values.emiCalculation !== undefined) {
+        setEMICalculation(values.emiCalculation as Parameters<typeof setEMICalculation>[0]);
+      }
+
+      if (values.firstInstallmentDate !== undefined) {
+        setFirstInstallmentDate(values.firstInstallmentDate as Parameters<typeof setFirstInstallmentDate>[0]);
+      }
+
+      if (values.repaymentType !== undefined) {
+        setRepaymentType(values.repaymentType as Parameters<typeof setRepaymentType>[0]);
+      }
+
+      if (values.duration !== undefined) {
+        setDuration(values.duration as Parameters<typeof setDuration>[0]);
+      }
+
+      if (values.durationType !== undefined) {
+        setDurationType(values.durationType as Parameters<typeof setDurationType>[0]);
+      }
+
+      if (values.guarantorName !== undefined) {
+        setGuarantorName(values.guarantorName as Parameters<typeof setGuarantorName>[0]);
+      }
+
+      if (values.guarantorPhone !== undefined) {
+        setGuarantorPhone(values.guarantorPhone as Parameters<typeof setGuarantorPhone>[0]);
+      }
+
+      if (values.guarantorOccupation !== undefined) {
+        setGuarantorOccupation(values.guarantorOccupation as Parameters<typeof setGuarantorOccupation>[0]);
+      }
+
+      if (values.guarantorAddress !== undefined) {
+        setGuarantorAddress(values.guarantorAddress as Parameters<typeof setGuarantorAddress>[0]);
+      }
+
+      if (values.guarantorRelationship !== undefined) {
+        setGuarantorRelationship(values.guarantorRelationship as Parameters<typeof setGuarantorRelationship>[0]);
+      }
+
+      if (values.guarantorVerificationStatus !== undefined) {
+        setGuarantorVerificationStatus(values.guarantorVerificationStatus as Parameters<typeof setGuarantorVerificationStatus>[0]);
+      }
+
+      if (values.guarantorIdentityVerification !== undefined) {
+        setGuarantorIdentityVerification(values.guarantorIdentityVerification as Parameters<typeof setGuarantorIdentityVerification>[0]);
+      }
+
+      if (values.purpose !== undefined) {
+        setPurpose(values.purpose as Parameters<typeof setPurpose>[0]);
+      }
+
+      if (values.remarks !== undefined) {
+        setRemarks(values.remarks as Parameters<typeof setRemarks>[0]);
+      }
+
+      if (values.paymentMode !== undefined) {
+        setPaymentMode(values.paymentMode as Parameters<typeof setPaymentMode>[0]);
+      }
+
+      goldHydratedKeyRef.current =
+        goldHydrationKey;
+
+      setGoldHydrationState("READY");
+
+    } catch {
+
+      goldHydratedKeyRef.current = "";
+      setGoldHydrationState("BLOCKED");
+    }
+
+  }, [
+    goldHydrationKey,
+    goldCloudPersistence.status,
+    goldCloudPersistence.confirmed,
+    goldCloudPersistence.ready,
+    trustedLoanToday,
+    draftMode,
+  ]);
+
+  const goldFinancialSaveBusyRef = useRef(false);
+
+  async function persistGoldStudioFinancialFields(
+    targetStep: Parameters<
+      typeof goldCloudPersistence.save
+    >[0]
+  ): Promise<boolean> {
+
+    if (
+      draftMode !== "GOLD" ||
+      !requiresCloudLoanWorkspace() ||
+      !goldCloudContinuation ||
+      !goldCloudPersistence.ready ||
+      !goldCloudPersistence.confirmed ||
+      !goldRecoveryHydrated ||
+      goldFinancialSaveBusyRef.current ||
+      cloudWriteBusyRef.current ||
+      cloudFinalBusyRef.current ||
+      hasPendingFinalLoan() ||
+      documentUploadBusyRef.current
+    ) {
+      return false;
+    }
+
+    // Documents require their own verified integration.
+    // Never silently discard an existing document.
+
+    if (documents.length !== 0) {
+      return false;
+    }
+
+    const before = goldCloudPersistence.confirmed;
+    const identity = goldCloudContinuation.identity;
+
+    if (
+      !verifiedCloudSelectedCustomer ||
+      verifiedCloudSelectedCustomer.customerId !==
+        identity.customerId ||
+      activeCustomerId !== identity.customerId ||
+      before.payload.customerId !== identity.customerId ||
+      Number(loanAmount) !== identity.sanctionedAmount ||
+      !getTrustedLoanToday() ||
+      !isPermittedLoanDate(
+        loanBusinessDate,
+        getTrustedLoanToday()
+      )
+    ) {
+      return false;
+    }
+
+    if (
+      before.draftId !== identity.draftId ||
+      before.revision < identity.revision ||
+      !Number.isInteger(targetStep) ||
+      targetStep < 2 ||
+      targetStep > 6 ||
+      targetStep < before.currentStep ||
+      (
+        targetStep > before.currentStep + 1 &&
+        !(
+          before.currentStep === 1 &&
+          step === 2 &&
+          targetStep === 3
+        )
+      )
+    ) {
+      return false;
+    }
+
+    const scope = getPaisaruleVerifiedNumberingScope();
+
+    if (!scope) {
+      return false;
+    }
+
+    const scopeKey = JSON.stringify([
+      scope.ownerId,
+      scope.businessId,
+      scope.branchId,
+      scope.binding,
+      scope.revision,
+    ]);
+
+    function assertGoldFinancialScope(): void {
+
+      const current =
+        getPaisaruleVerifiedNumberingScope();
+
+      if (
+        !current ||
+        !requiresCloudLoanWorkspace() ||
+        JSON.stringify([
+          current.ownerId,
+          current.businessId,
+          current.branchId,
+          current.binding,
+          current.revision,
+        ]) !== scopeKey
+      ) {
+        throw Error(
+          "GOLD_FINANCIAL_SAVE_SCOPE_CHANGED"
+        );
+      }
+    }
+
+    goldFinancialSaveBusyRef.current = true;
+
+    try {
+
+      assertGoldFinancialScope();
+
+      const fields =
+        buildCurrentGoldFinancialFields();
+
+      const confirmed =
+        await goldCloudPersistence.save(
+          targetStep,
+          fields
+        );
+
+      assertGoldFinancialScope();
+
+      if (
+        confirmed.draftId !== before.draftId ||
+        confirmed.revision <= before.revision ||
+        confirmed.currentStep !== targetStep ||
+        confirmed.blocked ||
+        confirmed.busy
+      ) {
+        throw Error(
+          "GOLD_FINANCIAL_SAVE_NOT_CONFIRMED"
+        );
+      }
+
+      return true;
+
+    } catch {
+
+      // A failed or uncertain write must never
+      // be presented as a confirmed Cloud save.
+      // The existing lifecycle blocks uncertain writes.
+
+      return false;
+
+    } finally {
+
+      goldFinancialSaveBusyRef.current = false;
+    }
+  }
+
+  // PAISARULE T4R19-G2L
+  // A financial-only transition primitive.
+  // Existing UI validation must run before invoking it.
+
+  async function confirmGoldFinancialTransition(
+    targetStep: Parameters<
+      typeof goldCloudPersistence.save
+    >[0]
+  ): Promise<boolean> {
+
+    if (
+      draftMode !== "GOLD" ||
+      !requiresCloudLoanWorkspace() ||
+      !goldRecoveryHydrated ||
+      !goldCloudPersistence.ready ||
+      !goldCloudPersistence.confirmed ||
+      goldFinancialSaveBusyRef.current ||
+      !Number.isInteger(step) ||
+      step < 2 ||
+      step >= 6 ||
+      targetStep !== step + 1
+    ) {
+      return false;
+    }
+
+    const before = goldCloudPersistence.confirmed;
+
+    // Step One -> Step Two is handled by the
+    // existing verified Gold continuation contract.
+    // Do not skip a server-confirmed draft step.
+
+    if (
+      !Number.isInteger(before.currentStep) ||
+      before.currentStep < 1 ||
+      before.currentStep > 6
+    ) {
+      return false;
+    }
+
+    if (
+      before.currentStep < step &&
+      !(
+        before.currentStep === 1 &&
+        step === 2 &&
+        targetStep === 3
+      )
+    ) {
+      return false;
+    }
+
+    // PAISARULE T4R19-G2U-R1
+    // UI editing position must not reduce server progress.
+    const confirmedTarget = Math.max(
+      before.currentStep,
+      targetStep
+    ) as Parameters<typeof goldCloudPersistence.save>[0];
+
+    return persistGoldStudioFinancialFields(
+      confirmedTarget
+    );
+  }
+
   function buildCurrentCloudLoanDraftPayload(
     overrides: {
       disbursementSavedAt?: string;
@@ -4296,6 +4962,74 @@ export function useLoanStudio({
       return true;
     }
 
+    // PAISARULE T4R19-G3L-B2A
+    // Gold owns its own verified later-step persistence.
+    // A Standard draft snapshot cannot confirm Gold edits.
+    if (
+      draftMode === "GOLD" &&
+      requiresCloudLoanWorkspace() &&
+      goldCloudContinuation
+    ) {
+      try {
+        if (
+          !goldRecoveryHydrated ||
+          !goldCloudPersistence.ready ||
+          !goldCloudPersistence.confirmed ||
+          goldFinancialSaveBusyRef.current ||
+          cloudWriteBusyRef.current ||
+          cloudFinalBusyRef.current ||
+          cloudAutosaveRef.current?.snapshot().active ||
+          documentUploadBusyRef.current ||
+          hasPendingFinalLoan() ||
+          documents.length !== 0
+        ) {
+          return true;
+        }
+
+        const confirmed = goldCloudPersistence.confirmed;
+        const identity = goldCloudContinuation.identity;
+
+        if (
+          confirmed.busy ||
+          confirmed.blocked ||
+          !getPaisaruleVerifiedNumberingScope() ||
+          activeCustomerId !== identity.customerId ||
+          !verifiedCloudSelectedCustomer ||
+          verifiedCloudSelectedCustomer.customerId !==
+            identity.customerId ||
+          confirmed.draftId !== identity.draftId ||
+          !Number.isSafeInteger(confirmed.revision) ||
+          confirmed.revision < identity.revision ||
+          !Number.isInteger(step) ||
+          step < 2 ||
+          step > 6 ||
+          !Number.isInteger(confirmed.currentStep) ||
+          confirmed.currentStep < step ||
+          confirmed.currentStep > 6 ||
+          confirmed.payload.customerId !== identity.customerId ||
+          Number(confirmed.payload.loanAmount) !==
+            identity.sanctionedAmount
+        ) {
+          return true;
+        }
+
+        const fields = buildCurrentGoldFinancialFields();
+
+        const savedFields =
+          confirmed.payload as Readonly<Record<string, unknown>>;
+
+        // Every current financial field must exactly match
+        // the last confirmed authoritative Cloud payload.
+        return Object.keys(fields).some(key =>
+          typeof fields[key] !== "string" ||
+          savedFields[key] !== fields[key]
+        );
+
+      } catch {
+        return true;
+      }
+    }
+
     if (finalState?.completed) {
       return false;
     }
@@ -4369,6 +5103,73 @@ export function useLoanStudio({
       return true;
     }
   }
+
+
+  // Capture navigation identity only before transient Cloud teardown.
+  useEffect(() => {
+    function captureGoldResume(event: Event): void {
+      try {
+        if (
+          draftMode !== "GOLD" ||
+          !requiresCloudLoanWorkspace() ||
+          !goldCloudContinuation ||
+          !goldRecoveryHydrated ||
+          !goldCloudPersistence.ready ||
+          !goldCloudPersistence.confirmed
+        ) return;
+
+        const scope = getPaisaruleVerifiedNumberingScope();
+        const snapshot = goldCloudPersistence.confirmed;
+        const identity = goldCloudContinuation.identity;
+
+        if (
+          !scope ||
+          snapshot.draftId !== identity.draftId ||
+          snapshot.payload.customerId !== identity.customerId ||
+          !Number.isSafeInteger(snapshot.revision) ||
+          snapshot.revision < identity.revision ||
+          !Number.isInteger(snapshot.currentStep) ||
+          snapshot.currentStep < 1 ||
+          snapshot.currentStep > 6
+        ) return;
+
+        const scopeKey = goldResumeScopeKey(scope);
+
+        if (!scopeKey) return;
+
+        const detail = (
+          event as CustomEvent<{
+            accept(hint: GoldStudioResumeHint): void;
+          }>
+        ).detail;
+
+        if (typeof detail?.accept !== "function") return;
+
+        detail.accept(Object.freeze({
+          scopeKey,
+          draftId: snapshot.draftId,
+          revision: snapshot.revision,
+          currentStep: snapshot.currentStep,
+          clean: !shouldWarnCloudLoanExit(),
+        }));
+
+      } catch {
+        // No automatic resume without a confirmed identity.
+      }
+    }
+
+    window.addEventListener(
+      GOLD_STUDIO_RESUME_QUERY,
+      captureGoldResume
+    );
+
+    return () => {
+      window.removeEventListener(
+        GOLD_STUDIO_RESUME_QUERY,
+        captureGoldResume
+      );
+    };
+  });
 
   function protectCloudLoanExit(
     event: BeforeUnloadEvent,
@@ -4958,7 +5759,7 @@ export function useLoanStudio({
             payload
           )
         ) {
-          return false;
+          return "SUPERSEDED" as const;
         }
 
       } catch {
@@ -5056,6 +5857,93 @@ export function useLoanStudio({
   ]);
   async function handleSaveDraft():
     Promise<void> {
+
+    // PAISARULE T4R19-G2L
+    // Gold Cloud drafts must never enter the
+    // Standard Loan persistence controller.
+
+    if (
+      draftMode === "GOLD" &&
+      requiresCloudLoanWorkspace()
+    ) {
+
+      if (
+        !goldCloudContinuation ||
+        !goldRecoveryHydrated ||
+        !goldCloudPersistence.ready ||
+        !goldCloudPersistence.confirmed ||
+        goldFinancialSaveBusyRef.current ||
+        !Number.isInteger(step) ||
+        step < 2 ||
+        step > 6
+      ) {
+        await finoraWarning(
+          "Gold Cloud draft is not ready for saving."
+        );
+        return;
+      }
+
+      // PAISARULE T4R19-G2N
+      // Save the existing authenticated Gold draft.
+      // Document-bearing drafts require verified media integration.
+
+      const confirmedBefore =
+        goldCloudPersistence.confirmed;
+
+      if (
+        documents.length !== 0 ||
+        (
+          confirmedBefore.payload.documents !== undefined &&
+          (
+            !Array.isArray(
+              confirmedBefore.payload.documents
+            ) ||
+            confirmedBefore.payload.documents.length !== 0
+          )
+        )
+      ) {
+        await finoraWarning(
+          "Gold document synchronization is not available. No draft changes were saved."
+        );
+        return;
+      }
+
+      const targetStep = Math.max(
+        step,
+        confirmedBefore.currentStep
+      ) as Parameters<
+        typeof goldCloudPersistence.save
+      >[0];
+
+      if (
+        targetStep < confirmedBefore.currentStep ||
+        targetStep > confirmedBefore.currentStep + 1
+      ) {
+        await finoraWarning(
+          "Gold draft step is not synchronized. Reopen the confirmed Cloud draft."
+        );
+        return;
+      }
+
+      const saved =
+        await persistGoldStudioFinancialFields(
+          targetStep
+        );
+
+      if (!saved) {
+        await finoraWarning(
+          "Gold Cloud save could not be confirmed. Reopen the draft before retrying."
+        );
+        return;
+      }
+
+      await finoraSuccess(
+        "Gold Loan financial draft saved successfully."
+      );
+
+      return;
+    }
+
 
     if (
       requiresCloudLoanWorkspace() &&
@@ -7051,6 +7939,12 @@ Loan Number: ${finalizedLoanNumber}`,
   ========================================================== */
 
   return {
+    goldCloudPersistence,
+    buildCurrentGoldFinancialFields,
+    persistGoldStudioFinancialFields,
+    confirmGoldFinancialTransition,
+    goldRecoveryHydrated,
+    goldHydrationState,
     /* ========================================================
        LAUNCH CONTEXT
     ======================================================== */

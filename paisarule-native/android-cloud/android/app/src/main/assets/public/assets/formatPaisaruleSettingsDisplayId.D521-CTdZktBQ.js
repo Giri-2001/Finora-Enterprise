@@ -1,0 +1,1 @@
+function e(e){let t=(e.match(/[a-z]/gi)??[]).slice(0,3).join(``).toUpperCase(),n=(e.match(/[0-9]/g)??[]).slice(0,3).join(``);return t.length===3&&n.length===3?t+n:``}export{e as t};

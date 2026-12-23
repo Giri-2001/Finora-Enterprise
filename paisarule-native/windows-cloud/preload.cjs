@@ -766,6 +766,60 @@ contextBridge.exposeInMainWorld("paisaruleNativeCustomers", Object.freeze({
     );
   },
 
+  requestLoan:(...args) => {
+
+    const denied = () => Promise.resolve({
+      httpStatus:400,
+      body:{
+        success:false,
+        error:"IPC_INVALID_ARGUMENTS"
+      }
+    });
+
+    if (args.length !== 3) return denied();
+
+    const operation = args[0];
+    const rawBody = args[1];
+    const binding = args[2];
+
+    const allowed = [
+      "commit",
+      "confirmations",
+      "create",
+      "details",
+      "document-download",
+      "document-preview",
+      "document-recovery",
+      "document-remove",
+      "document-upload",
+      "get",
+      "history",
+      "list",
+      "portfolio",
+      "recover",
+      "reject",
+      "rejected",
+      "save"
+    ];
+
+    if (!allowed.includes(operation)) return denied();
+
+    if (typeof rawBody !== "string") return denied();
+
+    if (rawBody.length === 0) return denied();
+
+    if (rawBody.length > 11206656) return denied();
+
+    if (typeof binding !== "string") return denied();
+
+    if (!/^[a-f0-9]{64}$/.test(binding)) return denied();
+
+    return ipcRenderer.invoke(
+      "paisarule:cloud:loan-request",
+      operation,rawBody,binding
+    );
+  },
+
   readPhoto:(...args) => {
 
     const mediaId=args[0];
@@ -801,3 +855,27 @@ contextBridge.exposeInMainWorld("paisaruleNativeCustomers", Object.freeze({
     return ipcRenderer.invoke("paisarule:cloud:customer-read",query,binding);
   }
 }));
+
+contextBridge.exposeInMainWorld(
+    "finoraReceiptPictures",
+    Object.freeze({
+        savePng: request => ipcRenderer.invoke(
+            "finora:receipt:save-pictures-png",
+            {
+                receiptType: request?.receiptType,
+                fileName: request?.fileName,
+                dataBase64: request?.dataBase64
+            }
+        )
+    })
+);
+
+contextBridge.exposeInMainWorld(
+    "finoraReceiptClipboard",
+    Object.freeze({
+        copyPng: dataUrl => ipcRenderer.invoke(
+            "finora:receipt:copy-png",
+            dataUrl
+        )
+    })
+);

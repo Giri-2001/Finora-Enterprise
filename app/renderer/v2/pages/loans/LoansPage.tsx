@@ -1,3 +1,12 @@
+
+import {
+  matchesGoldResumeScope,
+  type GoldStudioResumeHint,
+} from "../../components/customers/office/CustomerOffice/components/GoldCloudLoanStudioContract.T4R19G2F";
+
+import {
+  openVerifiedGoldContinuation,
+} from "../../storage/adapters/paisaruleGoldLoanContinuation.T4R19G2A";
 import {
   startFinoraProcessing,
   stopFinoraProcessing,
@@ -45,7 +54,7 @@ import {
   finoraError,
 } from "../../components/common/dialog/finoraDialog.service";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   createVerifiedLoanCustomerLoader,
@@ -70,6 +79,20 @@ import CloudRejectedLoanApplicationsPage from "./CloudRejectedLoanApplicationsPa
 import LoanStudio from "../../components/customers/office/CustomerOffice/components/LoanStudio";
 
 import GoldLoanForm from "../../components/gold-loan/GoldLoanForm";
+
+import GoldCloudLoanWorkspace from "../../components/gold-loan/GoldCloudLoanWorkspace.T4R19E";
+
+import type {
+  GoldCloudStudioLaunchContract,
+} from "../../components/customers/office/CustomerOffice/components/GoldCloudLoanStudioContract.T4R19G2F";
+
+import {
+  prepareVerifiedGoldRecoveryLaunch,
+} from "../../components/customers/office/CustomerOffice/components/GoldCloudStudioRecoveryLaunch.T4R19G3F";
+
+import {
+  loadVerifiedGoldCloudStorage,
+} from "../../storage/adapters/paisaruleVerifiedGoldStorageRead.T4R19F";
 
 import type { GoldLoanStepOneFormValue } from "../../components/gold-loan/GoldLoanForm";
 
@@ -125,6 +148,8 @@ type LoansWorkspace =
   | "LOANS_OFFICE"
   | "STANDARD_LOAN"
   | "GOLD_LOAN_STEP_ONE"
+  | "GOLD_CLOUD_STEP_ONE"
+  | "GOLD_CLOUD_STUDIO"
   | "GOLD_LOAN_STUDIO"
   | "REJECTED_APPLICATIONS";
 
@@ -501,7 +526,11 @@ function buildGoldStepOneServiceInput(
 // COMPONENT
 // ============================================================
 
-export default function LoansPage(_props: { authenticatedCloud?: boolean } = {}) {
+export default function LoansPage(_props: {
+  authenticatedCloud?: boolean;
+  resumeGoldHint?: GoldStudioResumeHint | null;
+  onConsumeGoldResumeHint?(hint: GoldStudioResumeHint): void;
+} = {}) {
   const cloudStandardLoanMode =
     _props.authenticatedCloud === true;
 
@@ -574,6 +603,30 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
   ] = useState<FinoraWalletEntryGateResult | null>(
     null,
   );
+
+const [goldResumeHint, setGoldResumeHint] =
+    useState<GoldStudioResumeHint | null>(() => {
+      const hint = _props.resumeGoldHint;
+      const scope = getPaisaruleVerifiedNumberingScope();
+
+      if (
+        !hint ||
+        !scope ||
+        !canEnterCloudStandardLoan() ||
+        !matchesGoldResumeScope(hint, scope)
+      ) return null;
+
+      return hint;
+    });
+
+  useEffect(() => {
+    if (_props.resumeGoldHint) {
+      _props.onConsumeGoldResumeHint?.(
+        _props.resumeGoldHint
+      );
+    }
+  }, [_props.resumeGoldHint, _props.onConsumeGoldResumeHint]);
+
   const [workspace, setWorkspace] =
     useState<LoansWorkspace>(
       () =>
@@ -581,6 +634,10 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
           ? (() : LoansWorkspace => {
 
               // PAISARULE_R88H13T21
+
+              if (goldResumeHint && cloudStandardLoanEntryAllowed) {
+                return "GOLD_CLOUD_STEP_ONE";
+              }
 
               if(!cloudStandardLoanEntryAllowed){
                 return "LOANS_OFFICE";
@@ -753,6 +810,23 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
       initialGoldLoanHandoff,
     );
 
+  // PAISARULE T4R19-G3J-B1
+  const [goldCloudLaunch, setGoldCloudLaunch] =
+    useState<{
+      continuation: GoldCloudStudioLaunchContract;
+      customerName: string;
+      phoneNumber: string;
+      scopeKey: string;
+    } | null>(null);
+
+  const goldCloudLaunchEpoch = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      goldCloudLaunchEpoch.current += 1;
+    };
+  }, []);
+
   // ==========================================================
   // GOLD STORAGE STATE
   //
@@ -845,10 +919,22 @@ export default function LoansPage(_props: { authenticatedCloud?: boolean } = {})
     function handleOpenGoldLoanStudio(): void {
 
       if (cloudStandardLoanMode) {
+        if (!canEnterCloudStandardLoan()) {
+          void finoraError(
+            "Verified PAISARULE Owner Cloud session is required."
+          );
 
-        void finoraError(
-          "Cloud Gold Loan is not available in this release."
-        );
+          return;
+        }
+
+        if (workspace !== "LOANS_OFFICE") {
+          return;
+        }
+
+        setGoldLoanHandoff(null);
+        goldCloudLaunchEpoch.current += 1;
+        setGoldCloudLaunch(null);
+        setWorkspace("GOLD_CLOUD_STEP_ONE");
 
         return;
       }
@@ -1061,7 +1147,7 @@ window.removeEventListener(
         handleOpenRejectedApplications,
       );
     };
-  }, [loanCreateGate]);
+  }, [loanCreateGate, workspace, cloudStandardLoanMode]);
 
   // ==========================================================
   // LOAN WORKFLOW COMPLETION
@@ -1117,6 +1203,19 @@ window.removeEventListener(
       }
 
       event.preventDefault();
+
+      if (workspace === "GOLD_CLOUD_STUDIO") {
+        handleCloseGoldLoan();
+        return;
+      }
+
+      if (workspace === "GOLD_CLOUD_STEP_ONE") {
+        window.dispatchEvent(
+          new Event("PAISARULE_GOLD_CLOUD_BACK")
+        );
+
+        return;
+      }
 
       setGoldLoanHandoff(null);
 
@@ -1333,6 +1432,9 @@ window.removeEventListener(
   // ==========================================================
 
   function handleCloseGoldLoan(): void {
+    setGoldResumeHint(null);
+    goldCloudLaunchEpoch.current += 1;
+    setGoldCloudLaunch(null);
     setGoldLoanHandoff(null);
 
     writeLoansWorkspaceSession("LOANS_OFFICE");
@@ -1636,6 +1738,338 @@ window.removeEventListener(
   //
   // First launch only. No LoanStudio draft exists yet.
   // ==========================================================
+
+  // PAISARULE T4R19-G3J-B1
+  if (workspace === "GOLD_CLOUD_STUDIO") {
+    const current =
+      getPaisaruleVerifiedNumberingScope();
+
+    if (
+      !goldCloudLaunch ||
+      !current ||
+      !canEnterCloudStandardLoan() ||
+      JSON.stringify([
+        current.ownerId,
+        current.businessId,
+        current.branchId,
+        current.binding,
+        current.revision,
+      ]) !== goldCloudLaunch.scopeKey
+    ) {
+      return (
+        <section role="status">
+          Verified PAISARULE Owner Cloud session is required.
+        </section>
+      );
+    }
+
+    const launch =
+      goldCloudLaunch.continuation;
+
+    return (
+      <LoanStudio
+        key={launch.identity.draftId}
+        entryMode="GOLD"
+        initialStep={launch.initialStep}
+        customerId={launch.customerId}
+        customerName={goldCloudLaunch.customerName}
+        phoneNumber={goldCloudLaunch.phoneNumber}
+        initialLoanAmount={launch.initialLoanAmount}
+        goldStepOne={launch.goldStepOne}
+        goldCloudContinuation={launch}
+      />
+    );
+  }
+
+  if (workspace === "GOLD_CLOUD_STEP_ONE") {
+    if (!canEnterCloudStandardLoan()) {
+      return (
+        <section role="status">
+          Verified PAISARULE Owner Cloud session is required.
+        </section>
+      );
+    }
+
+    return (
+      <GoldCloudLoanWorkspace
+        resumeHint={goldResumeHint}
+        onResumeHintConsumed={() => setGoldResumeHint(null)}
+        loadData={async () => {
+          const before =
+            getPaisaruleVerifiedNumberingScope();
+
+          if (!before || !canEnterCloudStandardLoan()) {
+            throw Error("GOLD_CLOUD_SCOPE_REQUIRED");
+          }
+
+          const scopeKey = JSON.stringify([
+            before.ownerId,
+            before.businessId,
+            before.branchId,
+            before.binding,
+            before.revision,
+          ]);
+
+          function assertCurrentScope(): void {
+            const current =
+              getPaisaruleVerifiedNumberingScope();
+
+            if (
+              !current ||
+              !canEnterCloudStandardLoan() ||
+              JSON.stringify([
+                current.ownerId,
+                current.businessId,
+                current.branchId,
+                current.binding,
+                current.revision,
+              ]) !== scopeKey
+            ) {
+              throw Error("GOLD_WORKSPACE_SCOPE_CHANGED");
+            }
+          }
+
+          const customerOptions =
+            await loadGoldLoanCustomers(true);
+
+          assertCurrentScope();
+
+          const storage =
+            await loadVerifiedGoldCloudStorage();
+
+          assertCurrentScope();
+
+          return {
+            customerOptions,
+            rooms: storage.rooms,
+          };
+        }}
+
+        onBack={handleCloseGoldLoan}
+
+        onRecover={async recovered => {
+          const before =
+            getPaisaruleVerifiedNumberingScope();
+
+          if (!before || !canEnterCloudStandardLoan()) {
+            throw Error("GOLD_RECOVERY_SCOPE_REQUIRED");
+          }
+
+          const epoch = ++goldCloudLaunchEpoch.current;
+
+          const scopeKey = JSON.stringify([
+            before.ownerId,
+            before.businessId,
+            before.branchId,
+            before.binding,
+            before.revision,
+          ]);
+
+          const customers =
+            await loadGoldLoanCustomers(true);
+
+          const current =
+            getPaisaruleVerifiedNumberingScope();
+
+          if (
+            goldCloudLaunchEpoch.current !== epoch ||
+            !current ||
+            !canEnterCloudStandardLoan() ||
+            JSON.stringify([
+              current.ownerId,
+              current.businessId,
+              current.branchId,
+              current.binding,
+              current.revision,
+            ]) !== scopeKey
+          ) {
+            throw Error("GOLD_RECOVERY_LAUNCH_SCOPE_CHANGED");
+          }
+
+          const matches = customers.filter(
+            customer =>
+              customer.customerId ===
+                recovered.identity.customerId
+          );
+
+          if (matches.length !== 1) {
+            throw Error("GOLD_RECOVERY_CUSTOMER_NOT_VERIFIED");
+          }
+
+          const customer = matches[0];
+
+          const verified =
+            prepareVerifiedGoldRecoveryLaunch(
+              recovered,
+              {
+                customerId: customer.customerId,
+                customerName: customer.customerName,
+                phoneNumber: customer.phoneNumber ?? "",
+              }
+            );
+
+          if (
+            verified.continuation.identity.draftId !==
+              recovered.identity.draftId ||
+            verified.continuation.identity.revision !==
+              recovered.identity.revision ||
+            verified.continuation.customerId !==
+              recovered.identity.customerId ||
+            verified.continuation.initialStep !==
+              recovered.currentStep ||
+            verified.continuation.initialLoanAmount !==
+              recovered.identity.sanctionedAmount
+          ) {
+            throw Error("GOLD_RECOVERED_STUDIO_IDENTITY_CHANGED");
+          }
+
+          setGoldCloudLaunch({
+            continuation: verified.continuation,
+            customerName: verified.customerName,
+            phoneNumber: verified.phoneNumber,
+            scopeKey,
+          });
+
+          setWorkspace("GOLD_CLOUD_STUDIO");
+        }}
+
+        onContinue={async (value, draft) => {
+          const before =
+            getPaisaruleVerifiedNumberingScope();
+
+          if (!before || !canEnterCloudStandardLoan()) {
+            throw Error("GOLD_CLOUD_SCOPE_REQUIRED");
+          }
+
+          const epoch = ++goldCloudLaunchEpoch.current;
+
+          const scopeKey = JSON.stringify([
+            before.ownerId,
+            before.businessId,
+            before.branchId,
+            before.binding,
+            before.revision,
+          ]);
+
+          const input =
+            buildGoldStepOneServiceInput(value);
+
+          const prepared =
+            prepareGoldLoanStepTwoHandoff(input);
+
+          if (!prepared.success || !prepared.handoff) {
+            await finoraError(
+              prepared.error ??
+                "Please review Gold Loan Step 1."
+            );
+
+            return;
+          }
+
+          const confirmed =
+            await openVerifiedGoldContinuation({
+              draftId: draft.draftId,
+              revision: draft.revision,
+              customerId: value.customer.customerId,
+              sanctionedAmount: Number(value.sanctionedAmount),
+            });
+
+          const current =
+            getPaisaruleVerifiedNumberingScope();
+
+          if (
+            goldCloudLaunchEpoch.current !== epoch ||
+            !current ||
+            !canEnterCloudStandardLoan() ||
+            JSON.stringify([
+              current.ownerId,
+              current.businessId,
+              current.branchId,
+              current.binding,
+              current.revision,
+            ]) !== scopeKey ||
+            confirmed.identity.draftId !== draft.draftId ||
+            confirmed.identity.revision !== draft.revision ||
+            confirmed.identity.customerId !== input.customer.customerId ||
+            confirmed.identity.sanctionedAmount !== input.sanctionedAmount
+          ) {
+            throw Error("GOLD_RUNTIME_CONTINUATION_CHANGED");
+          }
+
+          // Rebuild the handoff from confirmed Cloud draft inputs.
+          // UI-derived valuation totals are not authoritative.
+
+          const stepOne = confirmed.stepOne;
+
+          if (
+            !stepOne ||
+            stepOne.selectedCustomerId !==
+              confirmed.identity.customerId ||
+            Number(stepOne.sanctionedAmount) !==
+              confirmed.identity.sanctionedAmount ||
+            !stepOne.selectedRoomId ||
+            !stepOne.selectedLockerId ||
+            !stepOne.selectedRackId
+          ) {
+            throw Error("GOLD_FRESH_SNAPSHOT_MISMATCH");
+          }
+
+          const verified =
+            prepareGoldLoanStepTwoHandoff({
+              customer: input.customer,
+              items: stepOne.items,
+              roomId: stepOne.selectedRoomId,
+              lockerId: stepOne.selectedLockerId,
+              rackId: stepOne.selectedRackId,
+              bagNumber: stepOne.bagNumber,
+              packetReference: stepOne.packetReference,
+              sealReference: stepOne.sealReference,
+              maxLtvPercentage: stepOne.maxLtvPercentage,
+              requestedAmount: stepOne.requestedAmount,
+              sanctionedAmount: stepOne.sanctionedAmount,
+              valuerName: stepOne.valuerName,
+              valuerLicenseNumber: stepOne.valuerLicenseNumber,
+              valuationDate: stepOne.valuationDate,
+              valuationRemarks: stepOne.valuationRemarks,
+            });
+
+          if (
+            !verified.success ||
+            !verified.handoff ||
+            verified.handoff.entryMode !== "GOLD" ||
+            verified.handoff.targetStep !== 2 ||
+            verified.handoff.customer.customerId !==
+              confirmed.identity.customerId ||
+            verified.handoff.loanAmount !==
+              confirmed.identity.sanctionedAmount
+          ) {
+            throw Error("GOLD_FRESH_DOMAIN_VALIDATION_FAILED");
+          }
+
+          const launch: GoldCloudStudioLaunchContract =
+            Object.freeze({
+              identity: Object.freeze({
+                ...confirmed.identity,
+              }),
+              entryMode: "GOLD",
+              initialStep: 2,
+              initialLoanAmount: confirmed.identity.sanctionedAmount,
+              customerId: confirmed.identity.customerId,
+              goldStepOne: verified.handoff.goldStepOne,
+            });
+
+          setGoldCloudLaunch({
+            continuation: launch,
+            customerName: verified.handoff.customer.customerName,
+            phoneNumber: verified.handoff.customer.phoneNumber,
+            scopeKey,
+          });
+
+          setWorkspace("GOLD_CLOUD_STUDIO");
+        }}
+      />
+    );
+  }
 
   if (workspace === "GOLD_LOAN_STEP_ONE") {
     return (

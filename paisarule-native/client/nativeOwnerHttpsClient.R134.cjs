@@ -324,6 +324,19 @@ function createNativeOwnerHttpsClient({
         }
   });
 
+  const {
+    createNativeLoanHttps
+  } = require("./nativeLoanHttps.T4R4A2.cjs");
+
+  const loanTransport = createNativeLoanHttps({
+    enabled: enabled && production,
+    fetchImpl: production
+      ? require("./nativeLoanDirectHttps.T4R11F.cjs").nativeDirectLoanFetch
+      : async () => {
+          throw Error("CUSTOMER_WRITE_NETWORK_DISABLED");
+        }
+  });
+
   let token = null;
   let pending = false;
 
@@ -2026,6 +2039,90 @@ function createNativeOwnerHttpsClient({
     }
   }
 
+  async function executeLoanRequest(
+    operation,
+    rawBody,
+    expectedBinding
+  ) {
+
+    const denied = (error,httpStatus=503) => ({
+      httpStatus,
+      body:{success:false,error}
+    });
+
+    const uncertain = "LOAN_DRAFT_RECONCILIATION_REQUIRED";
+
+    if (!enabled || !production)
+      return denied("NATIVE_LOAN_DISABLED");
+
+    if (pending || accountLease !== null)
+      return denied("REQUEST_IN_PROGRESS",409);
+
+    const initial = vault.snapshot();
+
+    if (!token || !identity || !initial)
+      return denied("SESSION_REQUIRED",401);
+
+    if (
+      typeof expectedBinding !== "string" ||
+      !/^[a-f0-9]{64}$/.test(expectedBinding) ||
+      expectedBinding !== initial.binding
+    ) {
+      return denied("SESSION_INVALID",401);
+    }
+
+    const expectedToken = token;
+
+    const verified = await verifySession();
+
+    if (
+      verified?.success !== true ||
+      token !== expectedToken ||
+      !sameScope(initial,verified) ||
+      vault.snapshot()?.binding !== initial.binding
+    ) {
+      return denied("SESSION_REVALIDATION_REQUIRED",401);
+    }
+
+    if (pending || accountLease !== null)
+      return denied("REQUEST_IN_PROGRESS",409);
+
+    pending = true;
+
+    try {
+
+      const result = await loanTransport.execute(
+        operation,
+        rawBody,
+        initial,
+        expectedToken,
+        () => token === expectedToken
+          ? vault.snapshot()
+          : null
+      );
+
+      const current = vault.snapshot();
+
+      if (
+        token !== expectedToken ||
+        !sameScope(initial,current) ||
+        current?.binding !== initial.binding
+      ) {
+        return denied(uncertain);
+      }
+
+      return result;
+
+    } catch {
+
+      return denied(uncertain);
+
+    } finally {
+
+      pending = false;
+    }
+  }
+
   async function executeCustomerRead(query, expectedBinding) {
     const denied = (error,httpStatus=503) => ({httpStatus,body:{success:false,error}});
     if (!enabled || !production) return denied("NATIVE_CUSTOMER_READ_DISABLED");
@@ -2205,6 +2302,7 @@ function createNativeOwnerHttpsClient({
     tryAcquireAccountOperation,
     executeSettings,
     executeCustomerWrite,
+    executeLoanRequest,
     executeCustomerRead,
     executeCustomerPhoto,
     login:guardOwnerOperation(login),

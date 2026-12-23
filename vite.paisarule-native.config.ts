@@ -11,7 +11,42 @@ export default defineConfig({
 
   publicDir: "paisarule-website/public",
 
-  plugins: [react()],
+  plugins: [
+{
+  name: "paisarule-native-release-entry",
+  apply: "build" as const,
+  enforce: "post" as const,
+  generateBundle(
+    _options: unknown,
+    bundle: import("rollup").OutputBundle
+  ) {
+    const original = bundle["index.paisarule-web.html"];
+
+    if (!original || original.type !== "asset") {
+      this.error("PAISARULE_NATIVE_RELEASE_HTML_MISSING");
+      return;
+    }
+
+    const existing = bundle["index.html"];
+
+    if (existing) {
+      if (
+        existing.type !== "asset" ||
+        existing.source !== original.source
+      ) {
+        this.error("PAISARULE_NATIVE_RELEASE_HTML_CONFLICT");
+      }
+      return;
+    }
+
+    this.emitFile({
+      type: "asset",
+      fileName: "index.html",
+      source: original.source
+    });
+  }
+},
+react()],
 
   build: {
     outDir: "dist-paisarule-native",

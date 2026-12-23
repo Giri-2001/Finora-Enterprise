@@ -1,0 +1,17 @@
+{
+    "appId":  "com.paisarule.cloud",
+    "productName":  "PAISARULE",
+    "nsis":  {
+                 "guid":  "1143659f-4415-5aaf-8532-b922690ce3ce",
+                 "oneClick":  false,
+                 "perMachine":  false,
+                 "selectPerMachineByDefault":  false,
+                 "createDesktopShortcut":  "always",
+                 "createStartMenuShortcut":  true,
+                 "shortcutName":  "PAISARULE",
+                 "allowToChangeInstallationDirectory":  false,
+                 "deleteAppDataOnUninstall":  false,
+                 "include":  "paisarule-native/windows-cloud/update-confirmation.nsh",
+                 "artifactName":  "paisarule_Loans_Setup.${ext}"
+             }
+}

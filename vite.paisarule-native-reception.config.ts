@@ -1,3 +1,5 @@
+import { nativeLoanCloudAuthority } from "./vite.paisarule-native-loan-cloud.T4R10C1";
+import { nativeLoanRendererBridge } from "./vite.paisarule-native-loan.T4R6C2";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 
@@ -97,6 +99,8 @@ export default defineConfig({
 
   plugins: [
     nativeReceptionTransport(),
+    nativeLoanCloudAuthority(),
+    nativeLoanRendererBridge(),
     ...(baseConfig.plugins || [])
   ]
 });

@@ -842,6 +842,63 @@ final class CloudBridgeDispatcher {
                     );
                 }
 
+                // TASK4 - Restricted native Loan dispatch.
+                case "loan.request": {
+
+                    if (!keys(input,"operation","rawBody","binding"))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    if (!(input.opt("operation") instanceof String))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    if (!(input.opt("rawBody") instanceof String))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    if (!(input.opt("binding") instanceof String))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    final String selected =
+                        (String)input.opt("operation");
+
+                    final String rawBody =
+                        (String)input.opt("rawBody");
+
+                    final String expectedBinding =
+                        (String)input.opt("binding");
+
+                    if (!CloudLoanHttps.allowed(selected))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    if (rawBody.isEmpty())
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    if (rawBody.length() > 11206656)
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    if (!expectedBinding.matches("[a-f0-9]{64}"))
+                        return settingsFailure(
+                            400,"IPC_INVALID_ARGUMENTS"
+                        );
+
+                    return auth.executeLoanRequest(
+                        selected,rawBody,expectedBinding
+                    );
+                }
+
                 case "customer.photo":
 
                     if(!keys(input,"mediaId","binding")||

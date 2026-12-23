@@ -66,7 +66,7 @@ import {
   WalletCards,
 } from "lucide-react";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChangeEvent, CSSProperties } from "react";
 
@@ -85,6 +85,15 @@ import {
 } from "../../services/gold-loan/goldCalculations";
 
 import type { GoldLoanItem } from "../../types/gold-loan/goldLoan.types";
+
+import {
+  projectGoldCloudStepOneDraft,
+  resolveGoldCloudDraftCustomer,
+} from "../../services/gold-loan/goldCloudStepOneDraft.T4R19C";
+
+import type {
+  GoldCloudStepOnePort,
+} from "../../services/gold-loan/goldCloudStepOneDraft.T4R19C";
 
 import type {
   GoldLockerId,
@@ -264,6 +273,7 @@ export interface GoldLoanStepOneFormValue {
 =========================================================== */
 
 export interface GoldLoanFormProps {
+  cloudDraft?: GoldCloudStepOnePort;
   customerOptions: LoanCustomerOption[];
 
   rooms: GoldLockerRoomView[];
@@ -540,7 +550,12 @@ export default function GoldLoanForm(props: GoldLoanFormProps) {
     onContinue,
     onViewLocker,
     onViewRack,
+    cloudDraft,
   } = props;
+
+  const cloudDraftHasWork = useRef(
+    Boolean(cloudDraft?.initial)
+  );
 
   /* =========================================================
      THEME
@@ -595,14 +610,24 @@ export default function GoldLoanForm(props: GoldLoanFormProps) {
   const initialGoldStepOneDraft =
     useMemo(
       () =>
-        loadLoanWorkspaceDraft(
-          "GOLD",
-        ),
+        cloudDraft
+          ? null
+          : loadLoanWorkspaceDraft("GOLD"),
       [],
     );
 
   const initialGoldStepOnePayload =
     useMemo(() => {
+      if (cloudDraft) {
+        return cloudDraft.initial
+          ? {
+              ...projectGoldCloudStepOneDraft(
+                cloudDraft.initial
+              ),
+            } as Record<string, unknown>
+          : {} as Record<string, unknown>;
+      }
+
       const value =
         initialGoldStepOneDraft?.payload
           .goldStepOneDraft;
@@ -658,6 +683,12 @@ export default function GoldLoanForm(props: GoldLoanFormProps) {
 
   function readGoldDraftCustomer():
     LoanCustomerOption | undefined {
+    if (cloudDraft) {
+      return resolveGoldCloudDraftCustomer(
+        cloudDraft.initial?.selectedCustomerId ?? null,
+        customerOptions
+      );
+    }
     const value =
       initialGoldStepOnePayload
         .selectedCustomer;
@@ -823,6 +854,12 @@ export default function GoldLoanForm(props: GoldLoanFormProps) {
       rooms.some((room) => room.configuration.id === selectedRoomId);
 
     if (selectedRoomStillExists) {
+      return;
+    }
+
+    // Never silently replace an existing Cloud custody
+    // selection when the configured hierarchy changes.
+    if (cloudDraft && selectedRoomId !== null) {
       return;
     }
 
@@ -1107,6 +1144,54 @@ const eligibleValueStyle = {
   ========================================================= */
 
   useEffect(() => {
+    if (cloudDraft) {
+      const meaningful =
+        cloudDraftHasWork.current ||
+        Boolean(selectedCustomer) ||
+        items.length > 0 ||
+        Boolean(selectedLockerId) ||
+        Boolean(selectedRackId) ||
+        Boolean(bagNumber.trim()) ||
+        Boolean(packetReference.trim()) ||
+        Boolean(sealReference.trim()) ||
+        maxLtvPercentage !== defaultMaxLtvPercentage ||
+        requestedAmount > 0 ||
+        sanctionedAmount > 0 ||
+        Boolean(valuerName.trim()) ||
+        Boolean(valuerLicenseNumber.trim()) ||
+        Boolean(valuationRemarks.trim());
+
+      if (!meaningful) {
+        return;
+      }
+
+      cloudDraftHasWork.current = true;
+
+      cloudDraft.onSnapshot(
+        projectGoldCloudStepOneDraft({
+          selectedCustomerId:
+            selectedCustomer?.customerId ?? null,
+
+          items,
+          selectedRoomId,
+          selectedLockerId,
+          selectedRackId,
+          bagNumber,
+          packetReference,
+          sealReference,
+          maxLtvPercentage,
+          requestedAmount,
+          sanctionedAmount,
+          valuerName,
+          valuerLicenseNumber,
+          valuationDate,
+          valuationRemarks,
+        })
+      );
+
+      return;
+    }
+
     const existingDraft =
       loadLoanWorkspaceDraft(
         "GOLD",
@@ -1211,6 +1296,9 @@ const eligibleValueStyle = {
     valuerLicenseNumber,
 
     valuationRemarks,
+    valuationDate,
+    defaultMaxLtvPercentage,
+    cloudDraft?.onSnapshot,
   ]);
   function handleItemsChange(nextItems: GoldLoanItem[]): void {
     setItems(nextItems);
@@ -1328,7 +1416,8 @@ const eligibleValueStyle = {
       !selectedCustomer ||
       !selectedRoomId ||
       !selectedLockerId ||
-      !selectedRackId
+      !selectedRackId ||
+      (cloudDraft && !locatorReady)
     ) {
       setShowValidation(true);
 

@@ -1,3 +1,10 @@
+
+import {
+  GOLD_STUDIO_RESUME_QUERY,
+  matchesGoldResumeScope,
+  type GoldStudioResumeHint,
+} from "../../components/customers/office/CustomerOffice/components/GoldCloudLoanStudioContract.T4R19G2F";
+
 import {
   evaluateOwnerRenewalWindow,
   OWNER_RENEWAL_INTERVAL_MS,
@@ -782,7 +789,34 @@ export default function PaisaruleCloudReception({
 
   const cloudBusinessRef=useRef<string|null>(null);
 
-  function invalidateCloudContext(){
+
+function invalidateCloudContext(preservePage = false){
+
+    if (preservePage && !goldResumeHintRef.current) {
+      const found: GoldStudioResumeHint[] = [];
+
+      window.dispatchEvent(new CustomEvent(
+        GOLD_STUDIO_RESUME_QUERY,
+        {
+          detail: {
+            accept(hint: GoldStudioResumeHint) {
+              if (matchesGoldResumeScope(hint, session)) {
+                found.push(hint);
+              }
+            },
+          },
+        }
+      ));
+
+      if (found.length === 1) {
+        goldResumeHintRef.current = found[0];
+      }
+    }
+
+    if (!preservePage) {
+      goldResumeHintRef.current = null;
+    }
+
 
     setCloudCollectionBusinessDate(undefined);
 
@@ -808,12 +842,22 @@ export default function PaisaruleCloudReception({
 
     cloudBusinessRef.current=null;
 
-    setPage("reception");
+    if (!preservePage) {
+      networkResumeBindingRef.current=null;
+      setPage("reception");
+    }
 
     clearPaisaruleAuthenticatedCloudContext();
   }
 
-  const logoutRef=useRef(false);
+  const goldResumeHintRef =
+    useRef<GoldStudioResumeHint | null>(null);
+
+  const networkResumeBindingRef =
+      useRef<string | null>(null);
+
+    const logoutConfirmedRef=useRef(false);
+    const logoutRef=useRef(false);
 
   const logoutPendingRef=useRef(false);
 
@@ -1039,8 +1083,9 @@ export default function PaisaruleCloudReception({
         if(cloudBusinessRef.current===null){
 
           const abortActivation=()=>{
-
-            invalidateCloudContext();
+            invalidateCloudContext(
+              networkResumeBindingRef.current === session.binding
+            );
           };
 
           signal.addEventListener(
@@ -1075,9 +1120,9 @@ export default function PaisaruleCloudReception({
             }
 
             if(!activated.success){
-
-              invalidateCloudContext();
-
+              invalidateCloudContext(
+                networkResumeBindingRef.current === session.binding
+              );
               return "UNAVAILABLE";
             }
 
@@ -1115,8 +1160,10 @@ export default function PaisaruleCloudReception({
     let busy=false;
 
     let authorized=false;
-    let restorePageOnReady=true;
-    let initialFastPath=true;
+    let restorePageOnReady =
+      networkResumeBindingRef.current !== session.binding;
+    let initialFastPath =
+      networkResumeBindingRef.current !== session.binding;
 
     let terminal=false;
 
@@ -1237,6 +1284,7 @@ export default function PaisaruleCloudReception({
             }
           }
 
+          networkResumeBindingRef.current=null;
           setPhase("READY");
 
         }else if(result==="INVALID"){
@@ -1258,12 +1306,21 @@ export default function PaisaruleCloudReception({
         }else{
 
           authorized=false;
-
           networkLocked=true;
 
-          restorePageOnReady=true;
+          // PAISARULE T4R19-G3L-B1-R1
+          const preservePage =
+            Number.isFinite(lastVerifiedAt) ||
+            networkResumeBindingRef.current === session.binding;
 
-          invalidateCloudContext();
+          if (preservePage) {
+            networkResumeBindingRef.current=session.binding;
+          }
+
+          restorePageOnReady=!preservePage;
+
+          // Always clear the active Cloud authority.
+          invalidateCloudContext(preservePage);
 
           setPhase("NETWORK_LOCK");
         }
@@ -1415,6 +1472,28 @@ export default function PaisaruleCloudReception({
     );
 
     window.addEventListener("focus",resume);
+    window.addEventListener("online",resume);
+
+    // PAISARULE T4R19-G3L-C1
+    // Retry only an explicitly requested pending sign out.
+    function retryPendingLogout(): void {
+      if (
+        active &&
+        !terminal &&
+        mountedRef.current &&
+        logoutPendingRef.current &&
+        !logoutRef.current &&
+        !logoutConfirmedRef.current
+      ) {
+        void logout();
+      }
+    }
+
+    window.addEventListener(
+      "online",
+      retryPendingLogout
+    );
+
 
     const interval=window.setInterval(
       validate,
@@ -1435,10 +1514,15 @@ export default function PaisaruleCloudReception({
       active=false;
 
       mountedRef.current=false;
-
       requestRef.current?.abort();
 
-      invalidateCloudContext();
+      invalidateCloudContext(
+        networkLocked &&
+        !terminal &&
+        !logoutRef.current &&
+        !logoutPendingRef.current &&
+        networkResumeBindingRef.current === session.binding
+      );
 
       if(timeout!==null){
 
@@ -1461,13 +1545,25 @@ export default function PaisaruleCloudReception({
       window.removeEventListener(
         "focus",resume
       );
+      window.removeEventListener(
+        "online",resume
+      );
+
+      window.removeEventListener(
+        "online",
+        retryPendingLogout
+      );
+
     };
 
   },[session.binding,retry]);
 
   async function logout(){
 
-    if(logoutRef.current)return;
+    if(
+      logoutRef.current ||
+      logoutConfirmedRef.current
+    )return;
 
     logoutRef.current=true;
 
@@ -1502,6 +1598,8 @@ export default function PaisaruleCloudReception({
 
       if(result==="OK" || result==="INVALID"){
 
+        logoutConfirmedRef.current=true;
+
         onLogout();
 
         return;
@@ -1510,7 +1608,7 @@ export default function PaisaruleCloudReception({
       setPhase("NETWORK_LOCK");
 
       setMessage(
-        "Logout could not be confirmed. Please retry."
+        "Application access is locked. Server sign out is pending. Reconnect to the internet or retry Sign Out."
       );
 
     }finally{
@@ -1944,7 +2042,16 @@ export default function PaisaruleCloudReception({
 
         ) : page === "loans" ? (
 
-          <LoansPage key={loansRefreshKey} authenticatedCloud={true} />
+          <LoansPage
+            key={loansRefreshKey}
+            authenticatedCloud={true}
+            resumeGoldHint={goldResumeHintRef.current}
+            onConsumeGoldResumeHint={hint => {
+              if (goldResumeHintRef.current === hint) {
+                goldResumeHintRef.current = null;
+              }
+            }}
+          />
 
         ) : page === "collections" ? (
 

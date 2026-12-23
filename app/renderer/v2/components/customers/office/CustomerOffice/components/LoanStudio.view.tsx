@@ -487,11 +487,79 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
     };
   }, [step]);
 
-  const handleStepSelection = (current: number): void => {
+  const goldNavigationBusyRef = useRef(false);
+
+  const [goldNavigationBusy, setGoldNavigationBusy] =
+    useState(false);
+
+  const goldCloudNavigation =
+    isGoldLoan && cloudLoanDateMode;
+
+  const goldNavigationMountedRef = useRef(false);
+
+  useEffect(() => {
+    goldNavigationMountedRef.current = true;
+
+    return () => {
+      goldNavigationMountedRef.current = false;
+    };
+  }, []);
+
+  const handleStepSelection = async (
+    current: number
+  ): Promise<void> => {
+
+    if (
+      goldCloudNavigation &&
+      (
+        goldNavigationBusyRef.current ||
+        !props.goldCloudPersistence.ready ||
+        !props.goldRecoveryHydrated
+      )
+    ) {
+      return;
+    }
 
     if (cloudFinalEditingLocked) {
       return;
     }
+    if (goldCloudNavigation) {
+      if (
+        !Number.isInteger(current) ||
+        current < 2 ||
+        current > 6 ||
+        current > step + 1
+      ) {
+        void finoraWarning(
+          "Please complete Gold Loan steps in sequence."
+        );
+        return;
+      }
+
+      if (current < step) {
+        const confirmed =
+          props.goldCloudPersistence.confirmed;
+
+        if (
+          !confirmed ||
+          confirmed.blocked ||
+          confirmed.busy ||
+          current > confirmed.currentStep ||
+          current !== step - 1
+        ) {
+          return;
+        }
+
+        // Previous changes UI position only.
+        setStep(current);
+        return;
+      }
+
+      if (current === step) {
+        return;
+      }
+    }
+
     if (isGoldLoan && current === 1) {
       props.onGoldStepOneDetails?.();
 
@@ -509,7 +577,10 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
       return;
     }
 
-    if (!isGoldLoan && step === 1) {
+    if (
+      (!isGoldLoan && step === 1) ||
+      (goldCloudNavigation && step >= 2 && step < 6)
+    ) {
       if (!activeCustomerId.trim()) {
         void finoraWarning("Please select a customer before continuing.");
 
@@ -563,7 +634,127 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
     }
 
 
-    if (current > 4 && step <= 4) {
+    if (goldCloudNavigation) {
+      // PAISARULE T4R19-G2X-R1
+      // Revalidate financial inputs before forward navigation.
+
+      const principalValue = Number(
+        String(loanAmount).replace(/,/g, "").trim()
+      );
+
+      const durationValue = Number(
+        String(duration).trim()
+      );
+
+      const processingValue = Number(
+        String(processingFee).trim()
+      );
+
+      const advanceValue = Number(
+        String(advanceDeduction).trim()
+      );
+
+      const lateFeeValue = Number(
+        String(lateFee).trim()
+      );
+
+      const confirmed =
+        props.goldCloudPersistence.confirmed;
+
+      if (
+        !confirmed ||
+        confirmed.blocked ||
+        confirmed.busy ||
+        confirmed.payload.customerId !== activeCustomerId
+      ) {
+        void finoraWarning(
+          "Please recover the verified Gold Loan draft."
+        );
+        return;
+      }
+
+      if (
+        !Number.isSafeInteger(principalValue) ||
+        principalValue <= 0 ||
+        !Number.isSafeInteger(durationValue) ||
+        durationValue < 1 ||
+        durationValue > 999
+      ) {
+        void finoraWarning(
+          "Please enter a valid Loan Amount and Duration."
+        );
+        return;
+      }
+
+      if (
+        !["fixed", "reducing", "interestOnly"]
+          .includes(String(emiCalculation))
+      ) {
+        void finoraWarning(
+          "Please select a valid EMI calculation method."
+        );
+        return;
+      }
+
+      const expectedRepayment =
+        durationType === "months"
+          ? "MONTHLY"
+          : "YEARLY";
+
+      if (
+        String(repaymentType).toUpperCase() !==
+          expectedRepayment
+      ) {
+        void finoraWarning(
+          "Repayment Type must match Loan Duration."
+        );
+        return;
+      }
+
+      if (
+        !Number.isFinite(processingValue) ||
+        processingValue < 0 ||
+        !Number.isSafeInteger(advanceValue) ||
+        advanceValue < 0 ||
+        !Number.isFinite(lateFeeValue) ||
+        lateFeeValue < 0
+      ) {
+        void finoraWarning(
+          "Please review Processing Fee, Advance Deduction and Late Fee."
+        );
+        return;
+      }
+
+      if (
+        emiCalculation === "reducing" &&
+        advanceValue !== 0
+      ) {
+        void finoraWarning(
+          "Advance Deduction is not allowed for Reducing EMI."
+        );
+        return;
+      }
+
+      const expectedNet =
+        principalValue -
+        processingValue -
+        advanceValue;
+
+      if (
+        !Number.isFinite(expectedNet) ||
+        expectedNet <= 0 ||
+        !Number.isFinite(netDisbursement) ||
+        netDisbursement <= 0 ||
+        Math.abs(netDisbursement - expectedNet) > 0.000001
+      ) {
+        void finoraWarning(
+          "Please review Net Disbursement."
+        );
+        return;
+      }
+    }
+
+    if (current > 4 && (step <= 4 || goldCloudNavigation)) {
 
       if (!guarantorName.trim()) {
 
@@ -591,6 +782,65 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
       void finoraWarning(
         "Please complete Guarantor Verification before proceeding to Review.",
       );
+
+      return;
+    }
+
+    if (goldCloudNavigation) {
+      const confirmed = props.goldCloudPersistence.confirmed;
+
+      if (
+        !confirmed ||
+        (
+          confirmed.currentStep < step &&
+          !(
+            confirmed.currentStep === 1 &&
+            step === 2 &&
+            current === 3
+          )
+        )
+      ) {
+        void finoraWarning(
+          "Please save the current Gold Loan draft before continuing."
+        );
+        return;
+      }
+
+      if (
+        current !== 3 &&
+        current !== 4 &&
+        current !== 5 &&
+        current !== 6
+      ) {
+        return;
+      }
+
+      goldNavigationBusyRef.current = true;
+      setGoldNavigationBusy(true);
+
+      try {
+        const saved =
+          await props.confirmGoldFinancialTransition(current);
+
+        if (!goldNavigationMountedRef.current) {
+          return;
+        }
+
+        if (!saved) {
+          void finoraWarning(
+            "Gold Loan draft save was not confirmed. Please recover the verified draft."
+          );
+          return;
+        }
+
+        setStep(current);
+      } finally {
+        goldNavigationBusyRef.current = false;
+
+        if (goldNavigationMountedRef.current) {
+          setGoldNavigationBusy(false);
+        }
+      }
 
       return;
     }
@@ -1277,15 +1527,20 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
         <div style={navigationStyle}>
           <button
             type="button"
-            disabled={previousNavigationDisabled || cloudFinalEditingLocked}
+            disabled={previousNavigationDisabled || cloudFinalEditingLocked || goldNavigationBusy || (goldCloudNavigation && (step <= 2 || !props.goldCloudPersistence.ready || !props.goldRecoveryHydrated))}
             onClick={() => {
-              if (previousNavigationDisabled || cloudFinalEditingLocked) {
+              if (previousNavigationDisabled || cloudFinalEditingLocked || goldNavigationBusy) {
                 return;
               }
 
               setMobileStepMenuOpen(false);
 
               if (step > 1) {
+                if (goldCloudNavigation) {
+                  void handleStepSelection(step - 1);
+                  return;
+                }
+
                 setStep(step - 1);
               }
             }}
@@ -1301,7 +1556,7 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
           <button
             type="button"
             style={primaryNavigationButtonStyle}
-            disabled={cloudFinalEditingLocked}
+            disabled={cloudFinalEditingLocked || goldNavigationBusy}
             onClick={async () => {
 
               if (cloudFinalEditingLocked) {
@@ -1310,8 +1565,12 @@ export default function LoanStudioView(props: LoanStudioViewModel) {
               setMobileStepMenuOpen(false);
 
               if (step < 6) {
-                handleStepSelection(step + 1);
+                await handleStepSelection(step + 1);
 
+                return;
+              }
+
+              if (goldCloudNavigation) {
                 return;
               }
 

@@ -55,6 +55,21 @@ import LoanStudioView from "./LoanStudio.view";
 export default function LoanStudio(props: LoanStudioProps) {
   const viewModel = useLoanStudio(props);
 
+  const [loanAutosaveNoticeDismissed, setLoanAutosaveNoticeDismissed] =
+    useLoanLoadingState(false);
+
+  useLoanLoadingEffect(() => {
+    if (
+      viewModel.cloudAutosaveStatus !== "BLOCKED" ||
+      viewModel.cloudAutosaveDocumentsPending
+    ) {
+      setLoanAutosaveNoticeDismissed(false);
+    }
+  }, [
+    viewModel.cloudAutosaveStatus,
+    viewModel.cloudAutosaveDocumentsPending
+  ]);
+
   // PAISARULE T132-R2 - Reuse existing processing popup.
   const loanRecoveryLoading =
     viewModel.cloudRecoveryEnabled &&
@@ -269,12 +284,55 @@ export default function LoanStudio(props: LoanStudioProps) {
 
     return (
       <>
-        {message && status === "BLOCKED" &&
-          !viewModel.cloudAutosaveDocumentsPending && (
-        <div role="status" aria-live="polite">
-          {message}
-        </div>
-      )}
+        {message &&
+          status === "BLOCKED" &&
+          !viewModel.cloudAutosaveDocumentsPending &&
+          !loanAutosaveNoticeDismissed &&
+          typeof document !== "undefined" &&
+          createPortal(
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                position: "fixed",
+                left: "50%",
+                bottom: "max(20px, env(safe-area-inset-bottom))",
+                transform: "translateX(-50%)",
+                zIndex: 9999,
+                width: "min(420px, calc(100% - 32px))",
+                boxSizing: "border-box",
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                padding: "14px 16px",
+                border: "1px solid #D1D5DB",
+                borderRadius: 14,
+                background: "Canvas",
+                color: "CanvasText",
+                boxShadow: "0 8px 30px rgba(0,0,0,.15)",
+                fontSize: 13,
+                lineHeight: 1.5
+              }}
+            >
+              <Info size={20} aria-hidden="true" />
+              <span style={{ flex: 1 }}>{message}</span>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => setLoanAutosaveNoticeDismissed(true)}
+                style={{
+                  background: "transparent",
+                  color: "inherit",
+                  border: 0,
+                  cursor: "pointer",
+                  padding: 8
+                }}
+              >
+                Close
+              </button>
+            </div>,
+            document.body
+          )}
 
         <DocumentUploadStatusContext.Provider
           value={{

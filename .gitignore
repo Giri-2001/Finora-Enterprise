@@ -51,3 +51,5 @@ _finora-*-backup-*/
 # PAISARULE native Android generated caches
 /paisarule-native/android-cloud/android/.gradle/
 /paisarule-native/android-cloud/android/build/
+/paisarule-native/android-cloud/android/app/build/
+/paisarule-native/android-cloud/android/capacitor-cordova-android-plugins/build/

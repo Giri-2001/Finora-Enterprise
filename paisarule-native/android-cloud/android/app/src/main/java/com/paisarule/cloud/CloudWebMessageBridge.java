@@ -151,10 +151,116 @@ final class CloudWebMessageBridge {
         }
     }
 
+    // TASK4 - Loan envelope limits preserve original HTTPS limits.
+    private static int loanRequestLimit(String operation) {
+
+        if ("document-upload".equals(operation))
+            return 11206656;
+
+        if ("create".equals(operation))
+            return 2101248;
+
+        if ("save".equals(operation))
+            return 2101248;
+
+        if ("reject".equals(operation))
+            return 8192;
+
+        return 1024;
+    }
+
+    private static int loanResponseLimit(JSONObject input) {
+
+        String operation = text(input,"operation");
+
+        if ("document-download".equals(operation))
+            return 11206656 * 2 + 8192;
+
+        if ("document-preview".equals(operation))
+            return 11206656 * 2 + 8192;
+
+        return 2162688 * 2 + 8192;
+    }
+
+    private static JSONObject loanFailure(
+        int status,String error
+    ) {
+        try {
+            return new JSONObject()
+                .put("httpStatus",status)
+                .put("body",new JSONObject()
+                    .put("success",false)
+                    .put("error",error));
+        } catch (Exception ignored) {
+            throw new IllegalStateException(
+                "LOAN_RESULT_FAILED"
+            );
+        }
+    }
+
+    private static JSONObject loanUncertain() {
+
+        return loanFailure(
+            503,"LOAN_DRAFT_RECONCILIATION_REQUIRED"
+        );
+    }
+
+    private static JSONObject protectLoanResult(
+        JSONObject input,JSONObject result
+    ) {
+        try {
+
+            if (result == null)
+                return loanUncertain();
+
+            if (result.length() != 2)
+                return loanUncertain();
+
+            if (!(result.opt("httpStatus") instanceof Number))
+                return loanUncertain();
+
+            int code = result.optInt("httpStatus",0);
+
+            if (code < 200)
+                return loanUncertain();
+
+            if (code > 599)
+                return loanUncertain();
+
+            if (code >= 300) {
+                if (code < 400)
+                    return loanUncertain();
+            }
+
+            if (result.optJSONObject("body") == null)
+                return loanUncertain();
+
+            // Owner controller has already validated
+            // response secrets and verified session scope.
+
+            if (result.toString().getBytes(
+                StandardCharsets.UTF_8
+            ).length > loanResponseLimit(input))
+                return loanUncertain();
+
+            return result;
+
+        } catch (Exception ignored) {
+            return loanUncertain();
+        }
+    }
+
     private static int messageLimit(
         String operation,
         JSONObject input
     ) {
+
+        if ("loan.request".equals(operation)) {
+
+            return loanRequestLimit(
+                text(input,"operation")
+            ) * 2 + 4096;
+        }
 
         if ("customer.write".equals(operation)) {
 
@@ -337,6 +443,7 @@ final class CloudWebMessageBridge {
             case "registration.intent":
             case "registration.send":
             case "registration.verify":
+            case "loan.request":
             case "customer.write":
             case "customer.photo":
             case "customer.read":
@@ -794,6 +901,27 @@ final class CloudWebMessageBridge {
 
             // Settings are available only in
             // the authenticated application page.
+            if ("loan.request".equals(operation)) {
+
+                if (binding == null) {
+                    reply(
+                        proxy,id,
+                        loanFailure(401,"SESSION_INVALID"),
+                        current
+                    );
+                    return;
+                }
+
+                if (!binding.equals(text(input,"binding"))) {
+                    reply(
+                        proxy,id,
+                        loanFailure(401,"SESSION_INVALID"),
+                        current
+                    );
+                    return;
+                }
+            }
+
             if ("customer.write".equals(operation)) {
 
                 if (binding == null) {
@@ -823,7 +951,11 @@ final class CloudWebMessageBridge {
                 }
             }
 
-            if (settingsOperation(operation) || "customer.read".equals(operation) || "customer.photo".equals(operation) || "customer.write".equals(operation)) {
+            if (settingsOperation(operation) |
+                "customer.read".equals(operation) |
+                "customer.photo".equals(operation) |
+                "customer.write".equals(operation) |
+                "loan.request".equals(operation)) {
 
                 String path =
                     Uri.parse(webView.getUrl()).getPath();
@@ -847,7 +979,7 @@ final class CloudWebMessageBridge {
 
                 reply(
                     proxy,id,
-                    fail("REQUEST_IN_PROGRESS"),
+                    ("loan.request".equals(operation) ? loanFailure(409,"REQUEST_IN_PROGRESS") : fail("REQUEST_IN_PROGRESS")),
                     current
                 );
 
@@ -875,7 +1007,14 @@ final class CloudWebMessageBridge {
 
                     } else {
 
-                        if ("customer.write".equals(operation)) {
+                        if ("loan.request".equals(operation)) {
+
+                            result = protectLoanResult(
+                                input,
+                                dispatcher.execute(operation,input)
+                            );
+
+                        } else if ("customer.write".equals(operation)) {
 
                             result = protectCustomerWriteResult(
                                 input,
@@ -897,6 +1036,10 @@ final class CloudWebMessageBridge {
                         fail(
                             "NATIVE_OPERATION_UNAVAILABLE"
                         );
+                }
+
+                if ("loan.request".equals(operation)) {
+                    result = protectLoanResult(input,result);
                 }
 
                 if ("customer.write".equals(operation)) {
@@ -961,7 +1104,19 @@ final class CloudWebMessageBridge {
                         return;
                     }
 
-                    if ("customer.write".equals(operation)) {
+                    if ("loan.request".equals(operation)) {
+
+                        if (binding == null) {
+                            reply(proxy,id,loanUncertain(),current);
+                            return;
+                        }
+
+                        if (!binding.equals(text(input,"binding"))) {
+                            reply(proxy,id,loanUncertain(),current);
+                            return;
+                        }
+
+                    } else if ("customer.write".equals(operation)) {
 
                         if (binding == null) {
 

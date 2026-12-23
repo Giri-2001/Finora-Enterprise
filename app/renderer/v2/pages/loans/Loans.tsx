@@ -1277,6 +1277,15 @@ export default function Loans({
   const responsiveCreateButtonStyle: CSSProperties = {
     ...themedCreateButtonStyle,
     width: responsiveTokens.viewport === "mobile" ? "100%" : undefined,
+
+    display: "inline-flex",
+
+    alignItems: "center",
+
+    justifyContent: "center",
+
+    gap: "7px",
+
   };
 
   const responsiveHeaderActionsStyle: CSSProperties = {
@@ -5449,12 +5458,18 @@ return (
                   title={loanCreateTitle ?? "Create New Loan"}
                   style={{
                     ...themedEmptyCreateButtonStyle,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "7px",
+
                     ...(loanCreateDisabled
                       ? { opacity: 0.55, cursor: "not-allowed" }
                       : {}),
                   }}
                 >
-                  + Create New Loan
+<Plus size={16} strokeWidth={1.9} />
+              Create New Loan
                 </button>
               ) : null}
             </div>

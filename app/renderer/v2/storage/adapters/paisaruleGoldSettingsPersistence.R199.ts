@@ -458,6 +458,11 @@ function publicFailure<T>(
 export function createGoldSettingsPersistence(
   cloudBinding: string | undefined,
 ): GoldStorageSettingsPersistence & {
+  readWorkspaceSnapshot(): Promise<StorageResult<{
+    settings: GoldStorageSettings | null;
+    revision: Revision;
+    allocations: GoldCustodyAllocation[];
+  }>>;
   dispose(): void;
 } {
 
@@ -802,10 +807,47 @@ export function createGoldSettingsPersistence(
         },
       );
 
+  function readWorkspaceSnapshot() {
+    return exclusive<{
+      settings: GoldStorageSettings | null;
+      revision: Revision;
+      allocations: GoldCustodyAllocation[];
+    }>(async () => {
+      const snapshot = parseSnapshot(
+        await request("GOLD_STORAGE", "GET"),
+      );
+
+      const allocations = await readCustody();
+
+      if (snapshot.settings === null) {
+        check(
+          !allocations.some(
+            item => item.status === "OCCUPIED",
+          ),
+          "GOLD_CONFIGURATION_MISSING",
+        );
+      } else {
+        checkCustody(snapshot.settings, allocations);
+      }
+
+      await verifyScope();
+
+      return {
+        success: true,
+        data: {
+          settings: snapshot.settings,
+          revision: snapshot.revision,
+          allocations,
+        },
+      };
+    });
+  }
+
   return Object.freeze({
     load,
     save,
     validateCustodyIntegrity,
+    readWorkspaceSnapshot,
 
     dispose(): void {
 

@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-QTnfLwEv.js";import{n as t}from"./jsx-runtime-DRF4vMFQ.js";var n=e(t()),r=(0,n.createContext)(null);function i(){let e=(0,n.useContext)(r);if(!e)throw Error(`useCollection must be used inside CollectionContext.Provider`);return e}export{i as n,r as t};

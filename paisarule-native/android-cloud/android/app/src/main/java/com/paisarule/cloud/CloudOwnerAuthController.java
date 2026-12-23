@@ -35,6 +35,10 @@ final class CloudOwnerAuthController {
 
     private String token;
 
+    // PAISARULE T4R19-G3L-D2A
+    // Retain the bearer solely for confirmed revocation.
+    private boolean logoutPending;
+
     private JSONObject identity;
 
     private long deadline;
@@ -408,6 +412,10 @@ final class CloudOwnerAuthController {
 
             if (
                 saved.optInt("version",-1) != 1 ||
+                (
+                    saved.has("logoutPending") &&
+                    !(saved.opt("logoutPending") instanceof Boolean)
+                ) ||
                 !text(saved,"sessionToken").matches(TOKEN) ||
                 !sameScope(saved,saved) ||
                 !text(saved,"username").matches(USERNAME)
@@ -695,6 +703,15 @@ final class CloudOwnerAuthController {
 
             String bearer = text(saved,"sessionToken");
 
+            if (saved.optBoolean("logoutPending",false)) {
+                token = bearer;
+                identity = null;
+                deadline = 0;
+                logoutPending = true;
+
+                return fail("LOGOUT_UNCONFIRMED");
+            }
+
             // No local expiry or local identity grants access.
             // Always obtain a fresh server verification.
 
@@ -766,6 +783,7 @@ final class CloudOwnerAuthController {
 
     private void clear() {
 
+        logoutPending = false;
         token = null;
         identity = null;
         deadline = 0;
@@ -1724,7 +1742,195 @@ final class CloudOwnerAuthController {
         }
     }
 
+    synchronized JSONObject executeLoanRequest(
+        String operation,
+        String rawBody,
+        String expectedBinding
+    ) {
+
+        final String uncertain = "LOAN_DRAFT_RECONCILIATION_REQUIRED";
+
+        boolean dispatched = false;
+
+        try {
+
+            if (!CloudLoanHttps.allowed(operation))
+                return customerFailure(
+                    400,"INVALID_LOAN_REQUEST"
+                );
+
+            if (rawBody == null)
+                return customerFailure(
+                    400,"INVALID_LOAN_REQUEST"
+                );
+
+            if (token == null)
+                return customerFailure(
+                    401,"SESSION_REQUIRED"
+                );
+
+            if (identity == null)
+                return customerFailure(
+                    401,"SESSION_REQUIRED"
+                );
+
+            if (SystemClock.elapsedRealtime() >= deadline)
+                return customerFailure(
+                    401,"SESSION_REQUIRED"
+                );
+
+            if (expectedBinding == null)
+                return customerFailure(
+                    401,"SESSION_INVALID"
+                );
+
+            if (!expectedBinding.matches("[a-f0-9]{64}"))
+                return customerFailure(
+                    401,"SESSION_INVALID"
+                );
+
+            if (!expectedBinding.equals(text(identity,"binding")))
+                return customerFailure(
+                    401,"SESSION_INVALID"
+                );
+
+            final String expectedToken = token;
+            final JSONObject original = copy(identity);
+
+            if (!CloudLoanHttps.validRequest(
+                operation,rawBody,expectedToken
+            ))
+                return customerFailure(
+                    400,"INVALID_LOAN_REQUEST"
+                );
+
+            // Existing fresh session verification.
+            // No new login or session renewal mechanism.
+            JSONObject verified = verifySession();
+
+            if (verified == null)
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (!Boolean.TRUE.equals(verified.opt("success")))
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (identity == null)
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (!expectedToken.equals(token))
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (!sameScope(original,identity))
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (!expectedBinding.equals(text(identity,"binding")))
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            if (SystemClock.elapsedRealtime() >= deadline)
+                return customerFailure(
+                    401,"SESSION_REVALIDATION_REQUIRED"
+                );
+
+            final CloudLoanHttps.Scope initial =
+                new CloudLoanHttps.Scope(
+                    text(original,"ownerId"),
+                    text(original,"businessId"),
+                    text(original,"branchId"),
+                    text(original,"binding")
+                );
+
+            dispatched = true;
+
+            CloudLoanHttps.Result response =
+                transport.executeLoanRequest(
+                    operation,rawBody,
+                    initial,expectedToken,
+                    () -> {
+
+                        if (identity == null)
+                            return null;
+
+                        if (!expectedToken.equals(token))
+                            return null;
+
+                        if (!sameScope(original,identity))
+                            return null;
+
+                        if (!expectedBinding.equals(
+                            text(identity,"binding")
+                        ))
+                            return null;
+
+                        if (SystemClock.elapsedRealtime() >= deadline)
+                            return null;
+
+                        return new CloudLoanHttps.Scope(
+                            text(identity,"ownerId"),
+                            text(identity,"businessId"),
+                            text(identity,"branchId"),
+                            text(identity,"binding")
+                        );
+                    }
+                );
+
+            if (identity == null)
+                return customerFailure(503,uncertain);
+
+            if (!expectedToken.equals(token))
+                return customerFailure(503,uncertain);
+
+            if (!sameScope(original,identity))
+                return customerFailure(503,uncertain);
+
+            if (!expectedBinding.equals(text(identity,"binding")))
+                return customerFailure(503,uncertain);
+
+            if (SystemClock.elapsedRealtime() >= deadline)
+                return customerFailure(503,uncertain);
+
+            if (response == null)
+                return customerFailure(503,uncertain);
+
+            if (response.body == null)
+                return customerFailure(503,uncertain);
+
+            if (CloudLoanHttps.hidden(
+                response.body,expectedToken
+            ))
+                return customerFailure(503,uncertain);
+
+            return new JSONObject()
+                .put("httpStatus",response.httpStatus)
+                .put("body",response.body);
+
+        } catch (Exception ignored) {
+
+            return customerFailure(
+                503,
+                dispatched
+                    ? uncertain
+                    : "LOAN_REQUEST_UNAVAILABLE"
+            );
+        }
+    }
+
     synchronized JSONObject verifySession() {
+
+        if (logoutPending) {
+            return fail("LOGOUT_UNCONFIRMED");
+        }
 
         if (token == null) {
 
@@ -1740,6 +1946,10 @@ final class CloudOwnerAuthController {
     }
 
     private JSONObject checkSession(boolean renew) {
+
+        if (logoutPending) {
+            return fail("LOGOUT_UNCONFIRMED");
+        }
 
         if (token == null) {
 
@@ -1894,6 +2104,24 @@ final class CloudOwnerAuthController {
         JSONObject checked = verifySession();
 
         String status = text(checked,"status");
+
+        if (
+            logoutPending &&
+            "LOGOUT_UNCONFIRMED".equals(status)
+        ) {
+            JSONObject completed = logout();
+
+            if (
+                completed.optBoolean("success",false) &&
+                "OWNER_LOGGED_OUT".equals(
+                    text(completed,"status")
+                )
+            ) {
+                return result(true,"NO_LOCAL_SESSION");
+            }
+
+            return completed;
+        }
 
         if (
             "SESSION_REQUIRED".equals(status) ||
@@ -2487,14 +2715,126 @@ final class CloudOwnerAuthController {
             challenge == null;
     }
 
+    private boolean persistPendingLogout() {
+        if (resumeVault == null || token == null) {
+            return false;
+        }
+
+        byte[] bytes = null;
+
+        try {
+            JSONObject saved = readResumeRecord();
+
+            if (saved == null) {
+                if (identity == null) {
+                    return false;
+                }
+
+                saved = new JSONObject();
+                saved.put("version",1);
+                saved.put("sessionToken",token);
+
+                for (String key : new String[] {
+                    "ownerId",
+                    "businessId",
+                    "branchId",
+                    "username",
+                    "loginAt"
+                }) {
+                    saved.put(key,text(identity,key));
+                }
+            }
+
+            if (!token.equals(text(saved,"sessionToken"))) {
+                return false;
+            }
+
+            saved.put("logoutPending",true);
+
+            bytes = saved.toString().getBytes(
+                StandardCharsets.UTF_8
+            );
+
+            resumeVault.write(
+                CloudSecureVault.Slot.SESSION,
+                bytes
+            );
+
+            JSONObject confirmed = readResumeRecord();
+
+            return confirmed != null &&
+                token.equals(text(confirmed,"sessionToken")) &&
+                Boolean.TRUE.equals(
+                    confirmed.opt("logoutPending")
+                );
+
+        } catch (Exception ignored) {
+            android.util.Log.w(
+                "PAISARULE_SESSION",
+                "PENDING_LOGOUT_STORAGE_UNAVAILABLE"
+            );
+
+            return false;
+
+        } finally {
+            if (bytes != null) {
+                java.util.Arrays.fill(bytes,(byte)0);
+            }
+        }
+    }
+
+    private void discardUnmarkedResume() {
+        try {
+            JSONObject saved = readResumeRecord();
+
+            if (
+                saved != null &&
+                token != null &&
+                token.equals(text(saved,"sessionToken")) &&
+                !saved.optBoolean("logoutPending",false)
+            ) {
+                // Do not allow an old active record to restore
+                // if the pending marker could not be written.
+                clearResumeRecord();
+            }
+        } catch (Exception ignored) {
+            android.util.Log.w(
+                "PAISARULE_SESSION",
+                "PENDING_LOGOUT_STORAGE_UNAVAILABLE"
+            );
+        }
+    }
+
     synchronized JSONObject logout() {
 
         if (token == null) {
-
             return fail("SESSION_REQUIRED");
         }
 
-        if (!revoke(token)) {
+        logoutPending = true;
+
+        boolean persisted = persistPendingLogout();
+
+        // Business authorization ends immediately.
+        // Only private revocation authority remains.
+        identity = null;
+        deadline = 0;
+        recovery = null;
+        challenge = null;
+
+        boolean revoked = false;
+
+        try {
+            revoked = revoke(token);
+
+        } catch (Exception ignored) {
+            revoked = false;
+        }
+
+        if (!revoked) {
+            if (!persisted) {
+                discardUnmarkedResume();
+            }
 
             return fail("LOGOUT_UNCONFIRMED");
         }

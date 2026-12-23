@@ -35,8 +35,50 @@
         operation === "settings.read" ||
         operation === "settings.save";
 
+    const loanOperations = Object.freeze([
+        "commit",
+        "confirmations",
+        "create",
+        "details",
+        "document-download",
+        "document-preview",
+        "document-recovery",
+        "document-remove",
+        "document-upload",
+        "get",
+        "history",
+        "list",
+        "portfolio",
+        "recover",
+        "reject",
+        "rejected",
+        "save"
+    ]);
+
+    function loanRequestLimit(operation) {
+
+        if (operation === "document-upload")
+            return 11206656;
+
+        if (operation === "create")
+            return 2101248;
+
+        if (operation === "save")
+            return 2101248;
+
+        if (operation === "reject")
+            return 8192;
+
+        return 1024;
+    }
+
     const boundOperation = operation =>
-        settingsOperation(operation) || operation === "customer.read" || operation === "customer.photo" || operation === "customer.write";
+        operation === "loan.request"
+            ? true
+            : settingsOperation(operation)
+                || operation === "customer.read"
+                || operation === "customer.photo"
+                || operation === "customer.write";
 
     const settingsSection = section =>
         [
@@ -199,7 +241,9 @@
                 failure("NATIVE_REQUEST_TIMEOUT")
             );
 
-        }, item.operation === "customer.write"
+        }, item.operation === "loan.request"
+            ? 210000
+            : item.operation === "customer.write"
             ? 210000
             : (settingsOperation(item.operation) || item.operation === "customer.photo")
                 ? SETTINGS_TIMEOUT
@@ -208,6 +252,9 @@
         try {
 
             const writeMessageLimit =
+                item.operation === "loan.request"
+                    ? loanRequestLimit(item.input.operation) * 2 + 4096
+                    :
                 item.operation === "customer.write"
                     ? item.input.operation === "media/part"
                         ? Math.ceil(5242880/3)*4+8192
@@ -427,6 +474,9 @@
             if (
                 typeof message.data !== "string" ||
                 message.data.length > (
+                    active && active.operation === "loan.request"
+                        ? 11206656 * 2 + 16384
+                        :
                     active && active.operation === "customer.photo"
                         ? SETTINGS_PHOTO_RESPONSE + 4096
                         : active && active.operation === "customer.write"
@@ -928,6 +978,91 @@
 
     // TASK3 R12: narrow read-only bridge, session-bound and revoked with other operations.
     expose("paisaruleNativeCustomers",{
+        // TASK4 - Same restricted requestLoan API as Windows.
+        requestLoan:async (...args) => {
+
+            const denied = (httpStatus,error) => ({
+                httpStatus,
+                body:{success:false,error}
+            });
+
+            const uncertain = () => denied(
+                503,"LOAN_DRAFT_RECONCILIATION_REQUIRED"
+            );
+
+            if (args.length !== 3)
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            const [operation,rawBody,binding] = args;
+
+            if (!loanOperations.includes(operation))
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            if (typeof rawBody !== "string")
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            if (rawBody.length < 1)
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            const limit = loanRequestLimit(operation);
+
+            if (rawBody.length > limit)
+                return denied(413,"LOAN_REQUEST_LIMIT");
+
+            if (new TextEncoder().encode(rawBody).length > limit)
+                return denied(413,"LOAN_REQUEST_LIMIT");
+
+            if (typeof binding !== "string")
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            if (!/^[a-f0-9]{64}$/.test(binding))
+                return denied(400,"IPC_INVALID_ARGUMENTS");
+
+            try {
+
+                const result = await request(
+                    "loan.request",
+                    {operation,rawBody,binding}
+                );
+
+                if (!result)
+                    return uncertain();
+
+                if (!Number.isInteger(result.httpStatus))
+                    return uncertain();
+
+                if (result.httpStatus < 200)
+                    return uncertain();
+
+                if (result.httpStatus > 599)
+                    return uncertain();
+
+                if (result.httpStatus >= 300) {
+                    if (result.httpStatus < 400)
+                        return uncertain();
+                }
+
+                if (!result.body)
+                    return uncertain();
+
+                if (typeof result.body !== "object")
+                    return uncertain();
+
+                if (Array.isArray(result.body))
+                    return uncertain();
+
+                if (Object.keys(result).length !== 2)
+                    return uncertain();
+
+                if (revokedBindings.has(binding))
+                    return uncertain();
+
+                return result;
+
+            } catch {
+                return uncertain();
+            }
+        },
         write:async (...args) => {
 
             const denied = (status,error) => ({

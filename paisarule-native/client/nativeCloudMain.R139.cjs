@@ -39,6 +39,28 @@ const CUSTOMER_READ = "paisarule:cloud:customer-read";
 const CUSTOMER_PHOTO = "paisarule:cloud:customer-photo";
 // TASK3 R37G - fixed Customer write operations.
 const CUSTOMER_WRITE = "paisarule:cloud:customer-write";
+
+const LOAN_REQUEST = "paisarule:cloud:loan-request";
+
+const LOAN_REQUEST_OPERATIONS = Object.freeze([
+  "commit",
+  "confirmations",
+  "create",
+  "details",
+  "document-download",
+  "document-preview",
+  "document-recovery",
+  "document-remove",
+  "document-upload",
+  "get",
+  "history",
+  "list",
+  "portfolio",
+  "recover",
+  "reject",
+  "rejected",
+  "save"
+]);
 const CUSTOMER_WRITE_OPERATIONS = Object.freeze(["save","update","draft/patch","draft/recover","draft/discover","draft/cancel","draft/edit/start","draft/edit/recover","draft/edit/discover","media/start","media/status","media/part","media/finish","media/replace"]);
 
 const BINDING = /^[a-f0-9]{64}$/;
@@ -833,7 +855,15 @@ function mountNativeCloudMain({
 
     if (logoutQueued) {
 
-      return fail("REQUEST_IN_PROGRESS");
+      return channel === LOAN_REQUEST
+          ? {
+              httpStatus: 409,
+              body: {
+                success: false,
+                error: "REQUEST_IN_PROGRESS"
+              }
+            }
+          : fail("REQUEST_IN_PROGRESS");
     }
 
     if (isLogout && args.length !== 0) {
@@ -852,7 +882,15 @@ function mountNativeCloudMain({
 
       ) {
 
-        return fail("REQUEST_IN_PROGRESS");
+        return channel === LOAN_REQUEST
+          ? {
+              httpStatus: 409,
+              body: {
+                success: false,
+                error: "REQUEST_IN_PROGRESS"
+              }
+            }
+          : fail("REQUEST_IN_PROGRESS");
       }
 
       logoutQueued = true;
@@ -889,7 +927,15 @@ function mountNativeCloudMain({
             "[PAISARULE_AUTH] LOGOUT_PRIORITY=TIMEOUT"
           );
 
-          return fail("REQUEST_IN_PROGRESS");
+          return channel === LOAN_REQUEST
+          ? {
+              httpStatus: 409,
+              body: {
+                success: false,
+                error: "REQUEST_IN_PROGRESS"
+              }
+            }
+          : fail("REQUEST_IN_PROGRESS");
         }
 
         console.log(
@@ -979,6 +1025,123 @@ function mountNativeCloudMain({
           return result;
         } catch {
           return denied("CUSTOMER_WRITE_RECONCILIATION_REQUIRED",503);
+        }
+      }
+
+      if (
+        channel === "finora:receipt:save-pictures-png" ||
+        channel === "finora:receipt:copy-png"
+      ) {
+        const receiptGeneration = generation;
+
+        const isCurrentReceiptSender = () => {
+          try {
+            if (
+              process.platform !== "win32" ||
+              generation !== receiptGeneration ||
+              webContents.isDestroyed() ||
+              event.sender !== webContents ||
+              !event.senderFrame ||
+              event.senderFrame !== webContents.mainFrame
+            ) return false;
+
+            const url = new URL(event.senderFrame.url);
+
+            return (
+              url.protocol === "paisarule-app:" &&
+              url.hostname === "app" &&
+              url.port === "" &&
+              url.username === "" &&
+              url.password === ""
+            );
+          } catch {
+            return false;
+          }
+        };
+
+        const receipt = require("./nativeReceiptFiles.T4R11K1.cjs");
+        const electron = require("electron");
+
+        if (channel === "finora:receipt:save-pictures-png") {
+          if (args.length !== 1) {
+            return {
+              success: false,
+              errorCode: "INVALID_RECEIPT_REQUEST"
+            };
+          }
+
+          return receipt.savePng(
+            args[0],
+            electron,
+            isCurrentReceiptSender
+          );
+        }
+
+        if (args.length !== 1) {
+          return { ok: false, error: "Invalid receipt request." };
+        }
+
+        return receipt.copyPng(
+          args[0],
+          electron,
+          isCurrentReceiptSender
+        );
+      }
+      if (channel === LOAN_REQUEST) {
+        const denied = (error,httpStatus=503) =>
+          ({httpStatus,body:{success:false,error}});
+
+        if (args.length !== 3)
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        const operation = args[0];
+        const rawBody = args[1];
+        const binding = args[2];
+
+        if (!LOAN_REQUEST_OPERATIONS.includes(operation))
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (typeof rawBody !== "string")
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (rawBody.length === 0)
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (Buffer.byteLength(rawBody,"utf8") > 11206656)
+          return denied("IPC_INVALID_ARGUMENTS",413);
+
+        if (typeof binding !== "string")
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (!BINDING.test(binding))
+          return denied("IPC_INVALID_ARGUMENTS",400);
+
+        if (!trusted(sender))
+          return denied("IPC_SENDER_DENIED",403);
+
+        if (typeof client.executeLoanRequest !== "function")
+          return denied("IPC_SENDER_DENIED",403);
+
+        if (!monitoredBinding)
+          return denied("SESSION_INVALID",401);
+
+        if (binding !== monitoredBinding)
+          return denied("SESSION_INVALID",401);
+
+        try {
+          const result = await client.executeLoanRequest(
+            operation,rawBody,binding
+          );
+
+          if (!trusted(sender))
+            return denied("SESSION_INVALID",401);
+
+          if (binding !== monitoredBinding)
+            return denied("SESSION_INVALID",401);
+
+          return result;
+        } catch {
+          return denied("LOAN_DRAFT_RECONCILIATION_REQUIRED",503);
         }
       }
 
@@ -1612,6 +1775,9 @@ function mountNativeCloudMain({
       CUSTOMER_READ,
       CUSTOMER_PHOTO,
       CUSTOMER_WRITE,
+      LOAN_REQUEST,
+      "finora:receipt:save-pictures-png",
+      "finora:receipt:copy-png",
       ...Object.values(SAVED),
 
       CHANNELS.SEND,
@@ -1626,14 +1792,34 @@ function mountNativeCloudMain({
 
         channel,
 
-        (event,...args) => run(
+        async (event,...args) => {
 
-          event,
+          const result = await run(
+            event,
+            channel,
+            args
+          );
 
-          channel,
+          // Preserve the original request lock and authorization.
+          // A flat busy response must use the Loan IPC envelope.
 
-          args
-        )
+          if (
+            channel === LOAN_REQUEST &&
+            result &&
+            result.success === false &&
+            result.status === "REQUEST_IN_PROGRESS"
+          ) {
+            return {
+              httpStatus:409,
+              body:{
+                success:false,
+                error:"REQUEST_IN_PROGRESS"
+              }
+            };
+          }
+
+          return result;
+        }
       );
 
       installed.push(channel);

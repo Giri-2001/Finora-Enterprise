@@ -407,6 +407,71 @@ final class CloudHttpsTransport {
         );
     }
 
+    CloudLoanHttps.Result executeLoanRequest(
+        String operation,
+        String rawBody,
+        CloudLoanHttps.Scope scope,
+        String bearer,
+        CloudLoanHttps.CurrentScope currentScope
+    ) {
+
+        CloudLoanHttps client =
+            new CloudLoanHttps(
+                true,
+                url -> {
+
+                    final String prefix =
+                        "/native/v1/owner/storage/loans/draft/";
+
+                    if (!"https".equals(url.getProtocol()))
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    if (!"native-api.paisarule.com".equals(url.getHost()))
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    if (url.getPort() != -1)
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    if (url.getUserInfo() != null)
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    if (url.getQuery() != null)
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    if (url.getRef() != null)
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    if (!url.getPath().startsWith(prefix))
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    String selected =
+                        url.getPath().substring(prefix.length());
+
+                    if (!CloudLoanHttps.allowed(selected))
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    if (!selected.equals(operation))
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    if (!url.toExternalForm().equals(
+                        BASE + "/owner/storage/loans/draft/" + selected
+                    ))
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    // Existing native HTTPS connection mechanism.
+                    return (HttpsURLConnection)url.openConnection();
+                }
+            );
+
+        return client.execute(
+            operation,
+            rawBody,
+            scope,
+            bearer,
+            currentScope
+        );
+    }
+
     Result executeCustomerRead(JSONObject query, String bearer) {
         String validated = customerQuery(query);
         if (validated == null) return unavailable();

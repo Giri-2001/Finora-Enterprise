@@ -43,7 +43,7 @@ export function createCloudLoanAutosave(
 
   let queued: {
     key: string;
-    save: () => Promise<boolean>;
+    save: () => Promise<boolean | "SUPERSEDED">;
   } | null = null;
 
   function clearTimer(): void {
@@ -124,6 +124,18 @@ export function createCloudLoanAutosave(
         return;
       }
 
+      if (confirmed === "SUPERSEDED") {
+
+        // No write was attempted for this obsolete snapshot.
+        // Never claim server confirmation for it.
+
+        if (!queued) {
+          publishState("IDLE");
+        }
+
+        return;
+      }
+
       if (!confirmed) {
 
         blocked = true;
@@ -162,7 +174,7 @@ export function createCloudLoanAutosave(
 
   function schedule(
     key: string,
-    save: () => Promise<boolean>,
+    save: () => Promise<boolean | "SUPERSEDED">,
   ): boolean {
 
     if (

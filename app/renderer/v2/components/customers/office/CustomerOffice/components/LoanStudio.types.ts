@@ -29,6 +29,10 @@ import type { GoldLoanPreparedStepOne } from "../../../../../services/gold-loan/
 
 import type { useLoanStudio } from "./useLoanStudio";
 
+import type {
+  GoldCloudStudioLaunchContract,
+} from "./GoldCloudLoanStudioContract.T4R19G2F";
+
 /* ===========================================================
    LOAN STUDIO STEP
 =========================================================== */
@@ -97,6 +101,13 @@ export interface LoanStudioInitialContext {
 =========================================================== */
 
 export interface LoanStudioProps {
+
+  /**
+   * Verified Gold Cloud continuation only.
+   * Existing Standard and legacy Gold callers
+   * remain backward compatible.
+   */
+  goldCloudContinuation?: GoldCloudStudioLaunchContract;
   customerName?: string;
 
   customerId?: string;

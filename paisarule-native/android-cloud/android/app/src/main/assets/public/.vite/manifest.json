@@ -1,0 +1,1457 @@
+{
+  "_BranchSettingsForm-BAjrWxgY.js": {
+    "file": "assets/BranchSettingsForm-BAjrWxgY.js",
+    "name": "BranchSettingsForm",
+    "imports": [
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_SettingsPhotoField-CnmIO5BF.js",
+      "_save-rWRd0kFq.js",
+      "_storageManager-DkMNKPZc.js"
+    ]
+  },
+  "_BusinessOwnerProfileForm-CFeaqMFd.js": {
+    "file": "assets/BusinessOwnerProfileForm-CFeaqMFd.js",
+    "name": "BusinessOwnerProfileForm",
+    "imports": [
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_SettingsPhotoField-CnmIO5BF.js",
+      "_save-rWRd0kFq.js",
+      "_storageManager-DkMNKPZc.js"
+    ]
+  },
+  "_BusinessSettingsForm-cRqQpTW2.js": {
+    "file": "assets/BusinessSettingsForm-cRqQpTW2.js",
+    "name": "BusinessSettingsForm",
+    "imports": [
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_save-rWRd0kFq.js",
+      "_formatPaisaruleSettingsDisplayId.D521-CTdZktBQ.js"
+    ]
+  },
+  "_CollectionContext-CBGOyG3B.js": {
+    "file": "assets/CollectionContext-CBGOyG3B.js",
+    "name": "CollectionContext",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js"
+    ]
+  },
+  "_CollectionHistory-CMbeYNWk.js": {
+    "file": "assets/CollectionHistory-CMbeYNWk.js",
+    "name": "CollectionHistory",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_dist-HxONCgc5.js",
+      "_finoraDateTimeDisplay-Cr-PYwfH.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_paisaruleCloudLoanDocuments.D521-D9hoBs8w.js",
+      "_rotate-ccw-clock-Bovxbhw3.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_responsive-Dp7HPeNe.js",
+      "_CollectionContext-CBGOyG3B.js",
+      "_accountsCloudLoanReader-DsolRWvt.js"
+    ]
+  },
+  "_CustomerDepartment-BysQ912p.js": {
+    "file": "assets/CustomerDepartment-BysQ912p.js",
+    "name": "CustomerDepartment",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_react-dom-CEVbmmCH.js",
+      "_provider-Cs2He6bt.js",
+      "_dist-HxONCgc5.js",
+      "index.paisarule-web.html",
+      "_finoraControlShared-C9R7c50N.js",
+      "_authStore-BFFXWcQx.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_LoanStudio-D0NoTR7I.js",
+      "_paisaruleNativeSettingsTransport.R199-DbblLTvl.js",
+      "_calendar-j9ENTuFc.js",
+      "_chevron-down-33hZzy9m.js",
+      "_circle-check-D4drdCZB.js",
+      "_collectionDepartmentReader.D521-BeWRa8xw.js",
+      "_circle-x-ChUrdLpU.js",
+      "_clock-3-Bf6-14Q4.js",
+      "_users-round-C8nostJl.js",
+      "_info-k1p0K1-B.js",
+      "_lock-keyhole-ClH9ibcR.js",
+      "_loanService-DwtL-nLH.js",
+      "_pencil-CUn9Ud7C.js",
+      "_rotate-ccw-clock-Bovxbhw3.js",
+      "_save-rWRd0kFq.js",
+      "_search-B6d-Fh3q.js",
+      "_triangle-alert-Zrczfhuj.js",
+      "_user-round-D_AqjwcG.js",
+      "_formatCurrency-rQteetO6.js",
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_storageManager-DkMNKPZc.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraCommercialWriteOperation-BomMH1h-.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_responsive-Dp7HPeNe.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js",
+      "_StudioLayout-DiHOuZfF.js",
+      "_FinoraDialog.styles-CkWewedv.js",
+      "_paisaruleAuthenticatedSettings.D521-BqbB0nSh.js",
+      "_numbering.formatter-BwePAB3t.js",
+      "_customerSeriesService-BCs_cdLM.js",
+      "_finoraServerNumberingRead-C-gZmc-u.js",
+      "_notificationDataChangeSignal-ZujTKygI.js",
+      "_TextInput-SgR9licS.js",
+      "_loanRepository-D3iWZYgd.js",
+      "_CollectionContext-CBGOyG3B.js",
+      "_controller-DGYOA3m_.js",
+      "_accountsCloudLoanReader-DsolRWvt.js"
+    ],
+    "dynamicImports": [
+      "_finoraServerSettingsIdentity-D3yV6UzD.js"
+    ],
+    "css": [
+      "assets/CustomerDepartment-dPSre_Il.css"
+    ],
+    "assets": [
+      "assets/paisarule_official_brand-C-ObEbZ4.png",
+      "assets/cinzel-latin-ext-600-normal-BEFdM_VE.woff2",
+      "assets/cinzel-latin-ext-600-normal-BY9Mq9iK.woff",
+      "assets/cinzel-latin-600-normal-Dd5YO2UX.woff2",
+      "assets/cinzel-latin-600-normal-CH_LB4su.woff",
+      "assets/cinzel-latin-ext-700-normal-C24KFjuG.woff2",
+      "assets/cinzel-latin-ext-700-normal-CORa-yIv.woff",
+      "assets/cinzel-latin-700-normal-Dkw14w9r.woff2",
+      "assets/cinzel-latin-700-normal-C-gK7hA8.woff"
+    ]
+  },
+  "_CustomerDepartment-dPSre_Il.css": {
+    "file": "assets/CustomerDepartment-dPSre_Il.css",
+    "src": "_CustomerDepartment-dPSre_Il.css"
+  },
+  "_FinoraDialog.styles-CkWewedv.js": {
+    "file": "assets/FinoraDialog.styles-CkWewedv.js",
+    "name": "FinoraDialog.styles"
+  },
+  "_GoldCloudLoanStudioContract.T4R19G2F-MBrPH1l4.js": {
+    "file": "assets/GoldCloudLoanStudioContract.T4R19G2F-MBrPH1l4.js",
+    "name": "GoldCloudLoanStudioContract.T4R19G2F",
+    "imports": [
+      "_businessContextService-Tkkww3ip.js",
+      "_paisaruleCloudLoanDraftBinding.D521-C_3c8c-m.js"
+    ]
+  },
+  "_GoldStorageSettingsPage-CFp-mt2g.js": {
+    "file": "assets/GoldStorageSettingsPage-CFp-mt2g.js",
+    "name": "GoldStorageSettingsPage",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_provider-Cs2He6bt.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_plus-Cynujcl1.js",
+      "_circle-check-D4drdCZB.js",
+      "_lock-keyhole-ClH9ibcR.js",
+      "_pencil-CUn9Ud7C.js",
+      "_refresh-cw-5kMFnwNd.js",
+      "_save-rWRd0kFq.js",
+      "_trash-2-C55t7nhH.js",
+      "_triangle-alert-Zrczfhuj.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_goldStorageSettingsService-C6C_a0FR.js"
+    ]
+  },
+  "_LoanStudio-D0NoTR7I.js": {
+    "file": "assets/LoanStudio-D0NoTR7I.js",
+    "name": "LoanStudio",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_react-dom-CEVbmmCH.js",
+      "_provider-Cs2He6bt.js",
+      "index.paisarule-web.html",
+      "_authStore-BFFXWcQx.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_arrow-left-CE2yl1Pi.js",
+      "_calendar-j9ENTuFc.js",
+      "_chevron-down-33hZzy9m.js",
+      "_paisaruleCloudLoanDocuments.D521-D9hoBs8w.js",
+      "_info-k1p0K1-B.js",
+      "_loanService-DwtL-nLH.js",
+      "_formatCurrency-rQteetO6.js",
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_storageManager-DkMNKPZc.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraCommercialWriteOperation-BomMH1h-.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_responsive-Dp7HPeNe.js",
+      "_FinoraDialog.styles-CkWewedv.js",
+      "_numbering.formatter-BwePAB3t.js",
+      "_customerSeriesService-BCs_cdLM.js",
+      "_TextInput-SgR9licS.js",
+      "_paisaruleCloudLoanDraftBinding.D521-C_3c8c-m.js",
+      "_GoldCloudLoanStudioContract.T4R19G2F-MBrPH1l4.js",
+      "_loanRepository-D3iWZYgd.js",
+      "_goldStorageSettingsService-C6C_a0FR.js"
+    ],
+    "dynamicImports": [
+      "_dist-HxONCgc5.js",
+      "_authStore-BFFXWcQx.js",
+      "_numberingSeriesRepository-KlkWv8RH.js"
+    ]
+  },
+  "_NumberingSeriesSettingsForm-Bk-0go62.js": {
+    "file": "assets/NumberingSeriesSettingsForm-Bk-0go62.js",
+    "name": "NumberingSeriesSettingsForm",
+    "imports": [
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_save-rWRd0kFq.js",
+      "_numbering.formatter-BwePAB3t.js",
+      "_formatPaisaruleSettingsDisplayId.D521-CTdZktBQ.js"
+    ]
+  },
+  "_SettingsFeedback-DEKhrlaS.js": {
+    "file": "assets/SettingsFeedback-DEKhrlaS.js",
+    "name": "SettingsFeedback",
+    "imports": [
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_circle-check-D4drdCZB.js",
+      "_info-k1p0K1-B.js",
+      "_triangle-alert-Zrczfhuj.js",
+      "_x-CveiqbDO.js"
+    ]
+  },
+  "_SettingsPhotoField-CnmIO5BF.js": {
+    "file": "assets/SettingsPhotoField-CnmIO5BF.js",
+    "name": "SettingsPhotoField",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_react-dom-CEVbmmCH.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_trash-2-C55t7nhH.js",
+      "_triangle-alert-Zrczfhuj.js",
+      "_x-CveiqbDO.js"
+    ]
+  },
+  "_StudioLayout-DiHOuZfF.js": {
+    "file": "assets/StudioLayout-DiHOuZfF.js",
+    "name": "StudioLayout",
+    "imports": [
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_provider-Cs2He6bt.js"
+    ]
+  },
+  "_TextInput-SgR9licS.js": {
+    "file": "assets/TextInput-SgR9licS.js",
+    "name": "TextInput",
+    "imports": [
+      "_jsx-runtime-DRF4vMFQ.js"
+    ],
+    "assets": [
+      "assets/paisarule_official_brand-C-ObEbZ4.png"
+    ]
+  },
+  "_accountsCloudLoanReader-DsolRWvt.js": {
+    "file": "assets/accountsCloudLoanReader-DsolRWvt.js",
+    "name": "accountsCloudLoanReader",
+    "imports": [
+      "_authStore-BFFXWcQx.js",
+      "_storageManager-DkMNKPZc.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraCommercialWriteOperation-BomMH1h-.js",
+      "_paisaruleCloudLoanDraftBinding.D521-C_3c8c-m.js"
+    ]
+  },
+  "_activationService-BFnjkqsM.js": {
+    "file": "assets/activationService-BFnjkqsM.js",
+    "name": "activationService",
+    "imports": [
+      "_dist-HxONCgc5.js",
+      "_finoraControlShared-C9R7c50N.js"
+    ]
+  },
+  "_arrow-left-CE2yl1Pi.js": {
+    "file": "assets/arrow-left-CE2yl1Pi.js",
+    "name": "arrow-left",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_authStore-BFFXWcQx.js": {
+    "file": "assets/authStore-BFFXWcQx.js",
+    "name": "authStore",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_storageManager-DkMNKPZc.js",
+      "_finoraServerReceptionGuardLifecycle-BYqMl5lh.js"
+    ]
+  },
+  "_businessContextService-Tkkww3ip.js": {
+    "file": "assets/businessContextService-Tkkww3ip.js",
+    "name": "businessContextService",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_storageManager-DkMNKPZc.js"
+    ]
+  },
+  "_calendar-D9u2WFuT.css": {
+    "file": "assets/calendar-D9u2WFuT.css",
+    "src": "_calendar-D9u2WFuT.css"
+  },
+  "_calendar-j9ENTuFc.js": {
+    "file": "assets/calendar-j9ENTuFc.js",
+    "name": "calendar",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_chevron-down-33hZzy9m.js"
+    ],
+    "css": [
+      "assets/calendar-D9u2WFuT.css"
+    ]
+  },
+  "_check-BFph6KbR.js": {
+    "file": "assets/check-BFph6KbR.js",
+    "name": "check",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_chevron-down-33hZzy9m.js": {
+    "file": "assets/chevron-down-33hZzy9m.js",
+    "name": "chevron-down",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_circle-check-D4drdCZB.js": {
+    "file": "assets/circle-check-D4drdCZB.js",
+    "name": "circle-check",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_circle-x-ChUrdLpU.js": {
+    "file": "assets/circle-x-ChUrdLpU.js",
+    "name": "circle-x",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_clock-3-Bf6-14Q4.js": {
+    "file": "assets/clock-3-Bf6-14Q4.js",
+    "name": "clock-3",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_cloudStorage.adapter-cuisn0s2.js": {
+    "file": "assets/cloudStorage.adapter-cuisn0s2.js",
+    "name": "cloudStorage.adapter"
+  },
+  "_collectionDepartmentReader.D521-BeWRa8xw.js": {
+    "file": "assets/collectionDepartmentReader.D521-BeWRa8xw.js",
+    "name": "collectionDepartmentReader.D521",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js",
+      "_accountsCloudLoanReader-DsolRWvt.js",
+      "_collectionReadMetadata.D521-CmqKCc7V.js"
+    ]
+  },
+  "_collectionReadMetadata.D521-CmqKCc7V.js": {
+    "file": "assets/collectionReadMetadata.D521-CmqKCc7V.js",
+    "name": "collectionReadMetadata.D521",
+    "imports": [
+      "_finoraCommercialWriteOperation-BomMH1h-.js",
+      "_accountsCloudLoanReader-DsolRWvt.js"
+    ]
+  },
+  "_controller-DGYOA3m_.js": {
+    "file": "assets/controller-DGYOA3m_.js",
+    "name": "controller",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_CollectionContext-CBGOyG3B.js"
+    ]
+  },
+  "_createLucideIcon-CnTsgVUp.js": {
+    "file": "assets/createLucideIcon-CnTsgVUp.js",
+    "name": "createLucideIcon",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js"
+    ]
+  },
+  "_customerRepository-BDIoWQQQ.js": {
+    "file": "assets/customerRepository-BDIoWQQQ.js",
+    "name": "customerRepository",
+    "imports": [
+      "_storageManager-DkMNKPZc.js"
+    ]
+  },
+  "_customerSeriesService-BCs_cdLM.js": {
+    "file": "assets/customerSeriesService-BCs_cdLM.js",
+    "name": "customerSeriesService",
+    "imports": [
+      "index.paisarule-web.html",
+      "_activationService-BFnjkqsM.js",
+      "_numbering.formatter-BwePAB3t.js",
+      "_numberingSeriesRepository-KlkWv8RH.js"
+    ],
+    "dynamicImports": [
+      "_dist-HxONCgc5.js",
+      "_authStore-BFFXWcQx.js"
+    ]
+  },
+  "_definitions-DlpntO5o.js": {
+    "file": "assets/definitions-DlpntO5o.js",
+    "name": "definitions"
+  },
+  "_dist-HxONCgc5.js": {
+    "file": "assets/dist-HxONCgc5.js",
+    "name": "dist",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js"
+    ]
+  },
+  "_download-DZ6aId0c.js": {
+    "file": "assets/download-DZ6aId0c.js",
+    "name": "download",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_esm-D7tdlpCY.js": {
+    "file": "assets/esm-D7tdlpCY.js",
+    "name": "esm",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_dist-HxONCgc5.js",
+      "index.paisarule-web.html",
+      "_definitions-DlpntO5o.js"
+    ],
+    "dynamicImports": [
+      "node_modules/@capacitor/filesystem/dist/esm/web.js"
+    ]
+  },
+  "_esm-gEQ4sDiW.js": {
+    "file": "assets/esm-gEQ4sDiW.js",
+    "name": "esm",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_dist-HxONCgc5.js",
+      "index.paisarule-web.html"
+    ],
+    "dynamicImports": [
+      "node_modules/@capacitor/share/dist/esm/web.js"
+    ]
+  },
+  "_eye-B3sqgQ8c.js": {
+    "file": "assets/eye-B3sqgQ8c.js",
+    "name": "eye",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_eye-off-DL1__HFh.js": {
+    "file": "assets/eye-off-DL1__HFh.js",
+    "name": "eye-off",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_finoraAndroidWalletReads-BYku1atj.js": {
+    "file": "assets/finoraAndroidWalletReads-BYku1atj.js",
+    "name": "finoraAndroidWalletReads",
+    "imports": [
+      "_dist-HxONCgc5.js",
+      "_finoraControlShared-C9R7c50N.js"
+    ]
+  },
+  "_finoraCommercialWriteOperation-BomMH1h-.js": {
+    "file": "assets/finoraCommercialWriteOperation-BomMH1h-.js",
+    "name": "finoraCommercialWriteOperation",
+    "imports": [
+      "_finoraAndroidWalletReads-BYku1atj.js",
+      "_authStore-BFFXWcQx.js",
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_storageManager-DkMNKPZc.js",
+      "_finoraServerReceptionGuardLifecycle-BYqMl5lh.js",
+      "_activationService-BFnjkqsM.js",
+      "_customerRepository-BDIoWQQQ.js"
+    ]
+  },
+  "_finoraControlShared-C9R7c50N.js": {
+    "file": "assets/finoraControlShared-C9R7c50N.js",
+    "name": "finoraControlShared",
+    "imports": [
+      "_dist-HxONCgc5.js"
+    ]
+  },
+  "_finoraDateTimeDisplay-Cr-PYwfH.js": {
+    "file": "assets/finoraDateTimeDisplay-Cr-PYwfH.js",
+    "name": "finoraDateTimeDisplay"
+  },
+  "_finoraDialog.service-C7OMXbNv.js": {
+    "file": "assets/finoraDialog.service-C7OMXbNv.js",
+    "name": "finoraDialog.service",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js"
+    ]
+  },
+  "_finoraProcessing.service-bSR26MHB.js": {
+    "file": "assets/finoraProcessing.service-bSR26MHB.js",
+    "name": "finoraProcessing.service"
+  },
+  "_finoraServerNumberingRead-C-gZmc-u.js": {
+    "file": "assets/finoraServerNumberingRead-C-gZmc-u.js",
+    "name": "finoraServerNumberingRead",
+    "imports": [
+      "_dist-HxONCgc5.js",
+      "_finoraControlShared-C9R7c50N.js"
+    ]
+  },
+  "_finoraServerReceptionGuardLifecycle-BYqMl5lh.js": {
+    "file": "assets/finoraServerReceptionGuardLifecycle-BYqMl5lh.js",
+    "name": "finoraServerReceptionGuardLifecycle",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_dist-HxONCgc5.js",
+      "_finoraControlShared-C9R7c50N.js"
+    ]
+  },
+  "_finoraServerSettingsIdentity-D3yV6UzD.js": {
+    "file": "assets/finoraServerSettingsIdentity-D3yV6UzD.js",
+    "name": "finoraServerSettingsIdentity",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_finoraAndroidWalletReads-BYku1atj.js",
+      "_cloudStorage.adapter-cuisn0s2.js"
+    ]
+  },
+  "_formatCurrency-rQteetO6.js": {
+    "file": "assets/formatCurrency-rQteetO6.js",
+    "name": "formatCurrency",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_formatPaisaruleSettingsDisplayId.D521-CTdZktBQ.js": {
+    "file": "assets/formatPaisaruleSettingsDisplayId.D521-CTdZktBQ.js",
+    "name": "formatPaisaruleSettingsDisplayId.D521"
+  },
+  "_goldStorageSettingsService-C6C_a0FR.js": {
+    "file": "assets/goldStorageSettingsService-C6C_a0FR.js",
+    "name": "goldStorageSettingsService",
+    "imports": [
+      "_storageManager-DkMNKPZc.js",
+      "_businessContextService-Tkkww3ip.js"
+    ]
+  },
+  "_hand-coins-XXK_znxu.js": {
+    "file": "assets/hand-coins-XXK_znxu.js",
+    "name": "hand-coins",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_info-k1p0K1-B.js": {
+    "file": "assets/info-k1p0K1-B.js",
+    "name": "info",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_jsx-runtime-DRF4vMFQ.js": {
+    "file": "assets/jsx-runtime-DRF4vMFQ.js",
+    "name": "jsx-runtime",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js"
+    ]
+  },
+  "_landmark-Clf6X1XC.js": {
+    "file": "assets/landmark-Clf6X1XC.js",
+    "name": "landmark",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_loanRepository-D3iWZYgd.js": {
+    "file": "assets/loanRepository-D3iWZYgd.js",
+    "name": "loanRepository",
+    "imports": [
+      "_storageManager-DkMNKPZc.js"
+    ]
+  },
+  "_loanService-DwtL-nLH.js": {
+    "file": "assets/loanService-DwtL-nLH.js",
+    "name": "loanService",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js",
+      "_finoraCommercialWriteOperation-BomMH1h-.js",
+      "_loanRepository-D3iWZYgd.js"
+    ]
+  },
+  "_loansOffice.layout-3fRtjJ9M.js": {
+    "file": "assets/loansOffice.layout-3fRtjJ9M.js",
+    "name": "loansOffice.layout",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_lock-keyhole-ClH9ibcR.js": {
+    "file": "assets/lock-keyhole-ClH9ibcR.js",
+    "name": "lock-keyhole",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_notificationDataChangeSignal-ZujTKygI.js": {
+    "file": "assets/notificationDataChangeSignal-ZujTKygI.js",
+    "name": "notificationDataChangeSignal",
+    "imports": [
+      "_storageManager-DkMNKPZc.js",
+      "_customerRepository-BDIoWQQQ.js"
+    ]
+  },
+  "_numbering.formatter-BwePAB3t.js": {
+    "file": "assets/numbering.formatter-BwePAB3t.js",
+    "name": "numbering.formatter"
+  },
+  "_numberingSeriesRepository-KlkWv8RH.js": {
+    "file": "assets/numberingSeriesRepository-KlkWv8RH.js",
+    "name": "numberingSeriesRepository",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_storageManager-DkMNKPZc.js"
+    ]
+  },
+  "_paisaruleAuthenticatedSettings.D521-BqbB0nSh.js": {
+    "file": "assets/paisaruleAuthenticatedSettings.D521-BqbB0nSh.js",
+    "name": "paisaruleAuthenticatedSettings.D521",
+    "imports": [
+      "_paisaruleNativeSettingsTransport.R199-DbblLTvl.js",
+      "_businessContextService-Tkkww3ip.js"
+    ]
+  },
+  "_paisaruleBusinessFocusRefresh-Fzv_VTwn.js": {
+    "file": "assets/paisaruleBusinessFocusRefresh-Fzv_VTwn.js",
+    "name": "paisaruleBusinessFocusRefresh"
+  },
+  "_paisaruleCloudGoldReader.D521-CSCdDqG-.js": {
+    "file": "assets/paisaruleCloudGoldReader.D521-CSCdDqG-.js",
+    "name": "paisaruleCloudGoldReader.D521",
+    "imports": [
+      "_businessContextService-Tkkww3ip.js"
+    ]
+  },
+  "_paisaruleCloudLoanDocuments.D521-D9hoBs8w.js": {
+    "file": "assets/paisaruleCloudLoanDocuments.D521-D9hoBs8w.js",
+    "name": "paisaruleCloudLoanDocuments.D521",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js",
+      "_paisaruleCloudLoanDraftBinding.D521-C_3c8c-m.js"
+    ]
+  },
+  "_paisaruleCloudLoanDraftBinding.D521-C_3c8c-m.js": {
+    "file": "assets/paisaruleCloudLoanDraftBinding.D521-C_3c8c-m.js",
+    "name": "paisaruleCloudLoanDraftBinding.D521",
+    "imports": [
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_businessContextService-Tkkww3ip.js"
+    ]
+  },
+  "_paisaruleGoldSettingsPersistence.R199-B6GqD3Qw.js": {
+    "file": "assets/paisaruleGoldSettingsPersistence.R199-B6GqD3Qw.js",
+    "name": "paisaruleGoldSettingsPersistence.R199",
+    "imports": [
+      "_paisaruleNativeSettingsTransport.R199-DbblLTvl.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_goldStorageSettingsService-C6C_a0FR.js",
+      "_paisaruleCloudGoldReader.D521-CSCdDqG-.js"
+    ]
+  },
+  "_paisaruleNativeSettingsTransport.R199-DbblLTvl.js": {
+    "file": "assets/paisaruleNativeSettingsTransport.R199-DbblLTvl.js",
+    "name": "paisaruleNativeSettingsTransport.R199",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js",
+      "_cloudStorage.adapter-cuisn0s2.js"
+    ]
+  },
+  "_pencil-CUn9Ud7C.js": {
+    "file": "assets/pencil-CUn9Ud7C.js",
+    "name": "pencil",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_plus-Cynujcl1.js": {
+    "file": "assets/plus-Cynujcl1.js",
+    "name": "plus",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_provider-Cs2He6bt.js": {
+    "file": "assets/provider-Cs2He6bt.js",
+    "name": "provider",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_dist-HxONCgc5.js"
+    ]
+  },
+  "_react-dom-CEVbmmCH.js": {
+    "file": "assets/react-dom-CEVbmmCH.js",
+    "name": "react-dom",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js"
+    ]
+  },
+  "_reception-BJpk10VC.js": {
+    "file": "assets/reception-BJpk10VC.js",
+    "name": "reception",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_provider-Cs2He6bt.js",
+      "_dist-HxONCgc5.js",
+      "index.paisarule-web.html",
+      "_finoraControlShared-C9R7c50N.js",
+      "_finoraAndroidWalletReads-BYku1atj.js",
+      "_authStore-BFFXWcQx.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_arrow-left-CE2yl1Pi.js",
+      "_chevron-down-33hZzy9m.js",
+      "_circle-check-D4drdCZB.js",
+      "_clock-3-Bf6-14Q4.js",
+      "_users-round-C8nostJl.js",
+      "_download-DZ6aId0c.js",
+      "_info-k1p0K1-B.js",
+      "_rotate-ccw-clock-Bovxbhw3.js",
+      "_formatCurrency-rQteetO6.js",
+      "_storageManager-DkMNKPZc.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraServerReceptionGuardLifecycle-BYqMl5lh.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_responsive-Dp7HPeNe.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js"
+    ],
+    "assets": [
+      "assets/paisarule_web_ui_brand.R199-Bypw9qRz.png"
+    ]
+  },
+  "_refresh-cw-5kMFnwNd.js": {
+    "file": "assets/refresh-cw-5kMFnwNd.js",
+    "name": "refresh-cw",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_reportPdfService-D2kqL77B.js": {
+    "file": "assets/reportPdfService-D2kqL77B.js",
+    "name": "reportPdfService",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_dist-HxONCgc5.js",
+      "index.paisarule-web.html",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_esm-D7tdlpCY.js",
+      "_definitions-DlpntO5o.js",
+      "_esm-gEQ4sDiW.js",
+      "_typeof-B5XbjTb1.js"
+    ],
+    "dynamicImports": [
+      "node_modules/html2canvas/dist/html2canvas.js",
+      "node_modules/dompurify/dist/purify.es.mjs",
+      "node_modules/canvg/lib/index.es.js"
+    ],
+    "assets": [
+      "assets/paisarule_official_brand-C-ObEbZ4.png"
+    ]
+  },
+  "_responsive-Dp7HPeNe.js": {
+    "file": "assets/responsive-Dp7HPeNe.js",
+    "name": "responsive",
+    "imports": [
+      "_useResponsive-CKt3pxgZ.js"
+    ]
+  },
+  "_rolldown-runtime-QTnfLwEv.js": {
+    "file": "assets/rolldown-runtime-QTnfLwEv.js",
+    "name": "rolldown-runtime"
+  },
+  "_rotate-ccw-clock-Bovxbhw3.js": {
+    "file": "assets/rotate-ccw-clock-Bovxbhw3.js",
+    "name": "rotate-ccw-clock",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_save-rWRd0kFq.js": {
+    "file": "assets/save-rWRd0kFq.js",
+    "name": "save",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_scheduledLoanNotificationSchedulerLifecycle-B2JmgDD4.js": {
+    "file": "assets/scheduledLoanNotificationSchedulerLifecycle-B2JmgDD4.js",
+    "name": "scheduledLoanNotificationSchedulerLifecycle",
+    "imports": [
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_storageManager-DkMNKPZc.js",
+      "_notificationDataChangeSignal-ZujTKygI.js",
+      "_loanRepository-D3iWZYgd.js"
+    ]
+  },
+  "_search-B6d-Fh3q.js": {
+    "file": "assets/search-B6d-Fh3q.js",
+    "name": "search",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_share-2-CFLR7PVQ.js": {
+    "file": "assets/share-2-CFLR7PVQ.js",
+    "name": "share-2",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_storageManager-DkMNKPZc.js": {
+    "file": "assets/storageManager-DkMNKPZc.js",
+    "name": "storageManager",
+    "imports": [
+      "_cloudStorage.adapter-cuisn0s2.js"
+    ]
+  },
+  "_trash-2-C55t7nhH.js": {
+    "file": "assets/trash-2-C55t7nhH.js",
+    "name": "trash-2",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_triangle-alert-Zrczfhuj.js": {
+    "file": "assets/triangle-alert-Zrczfhuj.js",
+    "name": "triangle-alert",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_typeof-B5XbjTb1.js": {
+    "file": "assets/typeof-B5XbjTb1.js",
+    "name": "typeof"
+  },
+  "_useResponsive-CKt3pxgZ.js": {
+    "file": "assets/useResponsive-CKt3pxgZ.js",
+    "name": "useResponsive",
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js"
+    ]
+  },
+  "_user-round-D_AqjwcG.js": {
+    "file": "assets/user-round-D_AqjwcG.js",
+    "name": "user-round",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_users-round-C8nostJl.js": {
+    "file": "assets/users-round-C8nostJl.js",
+    "name": "users-round",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "_x-CveiqbDO.js": {
+    "file": "assets/x-CveiqbDO.js",
+    "name": "x",
+    "imports": [
+      "_createLucideIcon-CnTsgVUp.js"
+    ]
+  },
+  "app/renderer/v2/app/App.tsx": {
+    "file": "assets/App-Bkf1X-vv.js",
+    "name": "App",
+    "src": "app/renderer/v2/app/App.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_react-dom-CEVbmmCH.js",
+      "_provider-Cs2He6bt.js",
+      "_dist-HxONCgc5.js",
+      "index.paisarule-web.html",
+      "_finoraControlShared-C9R7c50N.js",
+      "_finoraAndroidWalletReads-BYku1atj.js",
+      "_authStore-BFFXWcQx.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_finoraDateTimeDisplay-Cr-PYwfH.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_LoanStudio-D0NoTR7I.js",
+      "_reception-BJpk10VC.js",
+      "_calendar-j9ENTuFc.js",
+      "_chevron-down-33hZzy9m.js",
+      "_CustomerDepartment-BysQ912p.js",
+      "_clock-3-Bf6-14Q4.js",
+      "_users-round-C8nostJl.js",
+      "_eye-off-DL1__HFh.js",
+      "_eye-B3sqgQ8c.js",
+      "_lock-keyhole-ClH9ibcR.js",
+      "_refresh-cw-5kMFnwNd.js",
+      "_rotate-ccw-clock-Bovxbhw3.js",
+      "_user-round-D_AqjwcG.js",
+      "_formatCurrency-rQteetO6.js",
+      "_x-CveiqbDO.js",
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_storageManager-DkMNKPZc.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_activationService-BFnjkqsM.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_responsive-Dp7HPeNe.js",
+      "_StudioLayout-DiHOuZfF.js",
+      "_notificationDataChangeSignal-ZujTKygI.js",
+      "_TextInput-SgR9licS.js",
+      "app/renderer/v2/pages/loans/LoansPage.tsx",
+      "app/renderer/v2/components/collections/collectionStudio/CollectionStudioPage.tsx",
+      "app/renderer/v2/pages/collections/CollectionsOffice.tsx",
+      "app/renderer/v2/pages/accounts/AccountsOffice.tsx",
+      "app/renderer/v2/pages/reports/ReportsPage.tsx",
+      "app/renderer/v2/pages/settings/SettingsPage.tsx",
+      "_scheduledLoanNotificationSchedulerLifecycle-B2JmgDD4.js",
+      "app/renderer/v2/components/common/dialog/FinoraDialogHost.tsx"
+    ],
+    "dynamicImports": [
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_finoraServerReceptionGuardLifecycle-BYqMl5lh.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_dist-HxONCgc5.js"
+    ]
+  },
+  "app/renderer/v2/app/assets/paisarule_official_brand.png": {
+    "file": "assets/paisarule_official_brand-C-ObEbZ4.png",
+    "src": "app/renderer/v2/app/assets/paisarule_official_brand.png"
+  },
+  "app/renderer/v2/app/assets/paisarule_web_ui_brand.R199.png": {
+    "file": "assets/paisarule_web_ui_brand.R199-Bypw9qRz.png",
+    "src": "app/renderer/v2/app/assets/paisarule_web_ui_brand.R199.png"
+  },
+  "app/renderer/v2/components/collections/collectionStudio/CollectionStudioPage.tsx": {
+    "file": "assets/CollectionStudioPage-C7rXykC-.js",
+    "name": "CollectionStudioPage",
+    "src": "app/renderer/v2/components/collections/collectionStudio/CollectionStudioPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_react-dom-CEVbmmCH.js",
+      "_provider-Cs2He6bt.js",
+      "_dist-HxONCgc5.js",
+      "index.paisarule-web.html",
+      "_authStore-BFFXWcQx.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_CollectionHistory-CMbeYNWk.js",
+      "_calendar-j9ENTuFc.js",
+      "_hand-coins-XXK_znxu.js",
+      "_lock-keyhole-ClH9ibcR.js",
+      "_formatCurrency-rQteetO6.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraCommercialWriteOperation-BomMH1h-.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_responsive-Dp7HPeNe.js",
+      "_TextInput-SgR9licS.js",
+      "_loanRepository-D3iWZYgd.js",
+      "_CollectionContext-CBGOyG3B.js",
+      "_controller-DGYOA3m_.js",
+      "_accountsCloudLoanReader-DsolRWvt.js",
+      "_paisaruleCloudGoldReader.D521-CSCdDqG-.js",
+      "_paisaruleBusinessFocusRefresh-Fzv_VTwn.js"
+    ]
+  },
+  "app/renderer/v2/components/common/dialog/FinoraDialogHost.tsx": {
+    "file": "assets/FinoraDialogHost-CEb5EHyj.js",
+    "name": "FinoraDialogHost",
+    "src": "app/renderer/v2/components/common/dialog/FinoraDialogHost.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_react-dom-CEVbmmCH.js",
+      "_circle-check-D4drdCZB.js",
+      "_circle-x-ChUrdLpU.js",
+      "_info-k1p0K1-B.js",
+      "_triangle-alert-Zrczfhuj.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_FinoraDialog.styles-CkWewedv.js"
+    ]
+  },
+  "app/renderer/v2/pages/accounts/AccountsOffice.tsx": {
+    "file": "assets/AccountsOffice-Cz82WJn-.js",
+    "name": "AccountsOffice",
+    "src": "app/renderer/v2/pages/accounts/AccountsOffice.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_dist-HxONCgc5.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_finoraDateTimeDisplay-Cr-PYwfH.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_calendar-j9ENTuFc.js",
+      "_check-BFph6KbR.js",
+      "_collectionDepartmentReader.D521-BeWRa8xw.js",
+      "_clock-3-Bf6-14Q4.js",
+      "_download-DZ6aId0c.js",
+      "_landmark-Clf6X1XC.js",
+      "_hand-coins-XXK_znxu.js",
+      "_reportPdfService-D2kqL77B.js",
+      "_search-B6d-Fh3q.js",
+      "_share-2-CFLR7PVQ.js",
+      "_formatCurrency-rQteetO6.js",
+      "_x-CveiqbDO.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js",
+      "_accountsCloudLoanReader-DsolRWvt.js",
+      "_paisaruleBusinessFocusRefresh-Fzv_VTwn.js"
+    ],
+    "css": [
+      "assets/AccountsOffice-C0nP3Rt3.css"
+    ]
+  },
+  "app/renderer/v2/pages/auth/PaisaruleBusinessRegistration.tsx": {
+    "file": "assets/PaisaruleBusinessRegistration-B6xG362-.js",
+    "name": "PaisaruleBusinessRegistration",
+    "src": "app/renderer/v2/pages/auth/PaisaruleBusinessRegistration.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_finoraDialog.service-C7OMXbNv.js"
+    ],
+    "css": [
+      "assets/PaisaruleBusinessRegistration-CA7zwxzA.css"
+    ]
+  },
+  "app/renderer/v2/pages/auth/PaisaruleCloudPasswordRecovery.D521.tsx": {
+    "file": "assets/PaisaruleCloudPasswordRecovery.D521-mxBis2iR.js",
+    "name": "PaisaruleCloudPasswordRecovery.D521",
+    "src": "app/renderer/v2/pages/auth/PaisaruleCloudPasswordRecovery.D521.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js"
+    ],
+    "css": [
+      "assets/PaisaruleCloudPasswordRecovery-Db5MKrrd.css"
+    ]
+  },
+  "app/renderer/v2/pages/auth/PaisaruleCloudReception.D521.tsx": {
+    "file": "assets/PaisaruleCloudReception.D521-DADbjSpG.js",
+    "name": "PaisaruleCloudReception.D521",
+    "src": "app/renderer/v2/pages/auth/PaisaruleCloudReception.D521.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "index.paisarule-web.html",
+      "_reception-BJpk10VC.js",
+      "_clock-3-Bf6-14Q4.js",
+      "_info-k1p0K1-B.js",
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_responsive-Dp7HPeNe.js",
+      "_GoldCloudLoanStudioContract.T4R19G2F-MBrPH1l4.js"
+    ],
+    "dynamicImports": [
+      "app/renderer/v2/pages/settings/SettingsPage.tsx",
+      "app/renderer/v2/pages/reports/ReportsPage.tsx",
+      "app/renderer/v2/pages/accounts/AccountsOffice.tsx",
+      "app/renderer/v2/pages/collections/CollectionsOffice.tsx",
+      "app/renderer/v2/components/collections/collectionStudio/CollectionStudioPage.tsx",
+      "_CustomerDepartment-BysQ912p.js",
+      "app/renderer/v2/pages/loans/LoansPage.tsx"
+    ]
+  },
+  "app/renderer/v2/pages/auth/PaisaruleOwnerPasswordSetup.tsx": {
+    "file": "assets/PaisaruleOwnerPasswordSetup-DEs7BQ5I.js",
+    "name": "PaisaruleOwnerPasswordSetup",
+    "src": "app/renderer/v2/pages/auth/PaisaruleOwnerPasswordSetup.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js"
+    ],
+    "css": [
+      "assets/PaisaruleOwnerPasswordSetup-CCfdrqhe.css"
+    ]
+  },
+  "app/renderer/v2/pages/collections/CollectionsOffice.tsx": {
+    "file": "assets/CollectionsOffice-Dg3jdtKk.js",
+    "name": "CollectionsOffice",
+    "src": "app/renderer/v2/pages/collections/CollectionsOffice.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_react-dom-CEVbmmCH.js",
+      "_provider-Cs2He6bt.js",
+      "_dist-HxONCgc5.js",
+      "index.paisarule-web.html",
+      "_authStore-BFFXWcQx.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_finoraDateTimeDisplay-Cr-PYwfH.js",
+      "_arrow-left-CE2yl1Pi.js",
+      "_CollectionHistory-CMbeYNWk.js",
+      "_calendar-j9ENTuFc.js",
+      "_loansOffice.layout-3fRtjJ9M.js",
+      "_download-DZ6aId0c.js",
+      "_eye-B3sqgQ8c.js",
+      "_loanService-DwtL-nLH.js",
+      "_share-2-CFLR7PVQ.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js",
+      "_StudioLayout-DiHOuZfF.js",
+      "_accountsCloudLoanReader-DsolRWvt.js",
+      "_collectionReadMetadata.D521-CmqKCc7V.js",
+      "_paisaruleBusinessFocusRefresh-Fzv_VTwn.js"
+    ],
+    "dynamicImports": [
+      "_esm-D7tdlpCY.js",
+      "_esm-gEQ4sDiW.js",
+      "_dist-HxONCgc5.js"
+    ]
+  },
+  "app/renderer/v2/pages/loans/LoansPage.tsx": {
+    "file": "assets/LoansPage-BpQWxfqj.js",
+    "name": "LoansPage",
+    "src": "app/renderer/v2/pages/loans/LoansPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_react-dom-CEVbmmCH.js",
+      "_provider-Cs2He6bt.js",
+      "index.paisarule-web.html",
+      "_authStore-BFFXWcQx.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_plus-Cynujcl1.js",
+      "_arrow-left-CE2yl1Pi.js",
+      "_LoanStudio-D0NoTR7I.js",
+      "_paisaruleNativeSettingsTransport.R199-DbblLTvl.js",
+      "_calendar-j9ENTuFc.js",
+      "_check-BFph6KbR.js",
+      "_chevron-down-33hZzy9m.js",
+      "_loansOffice.layout-3fRtjJ9M.js",
+      "_download-DZ6aId0c.js",
+      "_eye-B3sqgQ8c.js",
+      "_paisaruleCloudLoanDocuments.D521-D9hoBs8w.js",
+      "_landmark-Clf6X1XC.js",
+      "_info-k1p0K1-B.js",
+      "_lock-keyhole-ClH9ibcR.js",
+      "_loanService-DwtL-nLH.js",
+      "_refresh-cw-5kMFnwNd.js",
+      "_share-2-CFLR7PVQ.js",
+      "_trash-2-C55t7nhH.js",
+      "_triangle-alert-Zrczfhuj.js",
+      "_user-round-D_AqjwcG.js",
+      "_formatCurrency-rQteetO6.js",
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_storageManager-DkMNKPZc.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js",
+      "_StudioLayout-DiHOuZfF.js",
+      "_FinoraDialog.styles-CkWewedv.js",
+      "_paisaruleCloudLoanDraftBinding.D521-C_3c8c-m.js",
+      "_GoldCloudLoanStudioContract.T4R19G2F-MBrPH1l4.js",
+      "_loanRepository-D3iWZYgd.js",
+      "_paisaruleGoldSettingsPersistence.R199-B6GqD3Qw.js"
+    ],
+    "dynamicImports": [
+      "_dist-HxONCgc5.js"
+    ],
+    "css": [
+      "assets/LoansPage-C_tCMTrA.css"
+    ]
+  },
+  "app/renderer/v2/pages/reports/ReportsPage.tsx": {
+    "file": "assets/ReportsPage-CvPnraLl.js",
+    "name": "ReportsPage",
+    "src": "app/renderer/v2/pages/reports/ReportsPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_provider-Cs2He6bt.js",
+      "_dist-HxONCgc5.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_finoraDateTimeDisplay-Cr-PYwfH.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_circle-check-D4drdCZB.js",
+      "_collectionDepartmentReader.D521-BeWRa8xw.js",
+      "_download-DZ6aId0c.js",
+      "_reportPdfService-D2kqL77B.js",
+      "_refresh-cw-5kMFnwNd.js",
+      "_share-2-CFLR7PVQ.js",
+      "_user-round-D_AqjwcG.js",
+      "_cloudStorage.adapter-cuisn0s2.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js",
+      "_StudioLayout-DiHOuZfF.js",
+      "_accountsCloudLoanReader-DsolRWvt.js"
+    ]
+  },
+  "app/renderer/v2/pages/settings/SettingsPage.tsx": {
+    "file": "assets/SettingsPage-Dl8JmBAA.js",
+    "name": "SettingsPage",
+    "src": "app/renderer/v2/pages/settings/SettingsPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "index.paisarule-web.html",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_createLucideIcon-CnTsgVUp.js",
+      "_GoldStorageSettingsPage-CFp-mt2g.js",
+      "_paisaruleNativeSettingsTransport.R199-DbblLTvl.js",
+      "_SettingsFeedback-DEKhrlaS.js",
+      "_landmark-Clf6X1XC.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraDialog.service-C7OMXbNv.js",
+      "_useResponsive-CKt3pxgZ.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js",
+      "_paisaruleAuthenticatedSettings.D521-BqbB0nSh.js",
+      "_numbering.formatter-BwePAB3t.js",
+      "_paisaruleGoldSettingsPersistence.R199-B6GqD3Qw.js",
+      "_BusinessSettingsForm-cRqQpTW2.js",
+      "_BranchSettingsForm-BAjrWxgY.js",
+      "_BusinessOwnerProfileForm-CFeaqMFd.js",
+      "_NumberingSeriesSettingsForm-Bk-0go62.js"
+    ],
+    "dynamicImports": [
+      "app/renderer/v2/pages/settings/business/BusinessSettingsSection.tsx",
+      "app/renderer/v2/pages/settings/branch/BranchSettingsSection.tsx",
+      "app/renderer/v2/pages/settings/owner/BusinessOwnerProfileSection.tsx",
+      "app/renderer/v2/pages/settings/numbering/NumberingSeriesSettingsSection.tsx",
+      "_GoldStorageSettingsPage-CFp-mt2g.js",
+      "app/renderer/v2/pages/settings/subscription/SubscriptionSettingsSection.tsx"
+    ],
+    "css": [
+      "assets/SettingsPage-ByEe4_fM.css"
+    ]
+  },
+  "app/renderer/v2/pages/settings/branch/BranchSettingsSection.tsx": {
+    "file": "assets/BranchSettingsSection-CRutr1JT.js",
+    "name": "BranchSettingsSection",
+    "src": "app/renderer/v2/pages/settings/branch/BranchSettingsSection.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_SettingsFeedback-DEKhrlaS.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js",
+      "_BranchSettingsForm-BAjrWxgY.js"
+    ]
+  },
+  "app/renderer/v2/pages/settings/business/BusinessSettingsSection.tsx": {
+    "file": "assets/BusinessSettingsSection-dLbB5UZO.js",
+    "name": "BusinessSettingsSection",
+    "src": "app/renderer/v2/pages/settings/business/BusinessSettingsSection.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_SettingsFeedback-DEKhrlaS.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js",
+      "_notificationDataChangeSignal-ZujTKygI.js",
+      "_BusinessSettingsForm-cRqQpTW2.js",
+      "_scheduledLoanNotificationSchedulerLifecycle-B2JmgDD4.js"
+    ]
+  },
+  "app/renderer/v2/pages/settings/numbering/NumberingSeriesSettingsSection.tsx": {
+    "file": "assets/NumberingSeriesSettingsSection-CsEe0o1X.js",
+    "name": "NumberingSeriesSettingsSection",
+    "src": "app/renderer/v2/pages/settings/numbering/NumberingSeriesSettingsSection.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_dist-HxONCgc5.js",
+      "_authStore-BFFXWcQx.js",
+      "_SettingsFeedback-DEKhrlaS.js",
+      "_numbering.formatter-BwePAB3t.js",
+      "_customerSeriesService-BCs_cdLM.js",
+      "_finoraServerNumberingRead-C-gZmc-u.js",
+      "_NumberingSeriesSettingsForm-Bk-0go62.js"
+    ]
+  },
+  "app/renderer/v2/pages/settings/owner/BusinessOwnerProfileSection.tsx": {
+    "file": "assets/BusinessOwnerProfileSection-CJVLIVko.js",
+    "name": "BusinessOwnerProfileSection",
+    "src": "app/renderer/v2/pages/settings/owner/BusinessOwnerProfileSection.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_authStore-BFFXWcQx.js",
+      "_finoraProcessing.service-bSR26MHB.js",
+      "_SettingsFeedback-DEKhrlaS.js",
+      "_eye-off-DL1__HFh.js",
+      "_eye-B3sqgQ8c.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_BusinessOwnerProfileForm-CFeaqMFd.js"
+    ]
+  },
+  "app/renderer/v2/pages/settings/subscription/SubscriptionSettingsSection.tsx": {
+    "file": "assets/SubscriptionSettingsSection-CLyllHQ6.js",
+    "name": "SubscriptionSettingsSection",
+    "src": "app/renderer/v2/pages/settings/subscription/SubscriptionSettingsSection.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_finoraAndroidWalletReads-BYku1atj.js",
+      "_authStore-BFFXWcQx.js",
+      "_finoraDateTimeDisplay-Cr-PYwfH.js",
+      "_SettingsFeedback-DEKhrlaS.js",
+      "_businessContextService-Tkkww3ip.js",
+      "_finoraServerSettingsIdentity-D3yV6UzD.js"
+    ]
+  },
+  "index.paisarule-web.html": {
+    "file": "assets/main-DpnU8_QP.js",
+    "name": "main",
+    "src": "index.paisarule-web.html",
+    "isEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_jsx-runtime-DRF4vMFQ.js",
+      "_react-dom-CEVbmmCH.js",
+      "_provider-Cs2He6bt.js"
+    ],
+    "dynamicImports": [
+      "app/renderer/v2/pages/auth/PaisaruleBusinessRegistration.tsx",
+      "app/renderer/v2/pages/auth/PaisaruleCloudPasswordRecovery.D521.tsx",
+      "app/renderer/v2/pages/auth/PaisaruleCloudReception.D521.tsx",
+      "app/renderer/v2/pages/auth/PaisaruleOwnerPasswordSetup.tsx",
+      "app/renderer/v2/components/common/dialog/FinoraDialogHost.tsx",
+      "app/renderer/v2/app/App.tsx"
+    ],
+    "css": [
+      "assets/main-CUlZ3urE.css"
+    ],
+    "assets": [
+      "assets/paisarule_web_ui_brand.R199-Bypw9qRz.png"
+    ]
+  },
+  "node_modules/@capacitor/filesystem/dist/esm/web.js": {
+    "file": "assets/web-D4ud-iKw.js",
+    "name": "web",
+    "src": "node_modules/@capacitor/filesystem/dist/esm/web.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_dist-HxONCgc5.js",
+      "_definitions-DlpntO5o.js"
+    ]
+  },
+  "node_modules/@capacitor/share/dist/esm/web.js": {
+    "file": "assets/web-BEE2NltK.js",
+    "name": "web",
+    "src": "node_modules/@capacitor/share/dist/esm/web.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_dist-HxONCgc5.js"
+    ]
+  },
+  "node_modules/@fontsource/cinzel/files/cinzel-latin-600-normal.woff": {
+    "file": "assets/cinzel-latin-600-normal-CH_LB4su.woff",
+    "src": "node_modules/@fontsource/cinzel/files/cinzel-latin-600-normal.woff"
+  },
+  "node_modules/@fontsource/cinzel/files/cinzel-latin-600-normal.woff2": {
+    "file": "assets/cinzel-latin-600-normal-Dd5YO2UX.woff2",
+    "src": "node_modules/@fontsource/cinzel/files/cinzel-latin-600-normal.woff2"
+  },
+  "node_modules/@fontsource/cinzel/files/cinzel-latin-700-normal.woff": {
+    "file": "assets/cinzel-latin-700-normal-C-gK7hA8.woff",
+    "src": "node_modules/@fontsource/cinzel/files/cinzel-latin-700-normal.woff"
+  },
+  "node_modules/@fontsource/cinzel/files/cinzel-latin-700-normal.woff2": {
+    "file": "assets/cinzel-latin-700-normal-Dkw14w9r.woff2",
+    "src": "node_modules/@fontsource/cinzel/files/cinzel-latin-700-normal.woff2"
+  },
+  "node_modules/@fontsource/cinzel/files/cinzel-latin-ext-600-normal.woff": {
+    "file": "assets/cinzel-latin-ext-600-normal-BY9Mq9iK.woff",
+    "src": "node_modules/@fontsource/cinzel/files/cinzel-latin-ext-600-normal.woff"
+  },
+  "node_modules/@fontsource/cinzel/files/cinzel-latin-ext-600-normal.woff2": {
+    "file": "assets/cinzel-latin-ext-600-normal-BEFdM_VE.woff2",
+    "src": "node_modules/@fontsource/cinzel/files/cinzel-latin-ext-600-normal.woff2"
+  },
+  "node_modules/@fontsource/cinzel/files/cinzel-latin-ext-700-normal.woff": {
+    "file": "assets/cinzel-latin-ext-700-normal-CORa-yIv.woff",
+    "src": "node_modules/@fontsource/cinzel/files/cinzel-latin-ext-700-normal.woff"
+  },
+  "node_modules/@fontsource/cinzel/files/cinzel-latin-ext-700-normal.woff2": {
+    "file": "assets/cinzel-latin-ext-700-normal-C24KFjuG.woff2",
+    "src": "node_modules/@fontsource/cinzel/files/cinzel-latin-ext-700-normal.woff2"
+  },
+  "node_modules/canvg/lib/index.es.js": {
+    "file": "assets/index.es-Q_nM81TE.js",
+    "name": "index.es",
+    "src": "node_modules/canvg/lib/index.es.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js",
+      "_typeof-B5XbjTb1.js"
+    ]
+  },
+  "node_modules/dompurify/dist/purify.es.mjs": {
+    "file": "assets/purify.es-CnXNPQob.js",
+    "name": "purify.es",
+    "src": "node_modules/dompurify/dist/purify.es.mjs",
+    "isDynamicEntry": true
+  },
+  "node_modules/html2canvas/dist/html2canvas.js": {
+    "file": "assets/html2canvas-BswC5BpG.js",
+    "name": "html2canvas",
+    "src": "node_modules/html2canvas/dist/html2canvas.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-QTnfLwEv.js"
+    ]
+  }
+}

@@ -167,6 +167,349 @@ function mapDraft(row){
     };
 }
 
+/**
+ * PAISARULE TASK4 T4R19-G2D-R1
+ * Transaction-bound Gold draft integrity.
+ * No final financial commit authority.
+ */
+function validateGoldDraftTransition(
+    previous,
+    nextStep,
+    nextPayload
+){
+    if(previous.mode!=="GOLD"){
+        return;
+    }
+
+    const oldStep=previous.current_step;
+    const oldPayload=previous.draft_payload;
+
+    if(
+        !Number.isInteger(oldStep) ||
+        oldStep<1 ||
+        oldStep>6 ||
+        !oldPayload ||
+        typeof oldPayload!=="object" ||
+        Array.isArray(oldPayload)
+    ){
+        fail("INVALID_STORED_GOLD_DRAFT");
+    }
+
+    if(oldStep===1 && nextStep===1){
+        return;
+    }
+
+    if(nextStep<2 || nextStep>oldStep+1){
+        fail("GOLD_DRAFT_STEP_TRANSITION_DENIED");
+    }
+
+    const gold=oldPayload.goldStepOneDraft;
+    const nextGold=nextPayload.goldStepOneDraft;
+    const customerId=oldPayload.customerId;
+
+    if(
+        !gold ||
+        typeof gold!=="object" ||
+        Array.isArray(gold) ||
+        !nextGold ||
+        typeof nextGold!=="object" ||
+        Array.isArray(nextGold) ||
+        typeof customerId!=="string" ||
+        !/^PAISA-CUS-(?!000000$)\d{6}$/.test(customerId) ||
+        gold.selectedCustomerId!==customerId ||
+        nextPayload.customerId!==customerId ||
+        nextGold.selectedCustomerId!==customerId
+    ){
+        fail("GOLD_DRAFT_CUSTOMER_MISMATCH");
+    }
+
+    const {isDeepStrictEqual}=require("node:util");
+
+    if(!isDeepStrictEqual(gold,nextGold)){
+        fail("GOLD_STEP_ONE_SNAPSHOT_CHANGED");
+    }
+
+    function positiveAmount(value){
+        if(
+            typeof value!=="number" &&
+            typeof value!=="string"
+        ){
+            return false;
+        }
+
+        if(
+            typeof value==="string" &&
+            !/^\d+(?:\.\d{1,2})?$/.test(value)
+        ){
+            return false;
+        }
+
+        const amount=Number(value);
+
+        return Number.isFinite(amount) &&
+            amount>0 &&
+            Number.isSafeInteger(
+                Math.round(amount*100)
+            );
+    }
+
+    if(!positiveAmount(gold.sanctionedAmount)){
+        fail("INVALID_GOLD_SANCTIONED_AMOUNT");
+    }
+
+    // PAISARULE T4R19-G3I SERVER REQUESTED LIMIT
+    if(!positiveAmount(gold.requestedAmount)){
+        fail("INVALID_GOLD_REQUESTED_AMOUNT");
+    }
+
+    if(Number(gold.sanctionedAmount)>Number(gold.requestedAmount)){
+        fail("GOLD_SANCTION_EXCEEDS_REQUESTED_AMOUNT");
+    }
+
+    // PAISARULE T4R19-G3I SERVER ELIGIBLE LIMIT BEGIN
+
+    function roundGoldServer(value,decimals){
+        if(!Number.isFinite(value) || value<0){
+            fail("INVALID_GOLD_VALUATION_ARITHMETIC");
+        }
+
+        const factor=10**decimals;
+
+        const units=Math.round(
+            (value+Number.EPSILON)*factor
+        );
+
+        if(!Number.isSafeInteger(units)){
+            fail("INVALID_GOLD_VALUATION_ARITHMETIC");
+        }
+
+        return units/factor;
+    }
+
+    function goldNumber(value){
+        if(
+            typeof value!=="number" ||
+            !Number.isFinite(value) ||
+            value<0
+        ){
+            fail("INVALID_GOLD_VALUATION_INPUT");
+        }
+
+        return value;
+    }
+
+    function calculateGoldEligibleFromDraft(snapshot){
+        if(
+            !Array.isArray(snapshot.items) ||
+            snapshot.items.length===0
+        ){
+            fail("INVALID_GOLD_VALUATION_ITEMS");
+        }
+
+        const ltv=goldNumber(snapshot.maxLtvPercentage);
+
+        if(ltv<=0 || ltv>100){
+            fail("INVALID_GOLD_VALUATION_LTV");
+        }
+
+        const ids=new Set();
+
+        let totalAssessed=0;
+
+        for(const item of snapshot.items){
+            if(
+                !item ||
+                typeof item!=="object" ||
+                Array.isArray(item) ||
+                typeof item.id!=="string" ||
+                item.id.trim().length===0
+            ){
+                fail("INVALID_GOLD_VALUATION_ITEM");
+            }
+
+            if(ids.has(item.id)){
+                fail("DUPLICATE_GOLD_VALUATION_ITEM");
+            }
+
+            ids.add(item.id);
+
+            if(
+                !Number.isSafeInteger(item.quantity) ||
+                item.quantity<1
+            ){
+                fail("INVALID_GOLD_VALUATION_QUANTITY");
+            }
+
+            const gross=goldNumber(
+                item.grossWeightGrams
+            );
+
+            const stone=goldNumber(
+                item.stoneWeightGrams
+            );
+
+            const other=goldNumber(
+                item.otherDeductionWeightGrams
+            );
+
+            const karat=goldNumber(
+                item.purityKarat
+            );
+
+            const rate=goldNumber(
+                item.marketRatePerGram
+            );
+
+            if(
+                gross<=0 ||
+                karat<=0 ||
+                karat>24 ||
+                rate<=0
+            ){
+                fail("INVALID_GOLD_VALUATION_INPUT");
+            }
+
+            if(
+                roundGoldServer(stone+other,3)>
+                roundGoldServer(gross,3)
+            ){
+                fail("INVALID_GOLD_VALUATION_DEDUCTIONS");
+            }
+
+            const net=roundGoldServer(
+                Math.max(0,gross-stone-other),
+                3
+            );
+
+            const purityPercentage=roundGoldServer(
+                (karat/24)*100,
+                4
+            );
+
+            const fine=roundGoldServer(
+                net*(purityPercentage/100),
+                3
+            );
+
+            const assessed=roundGoldServer(
+                fine*rate,
+                2
+            );
+
+            // Preserve original quantity semantics:
+            // weights are already item-row total weights.
+            // Do not multiply assessed value by quantity.
+
+            totalAssessed+=assessed;
+
+            roundGoldServer(totalAssessed,2);
+        }
+
+        const totalValue=roundGoldServer(
+            totalAssessed,
+            2
+        );
+
+        return roundGoldServer(
+            totalValue*(ltv/100),
+            2
+        );
+    }
+
+    const eligibleAmount=calculateGoldEligibleFromDraft(gold);
+
+    if(Number(gold.sanctionedAmount)>eligibleAmount){
+        fail("GOLD_SANCTION_EXCEEDS_ELIGIBLE_AMOUNT");
+    }
+
+    // PAISARULE T4R19-G3I SERVER ELIGIBLE LIMIT END
+
+    if(
+        Object.hasOwn(nextPayload,"loanAmount") &&
+        (
+            !positiveAmount(nextPayload.loanAmount) ||
+            Number(nextPayload.loanAmount)!==
+                Number(gold.sanctionedAmount)
+        )
+    ){
+        fail("GOLD_SANCTIONED_AMOUNT_MISMATCH");
+    }
+
+    if(!isDeepStrictEqual(
+        oldPayload.documents,
+        nextPayload.documents
+    )){
+        fail("GOLD_DOCUMENT_MANIFEST_CHANGED");
+    }
+
+    for(const key of [
+        "rejection",
+        "rejectionReason",
+        "loanId",
+        "committedAt"
+    ]){
+        if(Object.hasOwn(nextPayload,key)){
+            fail("GOLD_TERMINAL_METADATA_DENIED");
+        }
+    }
+}
+
+/**
+ * PAISARULE T4R19-G3I FINAL FINANCIAL GUARD
+ *
+ * Requires a locked, ready Gold draft.
+ * Reuses existing server Strict Limit valuation.
+ * Does not perform a financial commit.
+ * Does not authorize Gold final commit activation.
+ */
+function validateGoldFinalFinancialGuard(
+    lockedDraft,
+    finalLoanAmount
+){
+    if(
+        !lockedDraft ||
+        typeof lockedDraft!=="object" ||
+        Array.isArray(lockedDraft) ||
+        lockedDraft.mode!=="GOLD" ||
+        lockedDraft.status!=="UNFINISHED" ||
+        lockedDraft.current_step!==6
+    ){
+        fail("GOLD_FINAL_DRAFT_NOT_READY");
+    }
+
+    const payload=lockedDraft.draft_payload;
+
+    if(
+        !payload ||
+        typeof payload!=="object" ||
+        Array.isArray(payload)
+    ){
+        fail("GOLD_FINAL_DRAFT_PAYLOAD_INVALID");
+    }
+
+    // Preserve and validate the locked draft's existing
+    // financial amount before validating the final amount.
+
+    validateGoldDraftTransition(
+        lockedDraft,
+        6,
+        payload
+    );
+
+    // Explicit final amount must match sanctioned amount
+    // and satisfy both server strict lending limits.
+
+    validateGoldDraftTransition(
+        lockedDraft,
+        6,
+        {
+            ...payload,
+            loanAmount:finalLoanAmount
+        }
+    );
+}
+
+
 function createLoanDraftRepository(client,scope){
 
     if(
@@ -276,6 +619,28 @@ function createLoanDraftRepository(client,scope){
         );
 
         await verifyTransactionScope();
+
+        const locked=await client.query(`
+            SELECT ${RETURNING}
+            FROM public.paisarule_loan_drafts
+            WHERE owner_id=$1
+              AND business_id=$2
+              AND branch_id=$3
+              AND draft_id=$4
+              AND revision=$5
+              AND status='UNFINISHED'
+            FOR UPDATE
+        `,[...keys,draftId,revision]);
+
+        if(locked.rows.length!==1){
+            fail("LOAN_DRAFT_SAVE_CONFLICT");
+        }
+
+        validateGoldDraftTransition(
+            locked.rows[0],
+            currentStep,
+            JSON.parse(payload)
+        );
 
         const result=await client.query(`
             UPDATE public.paisarule_loan_drafts
@@ -770,5 +1135,6 @@ function createLoanDraftRepository(client,scope){
 }
 
 module.exports=Object.freeze({
+    validateGoldFinalFinancialGuard,
     createLoanDraftRepository
 });

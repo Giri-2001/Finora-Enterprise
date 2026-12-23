@@ -19,6 +19,10 @@ const {
 
 app.setName("PAISARULE");
 
+if (process.platform === "win32") {
+  app.setAppUserModelId("com.paisarule.cloud");
+}
+
 registerScheme();
 
 const bundleRoot = path.join(

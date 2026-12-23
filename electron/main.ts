@@ -6291,8 +6291,8 @@ function registerUsbStorageHandlers(): void {
 
       const album =
         receiptType === "loan"
-          ? "Finora Loan Receipts"
-          : "Finora Collection Receipts";
+          ? "PAISARULE Loan Receipts"
+          : "PAISARULE Collection Receipts";
 
       try {
         const picturesPath = app.getPath("pictures");

@@ -590,6 +590,22 @@ export function validateGoldLoanStepOne(
 
   const sanctionedAmount = normalizeGoldLoanNumber(input.sanctionedAmount);
 
+  // PAISARULE GOLD STRICT LIMIT T4R19-G3I BEGIN
+  if (sanctionedAmount > eligibleAmount) {
+    errors.push({
+      field: "sanctionedAmount",
+      message: "Sanctioned amount must not exceed eligible amount.",
+    });
+  }
+
+  if (sanctionedAmount > requestedAmount) {
+    errors.push({
+      field: "sanctionedAmount",
+      message: "Sanctioned amount must not exceed requested amount.",
+    });
+  }
+  // PAISARULE GOLD STRICT LIMIT T4R19-G3I END
+
   if (requestedAmount <= 0) {
     errors.push({
       field: "requestedAmount",
