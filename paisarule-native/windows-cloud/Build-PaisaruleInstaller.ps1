@@ -37,16 +37,44 @@ if ($runtimePackage.version -ne $version) {
     throw 'Runtime package version mismatch'
 }
 
-$runtimeVersion = (
-    Get-Item -LiteralPath $runtimeExe
-).VersionInfo.FileVersion
+$runtimeInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo(
+    $runtimeExe
+)
+
+$expectedNumeric = [version]($version + '.0')
+
+$actualFileNumeric = [version](
+    '{0}.{1}.{2}.{3}' -f
+        $runtimeInfo.FileMajorPart,
+        $runtimeInfo.FileMinorPart,
+        $runtimeInfo.FileBuildPart,
+        $runtimeInfo.FilePrivatePart
+)
+
+$actualProductNumeric = [version](
+    '{0}.{1}.{2}.{3}' -f
+        $runtimeInfo.ProductMajorPart,
+        $runtimeInfo.ProductMinorPart,
+        $runtimeInfo.ProductBuildPart,
+        $runtimeInfo.ProductPrivatePart
+)
 
 if (
-    [version]$runtimeVersion -ne
-        [version]($version + '.0')
+    $runtimeInfo.FileVersion -cne $version -or
+    $runtimeInfo.ProductVersion -cne $version
 ) {
-    throw 'Runtime executable version mismatch'
+    throw 'Runtime executable display version mismatch'
 }
+
+if (
+    $actualFileNumeric -ne $expectedNumeric -or
+    $actualProductNumeric -ne $expectedNumeric
+) {
+    throw 'Runtime executable numeric version mismatch'
+}
+
+Write-Host "RUNTIME_DISPLAY_VERSION=$version"
+Write-Host "RUNTIME_NUMERIC_VERSION=$expectedNumeric"
 
 $policyPath = Join-Path $PSScriptRoot `
     'nsis-release-policy.json'

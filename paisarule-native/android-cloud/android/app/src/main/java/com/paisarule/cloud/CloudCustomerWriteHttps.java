@@ -334,6 +334,7 @@ final class CloudCustomerWriteHttps {
             ((long)timeout * 1000000L);
 
         HttpsURLConnection connection = null;
+        boolean responseReusable = false;
 
         try {
 
@@ -444,6 +445,7 @@ final class CloudCustomerWriteHttps {
 
             deadlineCheck(deadline);
 
+            responseReusable = status >= 200 && status < 300;
             return new Result(status,response);
 
         } catch (Exception ignored) {
@@ -452,7 +454,7 @@ final class CloudCustomerWriteHttps {
 
         } finally {
 
-            if (connection != null) {
+            if (connection != null && !responseReusable) {
 
                 try {
                     connection.disconnect();

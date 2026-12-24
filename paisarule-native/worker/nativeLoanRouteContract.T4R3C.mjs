@@ -66,8 +66,25 @@ for (const path of ORIGINAL_PATHS) {
     }
 }
 
+const COLLECTION_PREFIX =
+    "/owner/storage/collections/";
+
+const COLLECTION_PATHS = Object.freeze(
+    ["list", "quote", "save", "recover"].map(
+        operation => COLLECTION_PREFIX + operation
+    )
+);
+
+for (const path of COLLECTION_PATHS) {
+    if (!websiteLoanPaths.includes(path)) {
+        throw new Error(
+            "ORIGINAL_COLLECTION_ROUTE_MISSING"
+        );
+    }
+}
+
 const nativeRoutes = new Map(
-    ORIGINAL_PATHS.map(path => [
+    [...ORIGINAL_PATHS, ...COLLECTION_PATHS].map(path => [
         NATIVE_ORIGIN + NATIVE_PREFIX + path,
         path
     ])

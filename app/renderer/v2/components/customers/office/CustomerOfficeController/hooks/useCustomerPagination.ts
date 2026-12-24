@@ -269,7 +269,16 @@ export default function useCustomerPagination(
           });
         });
 
-        for(const customer of paginatedCustomers){
+        let nextNativePhotoIndex = 0;
+
+const loadNativePhotoWorker = async () => {
+    while (active()) {
+        const index = nextNativePhotoIndex++;
+
+        if (index >= paginatedCustomers.length) return;
+
+        const customer = paginatedCustomers[index];
+
 
           if(!active())return;
           if(!customer.photo)continue;
@@ -297,7 +306,16 @@ export default function useCustomerPagination(
 
             if(!active())return;
           }
-        }
+        
+    }
+};
+
+await Promise.all(
+    Array.from(
+        { length: Math.min(3, paginatedCustomers.length) },
+        () => loadNativePhotoWorker()
+    )
+);
 
       }catch{
 

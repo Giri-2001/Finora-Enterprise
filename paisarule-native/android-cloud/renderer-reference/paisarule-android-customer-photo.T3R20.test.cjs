@@ -88,7 +88,16 @@ const reply=(item,result)=>native.onmessage({
  console.log("PASS: Fixed photo bridge and original bytes");
 
  const active=bridge.readPhoto(mediaId,binding);
+ const second=bridge.readPhoto(mediaId,binding);
+ const third=bridge.readPhoto(mediaId,binding);
  const queued=bridge.readPhoto(mediaId,binding);
+
+ assert.equal(sent.length,4);
+ assert.equal(new Set(
+  sent.slice(1).map(item=>item.id)
+ ).size,3);
+
+ console.log("PASS: Three parallel photo dispatches");
 
  native.onmessage({
   data:JSON.stringify({
@@ -97,11 +106,26 @@ const reply=(item,result)=>native.onmessage({
   })
  });
 
- reply(sent[1],{httpStatus:200,body});
+ // All revoked promises must resolve without native replies.
+ const revoked=await Promise.all([
+  active,second,third,queued
+ ]);
 
- assert.equal((await active).httpStatus,401);
- assert.equal((await queued).httpStatus,401);
- assert.equal(sent.length,2);
+ for(const result of revoked){
+  assert.equal(result.httpStatus,401);
+ }
+
+ assert.equal(sent.length,4);
+
+ // Late responses must not deliver revoked photo bytes.
+ reply(sent[3],{httpStatus:200,body});
+ reply(sent[1],{httpStatus:200,body});
+ reply(sent[2],{httpStatus:200,body});
+
+ assert.equal(sent.length,4);
+
+ console.log("PASS: Immediate revocation of all four requests");
+ console.log("PASS: Late out-of-order responses ignored");
 
  console.log("PASS: Revoked active and queued photos denied");
 

@@ -1,3 +1,4 @@
+import { isNativeCustomerPlatform as isStandardLoanNativePlatform } from "../../../../../storage/adapters/paisaruleCloudCustomerTransport.D521";
 
 import {
   GOLD_STUDIO_RESUME_QUERY,
@@ -4592,13 +4593,26 @@ export function useLoanStudio({
 
     invalidateCloudRecoveryOperations();
 
+    if (isStandardLoanNativePlatform() &&
+        cloudRecoveryEnabled &&
+        cloudCustomerScopeKey &&
+        loadedCloudCustomerScopeKey !== cloudCustomerScopeKey) {
+      setCloudRecoveryDraftId("");
+      setCloudRecoveryScopeKey("");
+      return () => {
+        invalidateCloudRecoveryOperations();
+      };
+    }
+
     setCloudRecoveryState("CHECKING");
     setCloudRecoveryDraftId("");
     setCloudRecoveryScopeKey("");
 
     if (
       cloudRecoveryEnabled &&
-      cloudCustomerScopeKey
+      cloudCustomerScopeKey &&
+      (!isStandardLoanNativePlatform() ||
+        loadedCloudCustomerScopeKey === cloudCustomerScopeKey)
     ) {
 
       // Never transfer the previous account's
@@ -4620,6 +4634,9 @@ export function useLoanStudio({
     cloudRecoveryEnabled,
     cloudCustomerScopeKey,
     draftMode,
+    isStandardLoanNativePlatform()
+      ? loadedCloudCustomerScopeKey
+      : "",
   ]);
 
   const [

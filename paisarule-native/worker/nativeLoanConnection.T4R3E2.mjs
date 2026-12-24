@@ -185,7 +185,13 @@ export function createNativeLoanConnection({
    url.pathname.startsWith(root+"/")
   ].some(Boolean);
 
-  if(isLoanPath){
+  const collectionRoot="/native/v1/owner/storage/collections";
+
+  const isCollectionPath=
+   url.pathname===collectionRoot ||
+   url.pathname.startsWith(collectionRoot+"/");
+
+  if(isLoanPath || isCollectionPath){
 
    if(env.PAISARULE_NATIVE_ENABLED!=="1"){
 

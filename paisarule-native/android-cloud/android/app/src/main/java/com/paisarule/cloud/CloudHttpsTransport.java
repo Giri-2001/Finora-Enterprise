@@ -263,6 +263,7 @@ final class CloudHttpsTransport {
             return unavailable();
 
         HttpsURLConnection connection=null;
+        boolean photoResponseReusable = false;
 
         try {
 
@@ -322,12 +323,15 @@ final class CloudHttpsTransport {
                     .put("success",false)
                     .put("error","INVALID_PHOTO_FORMAT"));
 
-            return new Result(200,new JSONObject()
+            Result photoResult = new Result(200,new JSONObject()
                 .put("success",true)
                 .put("mediaId",mediaId)
                 .put("mimeType",mime)
                 .put("base64",android.util.Base64.encodeToString(
                     bytes,android.util.Base64.NO_WRAP)));
+
+            photoResponseReusable = true;
+            return photoResult;
 
         }catch(Exception ignored){
 
@@ -335,7 +339,7 @@ final class CloudHttpsTransport {
 
         }finally{
 
-            if(connection!=null)connection.disconnect();
+            if(connection!=null && !photoResponseReusable)connection.disconnect();
         }
     }
 
@@ -420,8 +424,25 @@ final class CloudHttpsTransport {
                 true,
                 url -> {
 
-                    final String prefix =
-                        "/native/v1/owner/storage/loans/draft/";
+                    final boolean collectionRequest =
+                        "collections/list".equals(operation) ||
+                        "collections/quote".equals(operation) ||
+                        "collections/save".equals(operation) ||
+                        "collections/recover".equals(operation);
+
+                    if (!CloudLoanHttps.allowed(operation))
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
+
+                    final String prefix = collectionRequest
+                        ? "/native/v1/owner/storage/collections/"
+                        : "/native/v1/owner/storage/loans/draft/";
+
+                    final String expectedOperation = collectionRequest
+                        ? operation.substring("collections/".length())
+                        : operation;
+
+                    if (!url.getPath().equals(prefix + expectedOperation))
+                        throw new IOException("INVALID_LOAN_ENDPOINT");
 
                     if (!"https".equals(url.getProtocol()))
                         throw new IOException("INVALID_LOAN_ENDPOINT");
@@ -447,14 +468,18 @@ final class CloudHttpsTransport {
                     String selected =
                         url.getPath().substring(prefix.length());
 
-                    if (!CloudLoanHttps.allowed(selected))
+                    final String selectedOperation = collectionRequest
+                        ? "collections/" + selected
+                        : selected;
+
+                    if (!CloudLoanHttps.allowed(selectedOperation))
                         throw new IOException("INVALID_LOAN_ENDPOINT");
 
-                    if (!selected.equals(operation))
+                    if (!selectedOperation.equals(operation))
                         throw new IOException("INVALID_LOAN_ENDPOINT");
 
                     if (!url.toExternalForm().equals(
-                        BASE + "/owner/storage/loans/draft/" + selected
+                        "https://native-api.paisarule.com" + prefix + selected
                     ))
                         throw new IOException("INVALID_LOAN_ENDPOINT");
 
@@ -485,6 +510,7 @@ final class CloudHttpsTransport {
     private Result execute(Operation operation, String bearer, JSONObject body, String customerQuery) {
 
         HttpsURLConnection connection = null;
+        boolean responseReusable = false;
 
         try {
 
@@ -656,6 +682,7 @@ final class CloudHttpsTransport {
                 return unavailable();
             }
 
+            responseReusable = status >= 200 && status < 300;
             return new Result(
                 status,
                 (JSONObject) parsed
@@ -667,7 +694,7 @@ final class CloudHttpsTransport {
 
         } finally {
 
-            if (connection != null) {
+            if (connection != null && !responseReusable) {
                 connection.disconnect();
             }
         }

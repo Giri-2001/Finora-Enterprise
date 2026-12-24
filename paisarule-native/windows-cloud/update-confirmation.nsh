@@ -19,7 +19,7 @@
     !insertmacro PaisaruleCompareVersions "$0" "${VERSION}" $1
 
     StrCmp $1 "2" paisarule_policy_upgrade
-    StrCmp $1 "0" paisarule_policy_block
+    StrCmp $1 "0" paisarule_policy_same_version
     StrCmp $1 "1" paisarule_policy_block
 
     Goto paisarule_policy_cancel
@@ -29,6 +29,43 @@
         IfSilent paisarule_policy_cancel
 
         MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "PAISARULE $0 is already installed.$\r$\n$\r$\nDo you want to update PAISARULE to version ${VERSION}?" IDYES paisarule_policy_allow
+
+        Goto paisarule_policy_cancel
+
+    paisarule_policy_same_version:
+
+        IfSilent paisarule_policy_cancel
+
+        MessageBox MB_YESNOCANCEL|MB_ICONQUESTION|MB_DEFBUTTON1 "PAISARULE $0 is already installed.$\r$\n$\r$\nYes: Repair and open PAISARULE.$\r$\nNo: Open existing PAISARULE.$\r$\nCancel: Exit setup." IDYES paisarule_policy_allow IDNO paisarule_policy_open_existing
+        Goto paisarule_policy_cancel
+
+    paisarule_policy_open_existing:
+
+        IfFileExists "$LOCALAPPDATA\Programs\PAISARULE\PAISARULE.exe" 0 paisarule_policy_missing
+
+        SetOutPath "$LOCALAPPDATA\Programs\PAISARULE"
+
+        ClearErrors
+
+        ExecShell "open" "$LOCALAPPDATA\Programs\PAISARULE\PAISARULE.exe"
+
+        IfErrors paisarule_policy_launch_failed
+
+        Pop $1
+        Pop $0
+
+        SetErrorLevel 0
+        Quit
+
+    paisarule_policy_missing:
+
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Installed PAISARULE executable was not found."
+
+        Goto paisarule_policy_cancel
+
+    paisarule_policy_launch_failed:
+
+        MessageBox MB_OK|MB_ICONEXCLAMATION "PAISARULE could not be opened. Please use the Desktop shortcut."
 
         Goto paisarule_policy_cancel
 

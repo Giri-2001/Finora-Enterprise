@@ -1480,61 +1480,101 @@ final class CloudOwnerAuthController {
         }
     }
 
-    synchronized JSONObject executeCustomerPhoto(String mediaId,String expectedBinding) {
+    // TASK5 G1-D3B: bounded photo-only execution.
+    private final java.util.concurrent.Semaphore customerPhotoSlots =
+        new java.util.concurrent.Semaphore(3);
+
+    JSONObject executeCustomerPhoto(
+        String mediaId,String expectedBinding
+    ) {
+        if (!CloudHttpsTransport.validPhotoId(mediaId))
+            return customerFailure(400,"INVALID_PHOTO_ID");
+
+        if (!customerPhotoSlots.tryAcquire())
+            return customerFailure(409,"REQUEST_IN_PROGRESS");
 
         try {
+            final String expectedToken;
+            final JSONObject original;
 
-            if(!CloudHttpsTransport.validPhotoId(mediaId))
-                return customerFailure(400,"INVALID_PHOTO_ID");
+            synchronized (this) {
+                if (logoutPending || token == null ||
+                    identity == null ||
+                    SystemClock.elapsedRealtime() >= deadline)
+                    return customerFailure(401,"SESSION_REQUIRED");
 
-            if(token==null||identity==null||
-               SystemClock.elapsedRealtime()>=deadline)
-                return customerFailure(401,"SESSION_REQUIRED");
+                if (expectedBinding == null ||
+                    !expectedBinding.matches("[a-f0-9]{64}") ||
+                    !expectedBinding.equals(text(identity,"binding")))
+                    return customerFailure(401,"SESSION_INVALID");
 
-            if(expectedBinding==null||
-               !expectedBinding.matches("[a-f0-9]{64}")||
-               !expectedBinding.equals(text(identity,"binding")))
-                return customerFailure(401,"SESSION_INVALID");
+                expectedToken = token;
+                original = copy(identity);
 
-            final String expectedToken=token;
-            final JSONObject original=copy(identity);
+                JSONObject verified = verifySession();
 
-            JSONObject verified=verifySession();
+                if (!Boolean.TRUE.equals(verified.opt("success")) ||
+                    logoutPending ||
+                    identity == null ||
+                    !expectedToken.equals(token) ||
+                    !sameScope(original,identity) ||
+                    !expectedBinding.equals(text(identity,"binding")) ||
+                    SystemClock.elapsedRealtime() >= deadline)
+                    return customerFailure(
+                        401,"SESSION_REVALIDATION_REQUIRED"
+                    );
+            }
 
-            if(!Boolean.TRUE.equals(verified.opt("success"))||
-               identity==null||!expectedToken.equals(token)||
-               !sameScope(original,identity)||
-               !text(original,"binding").equals(text(identity,"binding")))
-                return customerFailure(401,"SESSION_REVALIDATION_REQUIRED");
-
-            CloudHttpsTransport.Result response=
+            // Only the private HTTPS photo download runs
+            // outside the Owner session monitor.
+            CloudHttpsTransport.Result response =
                 transport.executeCustomerPhoto(
                     mediaId,expectedToken,expectedBinding
                 );
 
-            if(identity==null||!expectedToken.equals(token)||
-               !sameScope(original,identity)||
-               !text(original,"binding").equals(text(identity,"binding"))||
-               SystemClock.elapsedRealtime()>=deadline)
-                return customerFailure(401,"SESSION_REVALIDATION_REQUIRED");
+            synchronized (this) {
+                if (logoutPending ||
+                    identity == null ||
+                    !expectedToken.equals(token) ||
+                    !sameScope(original,identity) ||
+                    !expectedBinding.equals(text(identity,"binding")) ||
+                    SystemClock.elapsedRealtime() >= deadline)
+                    return customerFailure(
+                        401,"SESSION_REVALIDATION_REQUIRED"
+                    );
 
-            if(response==null||response.body==null)
-                return customerFailure(503,"PRIVATE_PHOTO_UNAVAILABLE");
+                if (response == null || response.body == null)
+                    return customerFailure(
+                        503,"PRIVATE_PHOTO_UNAVAILABLE"
+                    );
 
-            if(response.httpStatus!=200)
-                return customerFailure(response.httpStatus,"PRIVATE_PHOTO_UNAVAILABLE");
+                if (response.httpStatus != 200)
+                    return customerFailure(
+                        response.httpStatus,
+                        "PRIVATE_PHOTO_UNAVAILABLE"
+                    );
 
-            if(!Boolean.TRUE.equals(response.body.opt("success"))||
-               !mediaId.equals(text(response.body,"mediaId")))
-                return customerFailure(503,"INVALID_PHOTO_RESPONSE");
+                if (!Boolean.TRUE.equals(
+                        response.body.opt("success")
+                    ) ||
+                    !mediaId.equals(
+                        text(response.body,"mediaId")
+                    ))
+                    return customerFailure(
+                        503,"INVALID_PHOTO_RESPONSE"
+                    );
 
-            return new JSONObject()
-                .put("httpStatus",200)
-                .put("body",response.body);
+                return new JSONObject()
+                    .put("httpStatus",200)
+                    .put("body",response.body);
+            }
 
-        }catch(Exception ignored){
-
-            return customerFailure(503,"PRIVATE_PHOTO_UNAVAILABLE");
+        } catch (Exception ignored) {
+            return customerFailure(
+                503,"PRIVATE_PHOTO_UNAVAILABLE"
+            );
+        } finally {
+            customerPhotoSlots.release();
         }
     }
 
@@ -1739,6 +1779,34 @@ final class CloudOwnerAuthController {
                     ? uncertain
                     : "CUSTOMER_WRITE_UNAVAILABLE"
             );
+        }
+    }
+
+    synchronized boolean authorizeReceiptOperation(String expectedBinding) {
+        try {
+            if (expectedBinding == null
+                || !expectedBinding.matches("[a-f0-9]{64}")
+                || token == null
+                || identity == null
+                || SystemClock.elapsedRealtime() >= deadline
+                || !expectedBinding.equals(text(identity,"binding"))) {
+                return false;
+            }
+
+            final String expectedToken = token;
+            final JSONObject original = copy(identity);
+            JSONObject verified = verifySession();
+
+            return verified != null
+                && Boolean.TRUE.equals(verified.opt("success"))
+                && identity != null
+                && expectedToken.equals(token)
+                && sameScope(original,identity)
+                && expectedBinding.equals(text(identity,"binding"))
+                && SystemClock.elapsedRealtime() < deadline;
+
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

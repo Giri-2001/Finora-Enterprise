@@ -1330,6 +1330,62 @@ const [receiptWorkspaceOpen, setReceiptWorkspaceOpen] = useState(() =>
                   ) => {
                     if (shareReceiptWorking) return;
 
+                     const browserWhatsApp =
+                       action === "whatsapp" &&
+                       !(Capacitor.isNativePlatform() &&
+                         Capacitor.getPlatform() === "android") &&
+                       /Windows/i.test(navigator.userAgent) &&
+                       !/Electron/i.test(navigator.userAgent) &&
+                       !(window as unknown as {
+                         finoraReceiptClipboard?: unknown;
+                       }).finoraReceiptClipboard;
+
+                     let resolveClipboardPng:
+                       ((blob: Blob) => void) | undefined;
+
+                     let rejectClipboardPng:
+                       ((reason: unknown) => void) | undefined;
+
+                     const browserCopyPromise = browserWhatsApp
+                       ? (async () => {
+                           if (
+                             !window.isSecureContext ||
+                             !navigator.clipboard?.write ||
+                             typeof ClipboardItem === "undefined"
+                           ) {
+                             throw new Error(
+                               "Image clipboard is unavailable in this browser."
+                             );
+                           }
+
+                           const pngPromise = new Promise<Blob>(
+                             (resolve, reject) => {
+                               resolveClipboardPng = resolve;
+                               rejectClipboardPng = reject;
+                             }
+                           );
+
+                           void pngPromise.catch(() => undefined);
+
+                           await navigator.clipboard.write([
+                             new ClipboardItem({
+                               "image/png": pngPromise
+                             })
+                           ]);
+
+                           return {
+                             ok: true as const,
+                             error: undefined
+                           };
+                         })()
+                       : null;
+
+                     if (browserCopyPromise) {
+                       void browserCopyPromise.catch(
+                         () => undefined
+                       );
+                     }
+
                     setShareReceiptWorking(true);
 
                     const androidReceiptProcessing =
@@ -1475,26 +1531,38 @@ const [receiptWorkspaceOpen, setReceiptWorkspaceOpen] = useState(() =>
                           }
                         ).finoraReceiptClipboard;
 
-                        if (!bridge?.copyPng) {
+                         if (
+                           result.blob.size === 0
+                         ) {
+                           throw new Error(
+                             "Invalid receipt PNG."
+                           );
+                         }
 
-                          assertCollectionCloudScope(receiptScope);
+                         assertCollectionCloudScope(
+                           receiptScope
+                         );
 
-                          finoraR161Download(
-                            result.blob,
-                            result.filename
-                          );
+                         if (
+                           !browserWhatsApp &&
+                           !bridge?.copyPng
+                         ) {
+                           throw new Error(
+                             "Electron native clipboard unavailable. Restart PAISARULE."
+                           );
+                         }
 
-                          await showFinoraDialog({
-                            kind: "success",
-                            heading: "Receipt Image Ready",
-                            message: "Attach the downloaded receipt image in WhatsApp.",
-                            confirmLabel: "Close",
-                          });
+                         if (browserWhatsApp) {
+                           resolveClipboardPng?.(result.blob);
+                         }
 
-                          return;
-                        }
+                         const copied = browserWhatsApp
+                           ? await browserCopyPromise!
+                           : await bridge!.copyPng(result.dataUrl);
 
-                        const copied = await bridge.copyPng(result.dataUrl);
+                         assertCollectionCloudScope(
+                           receiptScope
+                         );
 
                         if (!copied.ok) {
                           throw new Error(
@@ -1512,6 +1580,7 @@ const [receiptWorkspaceOpen, setReceiptWorkspaceOpen] = useState(() =>
                         });
 
                         if (openWhatsApp) {
+                           assertCollectionCloudScope(receiptScope);
                           window.open(
                             "https://web.whatsapp.com/",
                             "_blank",
@@ -1820,6 +1889,7 @@ return;
                         );
                       }
                     } catch (error) {
+                      rejectClipboardPng?.(error);
                       // FINORA_AP04_R037_COLLECTION_RED_ERROR
                       console.error("PAISARULE RECEIPT IMAGE ERROR:", error);
 

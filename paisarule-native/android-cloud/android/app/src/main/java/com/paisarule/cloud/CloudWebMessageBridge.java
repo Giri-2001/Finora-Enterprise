@@ -289,6 +289,16 @@ final class CloudWebMessageBridge {
     private final ExecutorService worker =
         Executors.newSingleThreadExecutor();
 
+    // TASK5 G1-D3B: bounded photo-only worker pool.
+    private final ExecutorService customerPhotoWorker =
+        Executors.newFixedThreadPool(3);
+
+    // Main thread state only.
+    private int customerPhotosPending;
+
+    // Invalidates admitted photos when logout begins.
+    private volatile long customerPhotoEpoch;
+
     private volatile boolean closed;
 
     private volatile boolean foreground;
@@ -443,6 +453,7 @@ final class CloudWebMessageBridge {
             case "registration.intent":
             case "registration.send":
             case "registration.verify":
+            case "receipt.authorize":
             case "loan.request":
             case "customer.write":
             case "customer.photo":
@@ -975,7 +986,116 @@ final class CloudWebMessageBridge {
                 }
             }
 
-            if (pending) {
+            if ("customer.photo".equals(operation)) {
+
+                if (binding == null ||
+                    !binding.equals(text(input,"binding"))) {
+
+                    reply(
+                        proxy,id,
+                        customerWriteFailure(
+                            input,401,"SESSION_INVALID"
+                        ),
+                        current
+                    );
+                    return;
+                }
+
+                if (pending || customerPhotosPending >= 3) {
+                    reply(
+                        proxy,id,
+                        customerWriteFailure(
+                            input,409,"REQUEST_IN_PROGRESS"
+                        ),
+                        current
+                    );
+                    return;
+                }
+
+                final String photoBinding = binding;
+                final long photoEpoch = customerPhotoEpoch;
+
+                customerPhotosPending++;
+
+                try {
+                    customerPhotoWorker.execute(() -> {
+
+                        JSONObject result =
+                            fail("NATIVE_OPERATION_UNAVAILABLE");
+
+                        try {
+                            if (!closed &&
+                                foreground &&
+                                generation == current &&
+                                photoEpoch == customerPhotoEpoch) {
+
+                                result = protectResult(
+                                    operation,input,
+                                    dispatcher.executeParallelCustomerPhoto(
+                                        input
+                                    )
+                                );
+
+                                if (result.toString().getBytes(
+                                    StandardCharsets.UTF_8
+                                ).length >
+                                    24 * 1024 * 1024 + 4096) {
+
+                                    result = fail(
+                                        "CUSTOMER_PHOTO_RESPONSE_TOO_LARGE"
+                                    );
+                                }
+                            }
+                        } catch (Exception ignored) {
+                            result = fail(
+                                "NATIVE_OPERATION_UNAVAILABLE"
+                            );
+                        } finally {
+                            final JSONObject output = result;
+
+                            main.post(() -> {
+                                customerPhotosPending--;
+
+                                if (closed ||
+                                    !foreground ||
+                                    generation != current ||
+                                    !trustedPage())
+                                    return;
+
+                                if (photoEpoch != customerPhotoEpoch ||
+                                    !photoBinding.equals(binding)) {
+                                    reply(
+                                        proxy,id,
+                                        fail("SESSION_INVALID"),
+                                        current
+                                    );
+                                    return;
+                                }
+
+                                reply(proxy,id,output,current);
+                            });
+                        }
+                    });
+                } catch (RuntimeException ignored) {
+                    customerPhotosPending--;
+
+                    reply(
+                        proxy,id,
+                        fail("NATIVE_OPERATION_UNAVAILABLE"),
+                        current
+                    );
+                }
+
+                return;
+            }
+
+            final boolean photoSafeLogout =
+                ("auth.logout".equals(operation) ||
+                 "reception.logout".equals(operation)) &&
+                input.length() == 0;
+
+            if (pending ||
+                (customerPhotosPending > 0 && !photoSafeLogout)) {
 
                 reply(
                     proxy,id,
@@ -984,6 +1104,10 @@ final class CloudWebMessageBridge {
                 );
 
                 return;
+            }
+
+            if (photoSafeLogout) {
+                customerPhotoEpoch++;
             }
 
             pending = true;
@@ -1405,6 +1529,7 @@ final class CloudWebMessageBridge {
             dispatcher::close
         );
 
+        customerPhotoWorker.shutdownNow();
         worker.shutdown();
     }
 }

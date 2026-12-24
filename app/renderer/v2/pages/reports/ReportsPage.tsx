@@ -1,3 +1,5 @@
+import { isNativeCustomerPlatform as isReportsNativePlatform } from "../../storage/adapters/paisaruleCloudCustomerTransport.D521";
+import { requireCollectionCloudScope as requireReportsStartupScope, assertCollectionCloudScope as assertReportsStartupScope } from "../../storage/adapters/paisaruleCollectionRefresh.D521";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -641,11 +643,24 @@ export default function ReportsPage() {
     try {
       // T153: Existing authenticated Cloud readers own data access.
 
-      const [snapshot, reportCustomers] = await Promise.all([
-        loadReportDataSnapshot(),
+      const [snapshot, reportCustomers] =
+        isReportsNativePlatform()
+          ? await (async () => {
+              const scope = requireReportsStartupScope();
+              assertReportsStartupScope(scope);
 
-        loadCustomerReportCustomers(),
-      ]);
+              const verifiedSnapshot = await loadReportDataSnapshot();
+              assertReportsStartupScope(scope);
+
+              const verifiedCustomers = await loadCustomerReportCustomers();
+              assertReportsStartupScope(scope);
+
+              return [verifiedSnapshot, verifiedCustomers] as const;
+            })()
+          : await Promise.all([
+              loadReportDataSnapshot(),
+              loadCustomerReportCustomers(),
+            ]);
 
       // FINORA_C80_B26_D4_B_ACTIVE_STATEMENT_ONLY
       // Preserve the complete loan snapshot for other report workflows.
@@ -1279,10 +1294,7 @@ export default function ReportsPage() {
   // ==========================================================
 
   function renderReportActions(disabled: boolean) {
-    disabled = disabled || [
-      "closed-loans",
-      "customer-closed-loans"
-    ].includes(selectedReport);
+
 
     return (
       <div style={reportsPageStyles.actions}>
@@ -1446,11 +1458,7 @@ export default function ReportsPage() {
                     key={option.id}
                     type="button"
                     disabled={
-                      !option.enabled ||
-                      [
-                        "closed-loans",
-                        "customer-closed-loans"
-                      ].includes(option.id)
+                      !option.enabled
                     }
                     onClick={() => {
                       if (option.enabled) {

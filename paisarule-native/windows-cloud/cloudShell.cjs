@@ -463,10 +463,86 @@ async function bootNativeCloudShell({
       win.webContents.closeDevTools();
     });
 
-    win.webContents.setWindowOpenHandler(
+    win.webContents.setWindowOpenHandler(details => {
+      if (
+        details.url === "about:blank#finora-collection-receipt" &&
+        details.frameName === "_blank" &&
+        !win.isDestroyed()
+      ) {
+        return {
+          action: "allow",
+          overrideBrowserWindowOptions: {
+            parent: win,
+            width: 760,
+            height: 900,
+            autoHideMenuBar: true,
+            webPreferences: {
+              preload: undefined,
+              sandbox: true,
+              contextIsolation: true,
+              nodeIntegration: false,
+              webSecurity: true,
+              allowRunningInsecureContent: false,
+              webviewTag: false,
+              devTools: false
+            }
+          }
+        };
+      }
 
-      () => ({action:"deny"})
-    );
+      if (
+        details.url === "https://web.whatsapp.com/" &&
+        !win.isDestroyed()
+      ) {
+        void require("electron").shell
+          .openExternal("https://web.whatsapp.com/")
+          .catch(() => {});
+      }
+
+      return {action: "deny"};
+    });
+
+    win.webContents.on("did-create-window", child => {
+      const contents = child.webContents;
+
+      contents.setWindowOpenHandler(
+        () => ({action: "deny"})
+      );
+
+      contents.on("will-navigate", event => {
+        event.preventDefault();
+      });
+
+      contents.on("will-redirect", event => {
+        event.preventDefault();
+      });
+
+      contents.on("will-attach-webview", event => {
+        event.preventDefault();
+      });
+
+      contents.on("devtools-opened", () => {
+        contents.closeDevTools();
+      });
+
+      contents.on("before-input-event", (event, input) => {
+        const key = String(input.key || "").toLowerCase();
+        const modifier = input.control || input.meta;
+
+        if (
+          key === "f12" ||
+          (modifier && input.shift &&
+            ["i", "j", "c"].includes(key)) ||
+          (modifier && key === "u")
+        ) {
+          event.preventDefault();
+        }
+      });
+
+      win.once("closed", () => {
+        if (!child.isDestroyed()) child.destroy();
+      });
+    });
 
     win.webContents.on(
 

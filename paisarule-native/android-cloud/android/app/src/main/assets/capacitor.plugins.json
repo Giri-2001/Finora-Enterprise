@@ -1,1 +1,10 @@
-[]
+[
+    {
+        "pkg":  "@capacitor/filesystem",
+        "classpath":  "com.paisarule.cloud.CloudReceiptFilesystemPlugin"
+    },
+    {
+        "pkg":  "@capacitor/share",
+        "classpath":  "com.paisarule.cloud.CloudReceiptSharePlugin"
+    }
+]

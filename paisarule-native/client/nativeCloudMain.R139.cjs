@@ -43,6 +43,10 @@ const CUSTOMER_WRITE = "paisarule:cloud:customer-write";
 const LOAN_REQUEST = "paisarule:cloud:loan-request";
 
 const LOAN_REQUEST_OPERATIONS = Object.freeze([
+  "collection-list",
+  "collection-quote",
+  "collection-save",
+  "collection-recover",
   "commit",
   "confirmations",
   "create",
@@ -549,8 +553,319 @@ function mountNativeCloudMain({
   let waitingVerifications = 0;
   let verificationTail = Promise.resolve();
   let verificationEpoch = 0;
+  let reportPrintPending = false;
 
   async function run(event, channel, args) {
+
+    // PAISARULE T5-R7E8C5B-3A
+    if (channel === "paisarule:cloud:report-print") {
+      const sender = {
+        sender: event.sender,
+        senderFrame: event.senderFrame,
+        generation
+      };
+
+      if (!trusted(sender) || args.length !== 1) {
+        return {
+          success: false,
+          submitted: false,
+          errorCode: "PRINT_SENDER_OR_ARGUMENT_DENIED"
+        };
+      }
+
+      const epoch = verificationEpoch;
+
+      const {
+        validateReportPdf
+      } = require("./nativeReportPdf.T5.cjs");
+
+      const {
+        createReportPrintAuthority
+      } = require("./nativeReportPrintAuthority.T5.cjs");
+
+      const {
+        createPrintSessionVerifier
+      } = require("./nativeReportPrintSession.T5.cjs");
+
+      if (reportPrintPending) {
+        return {
+          success: false,
+          submitted: false,
+          errorCode: "PRINT_REQUEST_IN_PROGRESS"
+        };
+      }
+
+      reportPrintPending = true;
+
+      try {
+        const isCurrentSender = () =>
+          trusted(sender) &&
+          verificationEpoch === epoch &&
+          !logoutQueued &&
+          activeChannel !== AUTH.LOGIN &&
+          activeChannel !== AUTH.LOGOUT;
+
+        const getBinding = () => monitoredBinding;
+        const getGeneration = () => generation;
+
+        const verifyOwnerSession =
+          createPrintSessionVerifier(
+            {
+              verifySession: () =>
+                run(event, AUTH.VERIFY, [])
+            },
+            getBinding,
+            getGeneration
+          );
+
+        const authority = createReportPrintAuthority({
+          validateReportPdf,
+          isCurrentSender,
+          getCurrentBinding: getBinding,
+          getGeneration,
+          verifyOwnerSession,
+
+          dispatchPrint: async ({
+            bytes,
+            sha256,
+            authorize,
+            isCurrent
+          }) => {
+            const {
+              BrowserWindow,
+              session
+            } = require("electron");
+
+            const crypto = require("node:crypto");
+
+            if (
+              !Buffer.isBuffer(bytes) ||
+              crypto.createHash("sha256")
+                .update(bytes).digest("hex") !== sha256 ||
+              !await authorize() ||
+              !isCurrent()
+            ) {
+              return {
+                success: false,
+                submitted: false
+              };
+            }
+
+            const partition =
+              "paisarule-print-" +
+              crypto.randomUUID();
+
+            const isolatedSession =
+              session.fromPartition(partition, {
+                cache: false
+              });
+
+            let viewer;
+            let monitor;
+            let timeout;
+            let checking = false;
+
+            const denied = () => ({
+              success: false,
+              submitted: false
+            });
+
+            try {
+              isolatedSession.setPermissionRequestHandler(
+                (_contents, _permission, callback) =>
+                  callback(false)
+              );
+
+              isolatedSession.setPermissionCheckHandler(
+                () => false
+              );
+
+              isolatedSession.webRequest.onBeforeRequest(
+                (details, callback) => {
+                  callback({
+                    cancel: !/^(data:|blob:|chrome-extension:|chrome:)/i
+                      .test(details.url)
+                  });
+                }
+              );
+
+              viewer = new BrowserWindow({
+                width: 1000,
+                height: 780,
+                show: false,
+                autoHideMenuBar: true,
+                title: "PAISARULE Report Print",
+                webPreferences: {
+                  session: isolatedSession,
+                  sandbox: true,
+                  contextIsolation: true,
+                  nodeIntegration: false,
+                  webSecurity: true,
+                  plugins: true,
+                  devTools: false
+                }
+              });
+
+              viewer.removeMenu();
+
+              viewer.webContents.setWindowOpenHandler(
+                () => ({ action: "deny" })
+              );
+
+              viewer.webContents.on(
+                "will-navigate",
+                event => event.preventDefault()
+              );
+
+              viewer.webContents.on(
+                "will-redirect",
+                event => event.preventDefault()
+              );
+
+              viewer.webContents.on(
+                "before-input-event",
+                (event, input) => {
+                  const key =
+                    String(input.key).toLowerCase();
+
+                  if (
+                    key === "f12" ||
+                    (input.control &&
+                     input.shift &&
+                     ["i", "j", "c"].includes(key)) ||
+                    (input.control && key === "u")
+                  ) {
+                    event.preventDefault();
+                  }
+                }
+              );
+
+              const destroy = () => {
+                if (viewer && !viewer.isDestroyed()) {
+                  viewer.destroy();
+                }
+              };
+
+              monitor = setInterval(async () => {
+                if (!isCurrent()) {
+                  destroy();
+                  return;
+                }
+
+                if (checking) return;
+
+                checking = true;
+
+                try {
+                  if (!await authorize()) destroy();
+                } catch {
+                  destroy();
+                } finally {
+                  checking = false;
+                }
+              }, 15000);
+
+              const pdfUrl =
+                "data:application/pdf;base64," +
+                bytes.toString("base64");
+
+              await Promise.race([
+                viewer.loadURL(pdfUrl),
+                new Promise((_, reject) => {
+                  timeout = setTimeout(
+                    () => reject(
+                      Error("PRINT_VIEWER_LOAD_TIMEOUT")
+                    ),
+                    20000
+                  );
+                })
+              ]);
+
+              clearTimeout(timeout);
+
+              if (
+                viewer.isDestroyed() ||
+                !await authorize() ||
+                !isCurrent()
+              ) {
+                return denied();
+              }
+
+              viewer.show();
+
+              return await new Promise(resolve => {
+                let settled = false;
+
+                const finish = value => {
+                  if (settled) return;
+                  settled = true;
+                  resolve(value);
+                };
+
+                viewer.once("closed", () => {
+                  finish({
+                    success: false,
+                    submitted: false,
+                    cancelled: true
+                  });
+                });
+
+                viewer.webContents.print(
+                  {
+                    silent: false,
+                    printBackground: true
+                  },
+                  (success, failureReason) => {
+                    const submitted = success === true;
+
+                    const cancelled =
+                      !submitted &&
+                      typeof failureReason === "string" &&
+                      /^(print job canceled|print job cancelled|cancelled|canceled)$/i
+                        .test(failureReason.trim());
+
+                    if (!submitted && !cancelled) {
+                      console.warn(
+                        "PAISARULE_PRINT_SUBMISSION_FAILED"
+                      );
+                    }
+
+                    finish({
+                      success: submitted,
+                      submitted,
+                      cancelled
+                    });
+                  }
+                );
+              });
+
+            } finally {
+              clearInterval(monitor);
+              clearTimeout(timeout);
+
+              if (viewer && !viewer.isDestroyed()) {
+                viewer.destroy();
+              }
+
+              isolatedSession.webRequest
+                .onBeforeRequest(null);
+
+              await isolatedSession.clearStorageData()
+                .catch(() => {});
+
+              await isolatedSession.clearCache()
+                .catch(() => {});
+            }
+          }
+        });
+
+        return await authority.execute(args[0]);
+
+      } finally {
+        reportPrintPending = false;
+      }
+    }
+
 
     if (
       channel === NAVIGATION.READ ||
@@ -1107,7 +1422,8 @@ function mountNativeCloudMain({
         if (rawBody.length === 0)
           return denied("IPC_INVALID_ARGUMENTS",400);
 
-        if (Buffer.byteLength(rawBody,"utf8") > 11206656)
+        if (Buffer.byteLength(rawBody,"utf8") >
+            (operation.startsWith("collection-") ? 32768 : 11206656))
           return denied("IPC_INVALID_ARGUMENTS",413);
 
         if (typeof binding !== "string")
@@ -1778,6 +2094,7 @@ function mountNativeCloudMain({
       LOAN_REQUEST,
       "finora:receipt:save-pictures-png",
       "finora:receipt:copy-png",
+      "paisarule:cloud:report-print",
       ...Object.values(SAVED),
 
       CHANNELS.SEND,

@@ -28,7 +28,7 @@ function readScopeKey(): string {
         : "";
 }
 
-export async function readAccountsCloudLoans(
+async function readAccountsCloudLoansOriginal(
     signal?: AbortSignal
 ): Promise<Loan[]> {
 
@@ -170,4 +170,48 @@ export async function readAccountsCloudLoans(
     assertCurrent();
 
     return records;
+}
+
+
+// PAISARULE EXPRESS-2
+// Concurrent identical read sharing.
+// No completed response cache and no financial writes.
+
+let expressLoanRead:
+    { scope: string; pending: Promise<Loan[]> } | null = null;
+
+export async function readAccountsCloudLoans(
+    signal?: AbortSignal
+): Promise<Loan[]> {
+    const scope = readScopeKey();
+
+    if (!scope || signal) {
+        return readAccountsCloudLoansOriginal(signal);
+    }
+
+    let entry = expressLoanRead;
+
+    if (!entry || entry.scope !== scope) {
+        const pending = readAccountsCloudLoansOriginal();
+
+        const created = { scope, pending };
+        expressLoanRead = created;
+        entry = created;
+
+        const release = () => {
+            if (expressLoanRead === created) {
+                expressLoanRead = null;
+            }
+        };
+
+        void pending.then(release, release);
+    }
+
+    const loans = await entry.pending;
+
+    if (readScopeKey() !== scope) {
+        throw new Error("EXPRESS_LOAN_SCOPE_CHANGED");
+    }
+
+    return structuredClone(loans);
 }

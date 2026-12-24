@@ -55,6 +55,32 @@ for (const operation of expected) {
 
 console.log("PASS: Exact 17 original loan routes");
 
+const collectionPrefix =
+    "/owner/storage/collections/";
+
+for (const operation of [
+    "list", "quote", "save", "recover"
+]) {
+    const route = collectionPrefix + operation;
+
+    assert.equal(
+        resolveNativeLoanRoute(base + route, "POST"),
+        route
+    );
+
+    for (const method of [
+        "GET", "PUT", "PATCH", "DELETE", "OPTIONS"
+    ]) {
+        assert.equal(
+            resolveNativeLoanRoute(base + route, method),
+            null
+        );
+    }
+}
+
+console.log("PASS: Exact Collection routes 4/4");
+console.log("PASS: Collection non-POST denials 20/20");
+
 const valid = base + loanPrefix + "portfolio";
 
 for (const method of [
@@ -91,8 +117,8 @@ const deniedUrls = [
         "native-api.paisarule.com",
         "example.com"
     ),
-    base + "/owner/storage/collections/save",
-    base + "/owner/storage/collections/list",
+    base + "/owner/storage/collections/delete",
+    base + "/owner/storage/collections/update",
     base + "/owner/storage/customers/save",
     "",
     null,
@@ -110,7 +136,7 @@ console.log("PASS: Alternate origins denied");
 console.log("PASS: Unknown routes denied");
 console.log("PASS: Encoded and altered routes denied");
 console.log("PASS: Query and fragment denied");
-console.log("PASS: Collection routes denied");
+console.log("PASS: Unknown Collection routes denied");
 console.log("PASS: Customer routes denied");
 console.log("PASS: No network or database required");
 console.log("T4R3C_OFFLINE_TEST=PASS");

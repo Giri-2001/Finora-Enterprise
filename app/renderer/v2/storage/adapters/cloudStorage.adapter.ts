@@ -240,6 +240,7 @@ export class CloudStorageAdapter
   }
 
   clearAuthenticatedCloudScope(): void {
+    this.customerReadFlights.clear();
 
     this.cloudGeneration++;
 
@@ -518,7 +519,76 @@ export class CloudStorageAdapter
   // GET ALL
   // ==========================================================
 
+  private customerReadFlights = new Map<
+    string,
+    Promise<StorageResult<unknown[]>>
+  >();
+
   async getAll<T = unknown>(
+    query: StorageQuery
+  ): Promise<StorageResult<T[]>> {
+    const generation = this.cloudGeneration;
+    let scope: ReturnType<CloudStorageAdapter["requireCustomerScope"]>;
+
+    try {
+      scope = this.requireCustomerScope(query);
+    } catch {
+      return this.readCustomersOriginal<T>(query);
+    }
+
+    const key = JSON.stringify([
+      generation,
+      scope.ownerId,
+      scope.businessId,
+      scope.branchId,
+      scope.binding,
+      query.id ?? null,
+      query.offset ?? 0,
+      query.limit ?? null
+    ]);
+
+    // Invalid pagination must follow the original validator.
+    if (
+      (query.offset !== undefined &&
+        (!Number.isSafeInteger(query.offset) || query.offset < 0)) ||
+      (query.limit !== undefined &&
+        (!Number.isSafeInteger(query.limit) || query.limit < 0))
+    ) {
+      return this.readCustomersOriginal<T>(query);
+    }
+
+    let pending = this.customerReadFlights.get(key);
+
+    if (!pending) {
+      pending = this.readCustomersOriginal<unknown>(query);
+      this.customerReadFlights.set(key, pending);
+
+      const current = pending;
+      const release = () => {
+        if (this.customerReadFlights.get(key) === current) {
+          this.customerReadFlights.delete(key);
+        }
+      };
+
+      void pending.then(release, release);
+    }
+
+    const result = await pending;
+
+    if (
+      generation !== this.cloudGeneration ||
+      scope !== this.cloudScope
+    ) {
+      return {
+        success: false,
+        error: "Cloud Customer read unavailable."
+      };
+    }
+
+    return structuredClone(result) as StorageResult<T[]>;
+  }
+
+  private async readCustomersOriginal<T = unknown>(
     query: StorageQuery
   ): Promise<StorageResult<T[]>> {
 

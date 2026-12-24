@@ -14,10 +14,14 @@ import { lazy, Suspense } from "react";
 const loadSettingsPage = () => import("../settings/SettingsPage");
 
 const SettingsPage = lazy(loadSettingsPage);
-const ReportsPage = lazy(() => import("../reports/ReportsPage"));
-const AccountsOffice = lazy(() => import("../accounts/AccountsOffice"));
-const CollectionsOffice = lazy(() => import("../collections/CollectionsOffice"));
-const CollectionStudioPage = lazy(() => import("../../components/collections/collectionStudio/CollectionStudioPage"));
+const loadReportsPage = () => import("../reports/ReportsPage");
+const ReportsPage = lazy(loadReportsPage);
+const loadAccountsOffice = () => import("../accounts/AccountsOffice");
+const AccountsOffice = lazy(loadAccountsOffice);
+const loadCollectionsOffice = () => import("../collections/CollectionsOffice");
+const CollectionsOffice = lazy(loadCollectionsOffice);
+const loadCollectionStudioPage = () => import("../../components/collections/collectionStudio/CollectionStudioPage");
+const CollectionStudioPage = lazy(loadCollectionStudioPage);
 
 import {
   setPaisaruleAuthenticatedCloudContext,
@@ -26,9 +30,11 @@ import {
 
 import AppShell from "../../layouts/AppShell";
 
-const CustomerDepartment = lazy(() => import("../../components/customers/hub/CustomerDepartment"));
+const loadCustomerDepartment = () => import("../../components/customers/hub/CustomerDepartment");
+const CustomerDepartment = lazy(loadCustomerDepartment);
 
-const LoansPage = lazy(() => import("../loans/LoansPage"));
+const loadLoansPage = () => import("../loans/LoansPage");
+const LoansPage = lazy(loadLoansPage);
 
 import PaisaruleCloudFooter
   from "../reception/components/ReceptionFooter/PaisaruleCloudFooter.D521";
@@ -2114,13 +2120,38 @@ function invalidateCloudContext(preservePage = false){
  */
 function PaisaruleSettingsModulePrefetch() {
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadSettingsPage().catch(() => {
-        // Navigation retains its normal lazy-loading path.
-      });
-    }, 300);
+    let active = true;
 
-    return () => window.clearTimeout(timer);
+    // PAISARULE TASK5 EXPRESS-3I
+    // Code-only warmup. Existing lazy navigation is preserved.
+    // No department component is mounted by this operation.
+    const loaders = [
+      loadCustomerDepartment,
+      loadLoansPage,
+      loadCollectionsOffice,
+      loadAccountsOffice,
+      loadReportsPage,
+      loadSettingsPage,
+      loadCollectionStudioPage,
+    ];
+
+    async function warmDepartments(): Promise<void> {
+      for (const load of loaders) {
+        if (!active) return;
+
+        try {
+          await load();
+        } catch {
+          // Normal lazy navigation remains available.
+        }
+      }
+    }
+
+    void warmDepartments();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   return null;

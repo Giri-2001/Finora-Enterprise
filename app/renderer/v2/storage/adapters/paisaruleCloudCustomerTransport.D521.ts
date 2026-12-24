@@ -575,7 +575,70 @@ const NATIVE_PHOTO_REFERENCE =
 
 const NATIVE_PHOTO_MAX=16*1024*1024;
 
-let nativePhotoQueue:Promise<void>=Promise.resolve();
+const NATIVE_PHOTO_CONCURRENCY = 3;
+let nativePhotoWaveRunning = false;
+let nativePhotoWaveScheduled = false;
+
+const nativePhotoWaiting:
+    Array<() => Promise<void>> = [];
+
+function pumpNativePhotoWave(): void {
+    if (
+        nativePhotoWaveRunning ||
+        nativePhotoWaveScheduled ||
+        nativePhotoWaiting.length === 0
+    ) return;
+
+    nativePhotoWaveScheduled = true;
+
+    void Promise.resolve().then(async () => {
+        nativePhotoWaveScheduled = false;
+
+        if (
+            nativePhotoWaveRunning ||
+            nativePhotoWaiting.length === 0
+        ) return;
+
+        nativePhotoWaveRunning = true;
+
+        const wave = nativePhotoWaiting.splice(
+            0,
+            NATIVE_PHOTO_CONCURRENCY
+        );
+
+        try {
+            await Promise.allSettled(
+                wave.map(start => start())
+            );
+        } finally {
+            nativePhotoWaveRunning = false;
+            pumpNativePhotoWave();
+        }
+    });
+}
+
+function scheduleNativePhoto<T>(
+    task: () => Promise<T>
+): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        nativePhotoWaiting.push(async () => {
+            try {
+                resolve(await task());
+            } catch (error) {
+                reject(error);
+            }
+        });
+
+        pumpNativePhotoWave();
+    });
+}
+
+// TASK5: Share only active requests from the exact same
+// verified scope object and context validation callback.
+const nativePhotoInFlight = new WeakMap<
+    CloudOwnerScope,
+    WeakMap<()=>boolean,Map<string,Promise<Blob>>>
+>();
 
 function nativePhotoBridge(current:NativePhotoWindow):NativePhotoBridge {
 
@@ -613,13 +676,138 @@ function nativePhotoMime(bytes:Uint8Array):string|null {
     return null;
 }
 
-export function readNativeCustomerPhoto(
+/*
+ * F6-P2-D: Share only active photo verification.
+ * Never retain a completed session verification.
+ */
+const nativePhotoVerificationFlights = new WeakMap<
+    NativePhotoBridge,
+    Map<string, Promise<void>>
+>();
+
+function verifyNativePhotoSession(
+    bridge: NativePhotoBridge,
+    scope: CloudOwnerScope
+): Promise<void> {
+
+    let flights = nativePhotoVerificationFlights.get(bridge);
+
+    if (!flights) {
+        flights = new Map<string, Promise<void>>();
+        nativePhotoVerificationFlights.set(bridge, flights);
+    }
+
+    const key = JSON.stringify([
+        scope.ownerId,
+        scope.businessId,
+        scope.branchId,
+        scope.binding
+    ]);
+
+    const existing = flights.get(key);
+
+    if (existing) return existing;
+
+    const active = Promise.resolve().then(async () => {
+        await readVerifiedCloudOwnerSession(scope);
+    });
+
+    flights.set(key, active);
+
+    const cleanup = () => {
+        if (flights.get(key) === active) {
+            flights.delete(key);
+        }
+    };
+
+    void active.then(cleanup, cleanup);
+
+    return active;
+}
+
+export async function readNativeCustomerPhoto(
     reference:string,
     scope:CloudOwnerScope,
     isCurrent:()=>boolean
 ):Promise<Blob> {
 
+    if(!NATIVE_PHOTO_REFERENCE.test(reference))
+        return Promise.reject(
+            Error("INVALID_NATIVE_PHOTO_REFERENCE")
+        );
+
+    if(!isCurrent())
+        return Promise.reject(
+            Error("NATIVE_PHOTO_CONTEXT_CHANGED")
+        );
+
+    const requestWindow =
+        nativeCustomerWindow() as NativePhotoWindow;
+
+    const requestBridge =
+        nativePhotoBridge(requestWindow);
+
+    const requestBinding = scope.binding;
+    const requestScope: CloudOwnerScope = {
+        ...scope,
+        ownerId: scope.ownerId,
+        businessId: scope.businessId,
+        branchId: scope.branchId,
+        binding: requestBinding
+    };
+
+    const assertRequestCurrent = ()=>{
+        if(
+            !isCurrent() ||
+            scope.binding !== requestBinding ||
+            scope.ownerId !== requestScope.ownerId ||
+            scope.businessId !== requestScope.businessId ||
+            scope.branchId !== requestScope.branchId ||
+            nativeCustomerWindow() !== requestWindow ||
+            nativePhotoBridge(requestWindow) !== requestBridge
+        ){
+            throw Error("NATIVE_PHOTO_CONTEXT_CHANGED");
+        }
+    };
+
+    let contexts = nativePhotoInFlight.get(scope);
+
+    if(!contexts){
+        contexts = new WeakMap<
+            ()=>boolean,
+            Map<string,Promise<Blob>>
+        >();
+
+        nativePhotoInFlight.set(scope,contexts);
+    }
+
+    let pending = contexts.get(isCurrent);
+
+    if(!pending){
+        pending = new Map<string,Promise<Blob>>();
+        contexts.set(isCurrent,pending);
+    }
+
+    const requestKey = JSON.stringify([
+        scope.ownerId,
+        scope.businessId,
+        scope.branchId,
+        requestBinding,
+        reference
+    ]);
+
+    const existing = pending.get(requestKey);
+
+    if(existing){
+        return existing.then(blob=>{
+            assertRequestCurrent();
+            return blob;
+        });
+    }
+
     const task=async():Promise<Blob>=>{
+
+        assertRequestCurrent();
 
         const match=NATIVE_PHOTO_REFERENCE.exec(reference);
 
@@ -633,18 +821,24 @@ export function readNativeCustomerPhoto(
 
         const check=()=>{
 
+            assertRequestCurrent();
+
             if(!isCurrent()||
                nativeCustomerWindow()!==current||
                nativePhotoBridge(current)!==bridge)
                 throw Error("NATIVE_PHOTO_CONTEXT_CHANGED");
         };
 
-        await readVerifiedCloudOwnerSession(scope);
+        assertRequestCurrent();
+
+        await verifyNativePhotoSession(requestBridge, requestScope);
+
+        assertRequestCurrent();
 
         check();
 
         let result=object(
-            await bridge.readPhoto(match[1],scope.binding)
+            await bridge.readPhoto(match[1],requestBinding)
         );
 
         for(const delay of [150,300,600,1000]){
@@ -665,7 +859,7 @@ export function readNativeCustomerPhoto(
             check();
 
             result=object(
-                await bridge.readPhoto(match[1],scope.binding)
+                await bridge.readPhoto(match[1],requestBinding)
             );
         }
 
@@ -711,11 +905,25 @@ export function readNativeCustomerPhoto(
         return new Blob([bytes],{type:mime});
     };
 
-    const result=nativePhotoQueue.then(task);
+    const result = scheduleNativePhoto(task);
 
-    nativePhotoQueue=result.then(()=>{},()=>{});
+    const activeRequests = pending;
 
-    return result;
+    const verifiedResult = result.then(blob=>{
+        assertRequestCurrent();
+        return blob;
+    });
+
+    activeRequests.set(requestKey,verifiedResult);
+
+    const cleanup = ()=>{
+        if(activeRequests.get(requestKey)===verifiedResult)
+            activeRequests.delete(requestKey);
+    };
+
+    void verifiedResult.then(cleanup,cleanup);
+
+    return verifiedResult;
 }
 
 

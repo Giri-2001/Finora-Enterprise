@@ -78,7 +78,7 @@ import { StorageMode } from "../../../storage/storage.types";
 
 import {
   getBusinessContext,
-  requireBusinessContext,
+  getPaisaruleVerifiedNumberingScope, requireBusinessContext,
 } from "../../../services/business/businessContextService";
 
 import {
@@ -277,6 +277,9 @@ export default function CustomerDepartment({
   // ==========================================================
 
   const [customers, setCustomers] = useState<OfficeCustomer[]>([]);
+
+  const [verifiedCustomerFinance, setVerifiedCustomerFinance] =
+    useState<{ scopeKey: string; revision: number } | null>(null);
 
   // PAISARULE R98-R13-V
   // Identity-only Cloud view until authoritative finance reads exist.
@@ -480,6 +483,7 @@ export default function CustomerDepartment({
       }
       try {
         setCustomersLoading(true);
+        setVerifiedCustomerFinance(null);
         setCloudIdentity(null);
         setNativeWizardAuthority(null);
 
@@ -511,6 +515,7 @@ export default function CustomerDepartment({
               if (event.binding !== session.binding ||
                   !["SESSION_REVOKED","SESSION_REVALIDATION_REQUIRED"].includes(String(event.status))) return;
               nativeRevoked = true;
+              setVerifiedCustomerFinance(null);
               setNativeWizardAuthority(null);
               setShowCustomerWizard(false);
               setEditingCustomer(undefined);
@@ -524,11 +529,28 @@ export default function CustomerDepartment({
             });
 
             if (cancelled || nativeRevoked) return;
-            const activation = storageManager.activateAuthenticatedCloud({
-              ownerId:session.ownerId,businessId:session.businessId,branchId:session.branchId,binding:session.binding
-            },true);
-            ownedNativeRevision = storageManager.getLifecycleRevision();
-            const activated = await activation;
+            const sharedScope = getPaisaruleVerifiedNumberingScope();
+            const sharedConfiguration = storageManager.getConfiguration();
+
+            if (
+              !sharedScope ||
+              !storageManager.isInitialized() ||
+              storageManager.getStorageMode() !== StorageMode.CLOUD ||
+              sharedScope.ownerId !== session.ownerId ||
+              sharedScope.businessId !== session.businessId ||
+              sharedScope.branchId !== session.branchId ||
+              sharedScope.binding !== session.binding ||
+              sharedConfiguration.ownerId !== session.ownerId ||
+              sharedConfiguration.businessId !== session.businessId ||
+              sharedConfiguration.branchId !== session.branchId
+            ) {
+              throw Error("Verified shared Owner Cloud session unavailable.");
+            }
+
+            // Reception owns the authenticated Cloud lifecycle.
+            // Customers must not replace or clear that shared session.
+            ownedNativeRevision = undefined;
+            const activated = { success: true };
             nativeNavigationTiming("STORAGE_ACTIVATION");
             if (cancelled || nativeRevoked) {
               clearOwnedNativeScope();
@@ -638,13 +660,81 @@ export default function CustomerDepartment({
           let mappedCustomers: OfficeCustomer[] =
             mapCloudCustomerIdentity(profiles);
 
+          let verifiedFinanceRead = false;
+
           // Keep the original identity-only view if
           // financial reads are temporarily unavailable.
+          if (
+            cancelled ||
+            nativeRevoked ||
+            revision !== storageManager.getLifecycleRevision() ||
+            storageManager.getStorageMode() !== StorageMode.CLOUD
+          ) {
+            return;
+          }
+
+          const expressScope = requireBusinessContext();
+
+          if (
+            expressScope.ownerId !== scope.ownerId ||
+            expressScope.businessId !== scope.businessId ||
+            expressScope.branchId !== scope.branchId
+          ) {
+            throw Error("CLOUD_CUSTOMER_EXPRESS_SCOPE_CHANGED");
+          }
+
+          if (nativeCustomerRead) hydrateCustomers(profiles);
+
+          setVerifiedCustomerFinance(null);
+          setCustomers(mappedCustomers);
+
+          setCloudIdentity({
+            scopeKey: cardScopeKey,
+            revision,
+            activeCustomerCount: result.activeCustomerCount,
+            profiles: profiles.filter(
+              (profile) =>
+                !profile.identity.isDeleted &&
+                !profile.internal.isDeleted &&
+                !profile.internal.isArchived
+            ),
+          });
+
+          if (nativeCustomerRead) {
+
+            if (
+              !nativeBinding ||
+              typeof finalScope.ownerId !== "string" ||
+              !finalScope.ownerId ||
+              typeof finalScope.businessId !== "string" ||
+              !finalScope.businessId ||
+              typeof finalScope.branchId !== "string" ||
+              !finalScope.branchId
+            ) {
+              throw Error("Native Customer session unavailable.");
+            }
+
+            setNativeWizardAuthority(Object.freeze({
+              ownerId: finalScope.ownerId,
+              businessId: finalScope.businessId,
+              branchId: finalScope.branchId,
+              binding: nativeBinding,
+              revision
+            }));
+          }
+
+          setCustomersLoading(false);
+
+          // Continue the original verified financial read.
+          // Financial values remain unavailable until success.
+
           if (!nativeCustomerRead && websiteAuthenticatedCloud) {
             try {
 
               mappedCustomers =
                 await readWebsiteCloudCustomerFinance(profiles);
+
+              verifiedFinanceRead = true;
 
             } catch {
               // No false zero balances or local fallback.
@@ -669,32 +759,17 @@ export default function CustomerDepartment({
             throw Error("CLOUD_CUSTOMER_FINANCE_SCOPE_CHANGED");
           }
 
-          hydrateCustomers(profiles);
+          if (!nativeCustomerRead) hydrateCustomers(profiles);
+
+          setVerifiedCustomerFinance(
+            verifiedFinanceRead
+              ? { scopeKey: cardScopeKey, revision }
+              : null
+          );
 
           setCustomers(mappedCustomers);
 
-          if (nativeCustomerRead) {
 
-            if (
-              !nativeBinding ||
-              typeof finalScope.ownerId !== "string" ||
-              !finalScope.ownerId ||
-              typeof finalScope.businessId !== "string" ||
-              !finalScope.businessId ||
-              typeof finalScope.branchId !== "string" ||
-              !finalScope.branchId
-            ) {
-              throw Error("Native Customer session unavailable.");
-            }
-
-            setNativeWizardAuthority(Object.freeze({
-              ownerId: finalScope.ownerId,
-              businessId: finalScope.businessId,
-              branchId: finalScope.branchId,
-              binding: nativeBinding,
-              revision
-            }));
-          }
 
           setCloudIdentity({
             scopeKey: cardScopeKey,
@@ -1025,7 +1100,13 @@ export default function CustomerDepartment({
                 customers={customers}
                 companyName={resolvedCardCompanyName}
                 branchName={nativeCustomerRead && nativeNames?.scopeKey === cardScopeKey ? nativeNames.branchName : branchName}
-                financialDataAvailable={false}
+                financialDataAvailable={
+                  verifiedCustomerFinance !== null &&
+                  verifiedCustomerFinance.scopeKey === cardScopeKey &&
+                  verifiedCustomerFinance.revision === cloudIdentity.revision &&
+                  verifiedCustomerFinance.revision ===
+                    storageManager.getLifecycleRevision()
+                }
                 initialCustomerId={
                   savedCustomerSelection?.scopeKey === cardScopeKey
                     ? savedCustomerSelection.customerId

@@ -1,7 +1,14 @@
 const PREFIX =
     "https://paisarule.com/owner/storage/loans/draft/";
 
+const COLLECTION_PREFIX =
+    "https://paisarule.com/owner/storage/collections/";
+
 const OPERATIONS = new Set([
+    "collection-list",
+    "collection-quote",
+    "collection-save",
+    "collection-recover",
     "commit",
     "confirmations",
     "create",
@@ -75,6 +82,14 @@ function bytes(value: string): number {
 let nativeLoanReadTail: Promise<void> = Promise.resolve();
 let nativeLoanReadWaiting = 0;
 
+function isNativeFinancialRead(operation: string): boolean {
+    return (
+        operation === "list" ||
+        operation === "portfolio" ||
+        operation === "collection-list"
+    );
+}
+
 export function createNativeLoanFetch(
     dependencies: Dependencies
 ): typeof fetch {
@@ -90,12 +105,21 @@ export function createNativeLoanFetch(
 
         if (
             typeof input !== "string" ||
-            !input.startsWith(PREFIX)
+            (!input.startsWith(PREFIX) && !input.startsWith(COLLECTION_PREFIX))
         ) {
             throw Error("NATIVE_LOAN_ROUTE_DENIED");
         }
 
-        const operation = input.slice(PREFIX.length);
+        const collectionRequest =
+            input.startsWith(COLLECTION_PREFIX);
+
+        const operation = collectionRequest
+            ? "collection-" + input.slice(COLLECTION_PREFIX.length)
+            : input.slice(PREFIX.length);
+
+        if (!collectionRequest && operation.startsWith("collection-")) {
+            throw Error("NATIVE_COLLECTION_ROUTE_DENIED");
+        }
 
         if (!OPERATIONS.has(operation)) {
             throw Error("NATIVE_LOAN_OPERATION_DENIED");
@@ -150,7 +174,7 @@ export function createNativeLoanFetch(
         const rawBody = init.body;
 
         const requestLimit =
-            operation === "document-upload"
+            collectionRequest ? 32768 : operation === "document-upload"
                 ? MAX_DOCUMENT
                 : MAX_REQUEST;
 
@@ -183,8 +207,7 @@ export function createNativeLoanFetch(
         try {
 
             if (
-                operation === "list" ||
-                operation === "portfolio"
+                isNativeFinancialRead(operation)
             ) {
 
                 if (nativeLoanReadWaiting >= 16) {
@@ -252,12 +275,9 @@ export function createNativeLoanFetch(
             // read-only request. Never retry uncertain loan writes.
 
             const readOnly =
-                operation === "list" ||
-                operation === "portfolio";
+                isNativeFinancialRead(operation);
 
-            const retryDelays = [
-                120, 240, 480, 800, 1200
-            ];
+            const retryDelays = [120, 240, 480, 800, 1200, 1500, 1800, 2000];
 
             for (let attempt = 0; ; attempt++) {
 

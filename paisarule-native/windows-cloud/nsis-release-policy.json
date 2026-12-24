@@ -12,6 +12,7 @@
                  "allowToChangeInstallationDirectory":  false,
                  "deleteAppDataOnUninstall":  false,
                  "include":  "paisarule-native/windows-cloud/update-confirmation.nsh",
-                 "artifactName":  "paisarule_Loans_Setup.${ext}"
+                 "artifactName":  "paisarule_Loans_Setup.${ext}",
+                 "runAfterFinish":  true
              }
 }

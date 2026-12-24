@@ -21,6 +21,44 @@ import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends BridgeActivity {
 
+    private volatile CloudBridgeDispatcher receiptDispatcher;
+
+    boolean authorizeReceiptOutput(String binding) {
+
+        if (binding == null ||
+            !binding.matches("[a-f0-9]{64}") ||
+            android.os.Looper.myLooper() ==
+                android.os.Looper.getMainLooper()) {
+            return false;
+        }
+
+        CloudBridgeDispatcher current = receiptDispatcher;
+
+        if (current == null || isFinishing() || isDestroyed()) {
+            return false;
+        }
+
+        try {
+            org.json.JSONObject response = current.execute(
+                "receipt.authorize",
+                new org.json.JSONObject().put("binding", binding)
+            );
+
+            return current == receiptDispatcher
+                && !isFinishing()
+                && !isDestroyed()
+                && response != null
+                && response.optBoolean("success", false)
+                && "RECEIPT_AUTHORIZED".equals(
+                    response.optString("status")
+                );
+
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+
     // PAISARULE_R198V57SKI_E4
     // Appearance only. No authentication or business operations.
 
@@ -244,7 +282,12 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
 
+        registerPlugin(CloudReceiptGalleryPlugin.class);
+        registerPlugin(CloudReceiptPrintPlugin.class);
+        registerPlugin(CloudReportPdfPlugin.class);
         super.onCreate(savedInstanceState);
+
+        CloudReceiptCacheRetention.startOnce(getCacheDir());
 
         // Allow standard screenshots and screen previews.
         // User-approved application screenshot policy.
@@ -449,6 +492,7 @@ public class MainActivity extends BridgeActivity {
                     getApplicationContext()
                 );
 
+            receiptDispatcher = dispatcher;
             cloudBridge =
                 new CloudWebMessageBridge(
                     cloudWebView,dispatcher

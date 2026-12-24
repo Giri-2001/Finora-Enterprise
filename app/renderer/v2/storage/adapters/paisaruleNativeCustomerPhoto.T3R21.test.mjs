@@ -32,7 +32,7 @@ const data={
  base64:"iVBORw0KGgo="
 };
 
-let calls=0,mode="ok",active=0,live=true;
+let calls=0,mode="ok",active=0,live=true,peak=0;
 
 const readPhoto=async(id,binding)=>{
 
@@ -41,7 +41,9 @@ const readPhoto=async(id,binding)=>{
 
  calls++;
 
- assert.equal(++active,1);
+ active++;
+ peak=Math.max(peak,active);
+ assert.ok(active<=3,"Photo concurrency exceeded 3");
 
  await new Promise(r=>setTimeout(r,5));
 
@@ -122,12 +124,44 @@ assert.equal(calls,before);
 
 console.log("PASS: Foreign photo route and mismatched scope denied");
 
-await Promise.all([
- readNativeCustomerPhoto(reference,scope,()=>true),
- readNativeCustomerPhoto(reference,scope,()=>true)
+peak=0;
+before=calls;
+
+const parallelResults=await Promise.all(
+ Array.from({length:6},()=>
+  readNativeCustomerPhoto(reference,scope,()=>true)
+ )
+);
+
+assert.equal(peak,3);
+assert.equal(active,0);
+assert.equal(calls-before,6);
+
+for(const blob of parallelResults){
+ assert.equal(blob.type,"image/png");
+ assert.deepEqual(
+  Buffer.from(await blob.arrayBuffer()),
+  Buffer.from(data.base64,"base64")
+ );
+}
+
+console.log("PASS: Native photo concurrency exactly 3");
+console.log("PASS: Six requests completed with original bytes");
+
+const sharedContext=()=>true;
+before=calls;
+
+const sharedResults=await Promise.all([
+ readNativeCustomerPhoto(reference,scope,sharedContext),
+ readNativeCustomerPhoto(reference,scope,sharedContext),
+ readNativeCustomerPhoto(reference,scope,sharedContext)
 ]);
 
-console.log("PASS: Native photo reads serialized");
+assert.equal(calls-before,1);
+assert.equal(sharedResults[0],sharedResults[1]);
+assert.equal(sharedResults[1],sharedResults[2]);
+
+console.log("PASS: Duplicate requests coalesced");
 
 mode="mime";
 

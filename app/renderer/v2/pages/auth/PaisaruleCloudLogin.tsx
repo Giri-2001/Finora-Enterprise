@@ -63,14 +63,10 @@ export default function PaisaruleCloudLogin({
   useEffect(() => {
     if (sessionRecovery !== "NONE") return;
 
-    const timer = window.setTimeout(() => {
-      void import("./PaisaruleCloudReception.D521")
-        .catch(() => {
-          // Normal authenticated navigation remains available.
-        });
-    }, 400);
-
-    return () => window.clearTimeout(timer);
+    void import("./PaisaruleCloudReception.D521")
+      .catch(() => {
+        // Normal authenticated navigation remains available.
+      });
   }, [sessionRecovery]);
 
   const loginInFlight = useRef(false);

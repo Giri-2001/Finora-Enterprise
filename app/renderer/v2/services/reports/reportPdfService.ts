@@ -1,3 +1,5 @@
+import { getPaisaruleVerifiedNumberingScope as getReportPrintScope } from "../business/businessContextService";
+import { isNativeCustomerPlatform as isReportNativePlatform } from "../../storage/adapters/paisaruleCloudCustomerTransport.D521";
 // ============================================================
 // FINORA ENTERPRISE OS™
 //
@@ -77,7 +79,7 @@ export interface FinoraPdfShareOptions {
 // CONSTANTS
 // ============================================================
 
-const REPORT_FOLDER = "finora-reports";
+const REPORT_FOLDER = "paisarule-reports";
 
 // PAISARULE_R173_P1_B2
 // Android Owner PDF transport only.
@@ -114,7 +116,9 @@ function notifyPaisarulePdfFailure(
   window.alert(
     action === "save"
       ? "Unable to save the PDF. Please try again."
-      : "Unable to open Android Print. Please try again.",
+      : (isPaisaruleAndroidPdf()
+          ? "Unable to open Android Print. Please try again."
+          : "Unable to open Print. Please try again."),
   );
 }
 
@@ -590,17 +594,102 @@ export async function finalizeAndShareFinoraPdf(
 // PRINT PDF
 // ============================================================
 
+
+type WindowsReportPrintRequest = {
+  binding: string;
+  fileName: string;
+  dataBase64: string;
+};
+
+type WindowsReportPrintBridge = {
+  printPdf(
+    request: WindowsReportPrintRequest
+  ): Promise<PaisarulePdfNativeResult>;
+};
+
+function dispatchWindowsReportPrint(
+  document: jsPDF,
+): void {
+  try {
+    const scope = getReportPrintScope();
+
+    if (
+      !scope ||
+      typeof scope.binding !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(scope.binding)
+    ) {
+      throw new Error("REPORT_PRINT_SCOPE_REQUIRED");
+    }
+
+    const bridge = (
+      window as unknown as {
+        paisaruleNativeReportPrint?: WindowsReportPrintBridge;
+      }
+    ).paisaruleNativeReportPrint;
+
+    if (!bridge || typeof bridge.printPdf !== "function") {
+      throw new Error("REPORT_PRINT_BRIDGE_REQUIRED");
+    }
+
+    const dataBase64 = getPdfBase64(document);
+
+    void bridge.printPdf({
+      binding: scope.binding,
+      fileName: "PAISARULE_Report.pdf",
+      dataBase64,
+    }).then(result => {
+      if (result?.cancelled === true &&
+          result.submitted !== true) {
+        return;
+      }
+
+      if (
+        result?.success !== true ||
+        result.submitted !== true
+      ) {
+        notifyPaisarulePdfFailure("print");
+      }
+    }).catch(() => {
+      notifyPaisarulePdfFailure("print");
+    });
+  } catch {
+    notifyPaisarulePdfFailure("print");
+  }
+}
+
 export function printFinoraPdf(document: jsPDF): void {
+  if (
+    isReportNativePlatform() &&
+    window.location.protocol === "paisarule-app:" &&
+    window.location.hostname === "app"
+  ) {
+    dispatchWindowsReportPrint(document);
+    return;
+  }
+
   // PAISARULE_R173_P1_B2
   // Android uses its native Print Manager.
   if (isPaisaruleAndroidPdf()) {
     try {
+      const scope = getReportPrintScope();
+
+      if (
+        !scope ||
+        typeof scope.binding !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(scope.binding)
+      ) {
+        throw new Error("REPORT_PRINT_SCOPE_REQUIRED");
+      }
+
       const dataBase64 = getPdfBase64(document);
 
-      void paisarulePdfNative.printPdf({
+      const request = {
+        binding: scope.binding,
         fileName: "PAISARULE_Report.pdf",
         dataBase64,
-      }).then((result) => {
+      };
+
+      void paisarulePdfNative.printPdf(request).then((result) => {
         // submitted means print UI accepted the job,
         // not that a physical printer completed it.
         if (

@@ -619,7 +619,7 @@ export async function readWebsiteCloudCustomerFinance(
 
   const loans = await readAccountsCloudLoans();
 
-  const collections = await readApprovedCloudCollections();
+  const collections = await readApprovedCloudCollections(loans);
 
   if (!Array.isArray(loans) || !Array.isArray(collections)) {
     throw Error("CLOUD_FINANCIAL_DATA_UNAVAILABLE");
@@ -681,6 +681,7 @@ export async function readWebsiteCloudCustomerFinance(
 
     return {
       ...identity,
+      financialDataAvailable: true as const,
       totalLoans: summary.totalLoans,
       activeLoans: summary.activeLoans,
       closedLoans: summary.closedLoans,

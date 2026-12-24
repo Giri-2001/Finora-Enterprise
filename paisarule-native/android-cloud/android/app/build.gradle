@@ -7,8 +7,8 @@ android {
         applicationId "com.paisarule.cloud"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 15
-        versionName "1.0.10"
+        versionCode 21
+        versionName "1.1.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -53,3 +53,125 @@ try {
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }
+
+
+// PAISARULE T5-R7E14-G1-E3-C2-D
+// Fail closed when Android runtime adapters are missing or stale.
+
+def paisaruleBridgeAssets =
+    file("src/main/assets/public")
+
+def paisaruleBridgeReference =
+    rootProject.file("../renderer-reference")
+
+def verifyPaisaruleAndroidBridgeAssets =
+    tasks.register("verifyPaisaruleAndroidBridgeAssets") {
+
+    group = "verification"
+
+    description =
+        "Verify exact Android runtime bridge and appearance assets"
+
+    outputs.upToDateWhen { false }
+
+    doLast {
+
+        def bridgeName =
+            "paisarule-android-bridge.R198V57S.js"
+
+        def appearanceName =
+            "paisarule-android-appearance.R198V57SKI.js"
+
+        def sha256 = { File input ->
+
+            if (!input.isFile()) {
+                throw new GradleException(
+                    "PAISARULE required asset missing: " +
+                    input.absolutePath
+                )
+            }
+
+            java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(input.bytes)
+                .encodeHex()
+                .toString()
+        }
+
+        [bridgeName, appearanceName].each { name ->
+
+            def reference =
+                new File(paisaruleBridgeReference, name)
+
+            def embedded =
+                new File(paisaruleBridgeAssets, name)
+
+            if (sha256(reference) != sha256(embedded)) {
+                throw new GradleException(
+                    "PAISARULE stale Android adapter: " + name
+                )
+            }
+        }
+
+        def bridgeTag =
+            '<script src="./' + bridgeName + '"></script>'
+
+        def appearanceTag =
+            '<script src="./' + appearanceName + '"></script>'
+
+        def moduleTag = '<script type="module"'
+
+        ["index.html", "index.paisarule-web.html"].each { name ->
+
+            def entry =
+                new File(paisaruleBridgeAssets, name)
+
+            if (!entry.isFile()) {
+                throw new GradleException(
+                    "PAISARULE Android HTML missing: " + name
+                )
+            }
+
+            def html = entry.getText("UTF-8")
+
+            if (
+                html.count(bridgeTag) != 1 ||
+                html.count(appearanceTag) != 1 ||
+                html.count(moduleTag) != 1
+            ) {
+                throw new GradleException(
+                    "PAISARULE invalid Android adapter count: " +
+                    name
+                )
+            }
+
+            def bridgePosition = html.indexOf(bridgeTag)
+
+            def appearancePosition =
+                html.indexOf(appearanceTag)
+
+            def modulePosition = html.indexOf(moduleTag)
+
+            if (
+                bridgePosition < 0 ||
+                appearancePosition <= bridgePosition ||
+                modulePosition <= appearancePosition
+            ) {
+                throw new GradleException(
+                    "PAISARULE invalid Android startup order: " +
+                    name
+                )
+            }
+        }
+
+        logger.lifecycle(
+            "PASS: PAISARULE Android runtime bridge parity"
+        )
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(verifyPaisaruleAndroidBridgeAssets)
+}
+
+// END PAISARULE T5-R7E14-G1-E3-C2-D

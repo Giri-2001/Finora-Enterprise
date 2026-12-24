@@ -21,7 +21,7 @@ final class CloudBridgeDispatcher {
 
     private CloudSavedAccounts saved;
 
-    private boolean closed;
+    private volatile boolean closed;
 
     CloudBridgeDispatcher(Context context) {
 
@@ -553,6 +553,46 @@ final class CloudBridgeDispatcher {
         return output;
     }
 
+    // TASK5 G1-D3B: private photo-only concurrent dispatch.
+    JSONObject executeParallelCustomerPhoto(JSONObject input) {
+
+        if (Looper.myLooper() == Looper.getMainLooper())
+            return fail("MAIN_THREAD_OPERATION_DENIED");
+
+        if (closed)
+            return fail("BRIDGE_CLOSED");
+
+        try {
+            if (input == null ||
+                input.toString().getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8
+                ).length > 4096 ||
+                !keys(input,"mediaId","binding") ||
+                !(input.opt("mediaId") instanceof String) ||
+                !(input.opt("binding") instanceof String) ||
+                !CloudHttpsTransport.validPhotoId(
+                    text(input,"mediaId")
+                ) ||
+                !text(input,"binding").matches("[a-f0-9]{64}"))
+                return settingsFailure(
+                    400,"IPC_INVALID_ARGUMENTS"
+                );
+
+            JSONObject output = auth.executeCustomerPhoto(
+                text(input,"mediaId"),
+                text(input,"binding")
+            );
+
+            if (closed)
+                return fail("BRIDGE_CLOSED");
+
+            return output;
+
+        } catch (Exception ignored) {
+            return fail("NATIVE_OPERATION_UNAVAILABLE");
+        }
+    }
+
     synchronized JSONObject execute(
         String operation,
         JSONObject input
@@ -843,6 +883,24 @@ final class CloudBridgeDispatcher {
                 }
 
                 // TASK4 - Restricted native Loan dispatch.
+                case "receipt.authorize": {
+                    if (!keys(input,"binding"))
+                        return fail("RECEIPT_ARGUMENTS_DENIED");
+
+                    if (!(input.opt("binding") instanceof String))
+                        return fail("RECEIPT_ARGUMENTS_DENIED");
+
+                    final String expectedBinding =
+                        (String)input.opt("binding");
+
+                    if (!auth.authorizeReceiptOperation(expectedBinding))
+                        return fail("RECEIPT_SESSION_DENIED");
+
+                    return new JSONObject()
+                        .put("success",true)
+                        .put("status","RECEIPT_AUTHORIZED");
+                }
+
                 case "loan.request": {
 
                     if (!keys(input,"operation","rawBody","binding"))
@@ -865,8 +923,27 @@ final class CloudBridgeDispatcher {
                             400,"IPC_INVALID_ARGUMENTS"
                         );
 
-                    final String selected =
+                    final String requested =
                         (String)input.opt("operation");
+
+                    final String selected;
+
+                    switch (requested) {
+                        case "collection-list":
+                            selected = "collections/list";
+                            break;
+                        case "collection-quote":
+                            selected = "collections/quote";
+                            break;
+                        case "collection-save":
+                            selected = "collections/save";
+                            break;
+                        case "collection-recover":
+                            selected = "collections/recover";
+                            break;
+                        default:
+                            selected = requested;
+                    }
 
                     final String rawBody =
                         (String)input.opt("rawBody");
@@ -884,7 +961,9 @@ final class CloudBridgeDispatcher {
                             400,"IPC_INVALID_ARGUMENTS"
                         );
 
-                    if (rawBody.length() > 11206656)
+                    if (rawBody.length() > 11206656 ||
+                        (selected.startsWith("collections/") &&
+                         rawBody.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 32768))
                         return settingsFailure(
                             400,"IPC_INVALID_ARGUMENTS"
                         );

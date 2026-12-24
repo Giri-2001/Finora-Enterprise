@@ -50,6 +50,27 @@ if (!fs.existsSync(
 
 } else {
 
+  let primaryWindow = null;
+  let pendingActivation = false;
+
+  function activatePrimaryWindow() {
+    if (!primaryWindow || primaryWindow.isDestroyed()) {
+      pendingActivation = true;
+      return;
+    }
+
+    pendingActivation = false;
+
+    if (primaryWindow.isMinimized()) {
+      primaryWindow.restore();
+    }
+
+    primaryWindow.show();
+    primaryWindow.focus();
+  }
+
+  app.on("second-instance", activatePrimaryWindow);
+
   app.whenReady().then(async () => {
 
     const client =
@@ -75,18 +96,11 @@ if (!fs.existsSync(
       show:true
     });
 
-    app.on("second-instance",() => {
+    primaryWindow = release.window;
 
-      const win = release.window;
-
-      if (win.isDestroyed()) return;
-
-      if (win.isMinimized()) win.restore();
-
-      win.show();
-
-      win.focus();
-    });
+    if (pendingActivation) {
+      activatePrimaryWindow();
+    }
 
   }).catch((error) => {
 

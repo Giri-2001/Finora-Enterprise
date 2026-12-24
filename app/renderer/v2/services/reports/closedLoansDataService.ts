@@ -52,6 +52,17 @@ import {
 
 import { loadCustomerReportCustomers } from "./customerStatementDataService";
 
+import { isNativeCustomerPlatform as isClosedReportNativePlatform } from "../../storage/adapters/paisaruleCloudCustomerTransport.D521";
+
+import {
+  requireCollectionCloudScope,
+  assertCollectionCloudScope,
+} from "../../storage/adapters/paisaruleCollectionRefresh.D521";
+
+import {
+  readApprovedCloudCollections,
+} from "../collection/collectionDepartmentReader.D521";
+
 // ============================================================
 // TYPES
 // ============================================================
@@ -143,19 +154,61 @@ function safeString(value: unknown): string {
 // ============================================================
 
 export async function buildClosedLoansReport(): Promise<ClosedLoansReport> {
-  if (Boolean(true)) {
-    throw new Error("Closed Loans settlement report requires Cloud Collections integration.");
-  }
+  const collectionScope = requireCollectionCloudScope();
+
+  assertCollectionCloudScope(collectionScope);
 
   // ==========================================================
   // LOAD CLOSED LOANS + CUSTOMERS
   // ==========================================================
 
-  const [closedLoans, customers] = await Promise.all([
-    getClosedReportLoans(),
+  const nativeClosedReport = isClosedReportNativePlatform();
 
-    loadCustomerReportCustomers(),
-  ]);
+  const [closedLoans, customers, approvedCollections] =
+    nativeClosedReport
+      ? await (async () => {
+          const verifiedLoans = await getClosedReportLoans();
+          assertCollectionCloudScope(collectionScope);
+
+          const verifiedCustomers = await loadCustomerReportCustomers();
+          assertCollectionCloudScope(collectionScope);
+
+          const verifiedCollections = await readApprovedCloudCollections();
+          assertCollectionCloudScope(collectionScope);
+
+          return [verifiedLoans, verifiedCustomers, verifiedCollections] as const;
+        })()
+      : await Promise.all([
+          getClosedReportLoans(),
+          loadCustomerReportCustomers(),
+          readApprovedCloudCollections(),
+        ]);
+
+  assertCollectionCloudScope(collectionScope);
+
+  if (
+    !Array.isArray(closedLoans) ||
+    !Array.isArray(customers) ||
+    !Array.isArray(approvedCollections)
+  ) {
+    throw new Error("CLOSED_REPORT_CLOUD_DATA_UNAVAILABLE");
+  }
+
+  const verifiedClosedLoanIds = new Set<string>();
+
+  for (const loan of closedLoans) {
+    const loanId = safeString(loan.id);
+
+    if (
+      !loanId ||
+      verifiedClosedLoanIds.has(loanId) ||
+      safeString(loan.status).toUpperCase() !== "CLOSED"
+    ) {
+      throw new Error("INVALID_CLOSED_REPORT_LOAN");
+    }
+
+    verifiedClosedLoanIds.add(loanId);
+  }
 
   // ==========================================================
   // CUSTOMER LOOKUP
@@ -177,9 +230,67 @@ export async function buildClosedLoansReport(): Promise<ClosedLoansReport> {
   // from Loan Statement / Customer Statement calculations.
   // ==========================================================
 
-  const statements = await Promise.all(
-    closedLoans.map((loan) => buildLoanReportStatement(safeString(loan.id))),
-  );
+  const statements = nativeClosedReport
+    ? await (async () => {
+        const verifiedStatements: Awaited<ReturnType<typeof buildLoanReportStatement>>[] = [];
+
+        for (const loan of closedLoans) {
+          assertCollectionCloudScope(collectionScope);
+
+          const statement = await buildLoanReportStatement(safeString(loan.id));
+
+          assertCollectionCloudScope(collectionScope);
+          verifiedStatements.push(statement);
+        }
+
+        return verifiedStatements;
+      })()
+    : await Promise.all(
+        closedLoans.map((loan) => buildLoanReportStatement(safeString(loan.id))),
+      );
+
+  assertCollectionCloudScope(collectionScope);
+
+  for (let index = 0; index < closedLoans.length; index++) {
+    const loan = closedLoans[index];
+    const statement = statements[index];
+
+    if (
+      !statement ||
+      statement.loanId !== safeString(loan.id) ||
+      statement.customerId !== safeString(loan.customerId) ||
+      safeString(statement.status).toUpperCase() !== "CLOSED"
+    ) {
+      throw new Error("CLOSED_REPORT_STATEMENT_MISMATCH");
+    }
+
+    const financialValues = [
+      statement.principal,
+      statement.totalPayable,
+      statement.totalCollected,
+      statement.totalDiscount,
+      statement.settlementAdjustment,
+      statement.currentOutstanding,
+    ];
+
+    if (
+      financialValues.some(
+        value =>
+          typeof value !== "number" ||
+          !Number.isFinite(value) ||
+          value < 0
+      )
+    ) {
+      throw new Error("INVALID_CLOSED_REPORT_FINANCIAL_DATA");
+    }
+
+    if (
+      !Number.isSafeInteger(statement.collectionCount) ||
+      statement.collectionCount < 0
+    ) {
+      throw new Error("INVALID_CLOSED_REPORT_COLLECTION_COUNT");
+    }
+  }
 
   // ==========================================================
   // BUILD ROWS
@@ -341,6 +452,8 @@ export async function buildClosedLoansReport(): Promise<ClosedLoansReport> {
   // ==========================================================
   // RETURN
   // ==========================================================
+
+  assertCollectionCloudScope(collectionScope);
 
   return {
     loans,

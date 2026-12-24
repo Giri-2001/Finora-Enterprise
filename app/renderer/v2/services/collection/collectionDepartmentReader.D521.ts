@@ -2,7 +2,7 @@ import { loadCollections } from "./collectionService";
 import { enrichCollectionReadMetadata } from "./collectionReadMetadata.D521";
 import { requireCollectionCloudScope, assertCollectionCloudScope } from "../../storage/adapters/paisaruleCollectionRefresh.D521";
 
-export async function readApprovedCloudCollections() {
+export async function readApprovedCustomerFinancialRecords() {
   const scope = requireCollectionCloudScope();
   const records = await loadCollections();
   assertCollectionCloudScope(scope);
@@ -23,7 +23,19 @@ export async function readApprovedCloudCollections() {
     seen.add(row.receiptNumber);
     return true;
   });
-  const enriched = await enrichCollectionReadMetadata(approved);
+
+  assertCollectionCloudScope(scope);
+  return approved;
+}
+
+export async function readApprovedCloudCollections(suppliedLoans?: Parameters<typeof enrichCollectionReadMetadata>[1]) {
+  const scope = requireCollectionCloudScope();
+
+  const approved =
+    await readApprovedCustomerFinancialRecords();
+
+  assertCollectionCloudScope(scope);
+  const enriched = await enrichCollectionReadMetadata(approved, suppliedLoans);
   assertCollectionCloudScope(scope);
   return enriched;
 }

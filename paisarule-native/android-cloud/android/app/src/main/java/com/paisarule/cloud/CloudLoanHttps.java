@@ -122,8 +122,36 @@ final class CloudLoanHttps {
         this.factory=factory;
     }
 
+    private static final String COLLECTION_BASE =
+        "https://native-api.paisarule.com/native/v1/owner/storage/collections/";
+
+    private static final Set<String> COLLECTION_OPERATIONS =
+        new HashSet<String>(Arrays.asList(
+            "collections/list",
+            "collections/quote",
+            "collections/save",
+            "collections/recover"
+        ));
+
+    private static boolean collectionOperation(String operation) {
+        return COLLECTION_OPERATIONS.contains(operation);
+    }
+
+    private static String operationUrl(String operation) {
+        if (collectionOperation(operation)) {
+            return COLLECTION_BASE +
+                operation.substring("collections/".length());
+        }
+
+        if (OPERATIONS.contains(operation)) {
+            return BASE + operation;
+        }
+
+        throw new IllegalArgumentException("INVALID_LOAN_REQUEST");
+    }
+
     static boolean allowed(String operation) {
-        return OPERATIONS.contains(operation);
+        return OPERATIONS.contains(operation) || collectionOperation(operation);
     }
 
     private static boolean hex(String value) {
@@ -329,6 +357,9 @@ final class CloudLoanHttps {
 
     private static int requestLimit(String operation) {
 
+        if (collectionOperation(operation))
+            return 32 * 1024;
+
         if("create".equals(operation))return MAX_REQUEST;
         if("save".equals(operation))return MAX_REQUEST;
         if("reject".equals(operation))return 8192;
@@ -500,10 +531,11 @@ final class CloudLoanHttps {
         }
 
         HttpsURLConnection connection=null;
+        boolean responseReusable = false;
 
         try{
 
-            URL url=new URL(BASE+operation);
+            URL url=new URL(operationUrl(operation));
 
             connection=factory.open(url);
 
@@ -600,6 +632,7 @@ final class CloudLoanHttps {
             if(!same(scope,currentScope.snapshot()))
                 return uncertain();
 
+            responseReusable = status >= 200 && status < 300;
             return new Result(status,response);
 
         }catch(Exception unavailable){
@@ -608,7 +641,7 @@ final class CloudLoanHttps {
 
         }finally{
 
-            if(connection!=null)
+            if(connection!=null && !responseReusable)
                 connection.disconnect();
         }
     }

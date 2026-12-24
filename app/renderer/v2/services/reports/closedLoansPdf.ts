@@ -47,6 +47,7 @@
 import { getBusinessContext } from "../business/businessContextService";
 
 import type { jsPDF } from "jspdf";
+import paisaruleClosedLoansLogoUrl from "../../app/assets/paisarule_official_brand.png";
 
 import { buildClosedLoansReport } from "./closedLoansDataService";
 
@@ -769,6 +770,65 @@ function drawFinalSettlement(
 // BUILD DOCUMENT
 // ============================================================
 
+async function addPaisaruleClosedLoansCenterLogo(
+  document: jsPDF,
+): Promise<void> {
+  const image = new Image();
+  image.src = paisaruleClosedLoansLogoUrl;
+
+  try {
+    await image.decode();
+  } catch {
+    throw new Error("Unable to load PAISARULE Closed Loans logo.");
+  }
+
+  if (!image.naturalWidth || !image.naturalHeight) {
+    throw new Error("PAISARULE Closed Loans logo dimensions invalid.");
+  }
+
+  const canvas = window.document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+
+  const context = canvas.getContext("2d");
+
+  if (!context) {
+    throw new Error("PAISARULE Closed Loans logo canvas unavailable.");
+  }
+
+  // PAISARULE_PDF_LOGO_ROUNDED_CORNERS
+  const paisaruleLogoRadius = Math.min(canvas.width, canvas.height) * 0.12;
+  context.beginPath();
+  context.moveTo(paisaruleLogoRadius, 0);
+  context.lineTo(canvas.width - paisaruleLogoRadius, 0);
+  context.quadraticCurveTo(canvas.width, 0, canvas.width, paisaruleLogoRadius);
+  context.lineTo(canvas.width, canvas.height - paisaruleLogoRadius);
+  context.quadraticCurveTo(canvas.width, canvas.height, canvas.width - paisaruleLogoRadius, canvas.height);
+  context.lineTo(paisaruleLogoRadius, canvas.height);
+  context.quadraticCurveTo(0, canvas.height, 0, canvas.height - paisaruleLogoRadius);
+  context.lineTo(0, paisaruleLogoRadius);
+  context.quadraticCurveTo(0, 0, paisaruleLogoRadius, 0);
+  context.closePath();
+  context.clip();
+  context.drawImage(image, 0, 0, 256, 256);
+
+  const png = canvas.toDataURL("image/png");
+  const pageWidth = document.internal.pageSize.getWidth();
+  // FINORA_C80_B23_C2_C3_PREMIUM_LOGO_SIZE
+  const logoSize = 30;
+
+  document.addImage(
+    png,
+    "PNG",
+    (pageWidth - logoSize) / 2,
+    5,
+    logoSize,
+    logoSize,
+    "PAISARULE_CLOSED_LOANS_CENTER_LOGO",
+    "FAST",
+  );
+}
+
 export async function buildClosedLoansPdf(): Promise<jsPDF> {
   const report = await buildClosedLoansReport();
 
@@ -779,6 +839,8 @@ export async function buildClosedLoansPdf(): Promise<jsPDF> {
 
     subtitle: "Completed Loan Settlement Report",
   });
+
+  await addPaisaruleClosedLoansCenterLogo(document);
 
   let y = CONTENT_START_Y;
 

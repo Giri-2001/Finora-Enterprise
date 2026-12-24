@@ -1,3 +1,5 @@
+
+
 /* ===========================================================
    FINORA ENTERPRISE OS™
 
@@ -41,7 +43,7 @@
    ICONS
 =========================================================== */
 
-import { Download, Printer, Share2 } from "lucide-react";
+import { Download, Printer } from "lucide-react";
 
 /* ===========================================================
    CONSTANTS
@@ -50,7 +52,6 @@ import { Download, Printer, Share2 } from "lucide-react";
 import {
   ACCOUNTS_DOWNLOAD_LABEL,
   ACCOUNTS_PRINT_LABEL,
-  ACCOUNTS_SHARE_LABEL,
 } from "../../../constants/accounts/accounts.constants";
 
 /* ===========================================================
@@ -73,6 +74,7 @@ import {
 =========================================================== */
 
 import "./AccountsHeader.css";
+import "./AccountsDocumentActions.T5.css";
 
 /* ===========================================================
    PROPS
@@ -97,7 +99,6 @@ export interface AccountsDocumentActionsProps {
 export function AccountsDocumentActions({
   onPrint,
   onDownload,
-  onShare,
   isBusy = false,
   disabled = false,
 }: AccountsDocumentActionsProps) {
@@ -131,10 +132,7 @@ export function AccountsDocumentActions({
     actionsDisabled,
   );
 
-  const shareButtonClassName = getAccountsHeaderActionClassName(
-    "SECONDARY",
-    actionsDisabled,
-  );
+
 
   /* =========================================================
      RENDER
@@ -142,7 +140,7 @@ export function AccountsDocumentActions({
 
   return (
     <div
-      className={rootClassName}
+      className={`${rootClassName} paisarule-accounts-two-actions`}
       aria-label="Accounts document actions"
       aria-busy={isBusy}
     >
@@ -202,27 +200,7 @@ export function AccountsDocumentActions({
           SHARE
       ===================================================== */}
 
-      <button
-        type="button"
-        className={shareButtonClassName}
-        onClick={onShare}
-        disabled={actionsDisabled}
-        aria-label={ACCOUNTS_SHARE_LABEL}
-        title={ACCOUNTS_SHARE_LABEL}
-      >
-        <Share2
-          className={joinAccountsHeaderClassNames(
-            ACCOUNTS_HEADER_ACTION_CLASSES.icon,
-            ACCOUNTS_HEADER_ICON_CLASSES.share,
-          )}
-          strokeWidth={1.9}
-          aria-hidden="true"
-        />
 
-        <span className={ACCOUNTS_HEADER_ACTION_CLASSES.label}>
-          {ACCOUNTS_SHARE_LABEL}
-        </span>
-      </button>
     </div>
   );
 }

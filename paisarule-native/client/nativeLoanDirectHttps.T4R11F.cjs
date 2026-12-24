@@ -1,10 +1,33 @@
 "use strict";
 
 const https = require("node:https");
+
+// PAISARULE EXPRESS-3C
+// Reuse authenticated HTTPS transport connections.
+// Authentication headers remain independent per request.
+
+const paisaruleExpressHttpsAgent = new https.Agent({
+    keepAlive: true,
+    keepAliveMsecs: 1000,
+    maxSockets: 4,
+    maxFreeSockets: 2,
+    scheduling: "lifo",
+    rejectUnauthorized: true
+});
 const { Readable } = require("node:stream");
 
 const BASE =
   "https://native-api.paisarule.com/native/v1/owner/storage/loans/draft/";
+
+const COLLECTION_BASE =
+  "https://native-api.paisarule.com/native/v1/owner/storage/collections/";
+
+const collectionOperations = new Set([
+  "list",
+  "quote",
+  "save",
+  "recover"
+]);
 
 const operations = new Set([
   "commit",
@@ -33,8 +56,20 @@ async function nativeDirectLoanFetch(input, init) {
     ? target.href.slice(BASE.length)
     : "";
 
-  if (!operations.has(operation) ||
-      target.href !== BASE + operation ||
+    const collectionName = target.href.startsWith(COLLECTION_BASE)
+    ? target.href.slice(COLLECTION_BASE.length)
+    : "";
+
+  const allowedLoan =
+    operations.has(operation) &&
+    target.href === BASE + operation;
+
+  const allowedCollection =
+    collectionOperations.has(collectionName) &&
+    target.href === COLLECTION_BASE + collectionName;
+
+  if ((!allowedLoan && !allowedCollection) ||
+
       init?.method !== "POST" ||
       init.redirect !== "manual" ||
       init.credentials !== "omit" ||
@@ -80,12 +115,16 @@ async function nativeDirectLoanFetch(input, init) {
     throw Error("INVALID_NATIVE_LOAN_BODY");
   }
 
+    if (allowedCollection && body.length > 32768) {
+    throw Error("COLLECTION_REQUEST_TOO_LARGE");
+  }
+
   return new Promise((resolve, reject) => {
     const request = https.request(
       target,
       {
         method: "POST",
-        agent: false,
+        agent: paisaruleExpressHttpsAgent,
         signal: init.signal,
         rejectUnauthorized: true,
         maxHeaderSize: 16384,

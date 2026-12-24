@@ -783,6 +783,10 @@ contextBridge.exposeInMainWorld("paisaruleNativeCustomers", Object.freeze({
     const binding = args[2];
 
     const allowed = [
+      "collection-list",
+      "collection-quote",
+      "collection-save",
+      "collection-recover",
       "commit",
       "confirmations",
       "create",
@@ -808,7 +812,9 @@ contextBridge.exposeInMainWorld("paisaruleNativeCustomers", Object.freeze({
 
     if (rawBody.length === 0) return denied();
 
-    if (rawBody.length > 11206656) return denied();
+    if (rawBody.length >
+        (operation.startsWith("collection-") ? 32768 : 11206656))
+      return denied();
 
     if (typeof binding !== "string") return denied();
 
@@ -877,5 +883,59 @@ contextBridge.exposeInMainWorld(
             "finora:receipt:copy-png",
             dataUrl
         )
+    })
+);
+
+// PAISARULE TASK5 - restricted Windows report print.
+contextBridge.exposeInMainWorld(
+    "paisaruleNativeReportPrint",
+    Object.freeze({
+        printPdf: (...args) => {
+            const denied = () => Promise.resolve({
+                success: false,
+                submitted: false,
+                status: "IPC_INVALID_ARGUMENTS"
+            });
+
+            if (args.length !== 1) return denied();
+
+            const request = args[0];
+
+            if (!request ||
+                typeof request !== "object" ||
+                Array.isArray(request)) {
+                return denied();
+            }
+
+            const keys = Reflect.ownKeys(request);
+
+            if (keys.length !== 3 ||
+                !keys.includes("binding") ||
+                !keys.includes("fileName") ||
+                !keys.includes("dataBase64")) {
+                return denied();
+            }
+
+            const binding = request.binding;
+            const fileName = request.fileName;
+            const dataBase64 = request.dataBase64;
+
+            if (typeof binding !== "string" ||
+                !/^[a-f0-9]{64}$/.test(binding) ||
+                fileName !== "PAISARULE_Report.pdf" ||
+                typeof dataBase64 !== "string" ||
+                dataBase64.length < 12 ||
+                dataBase64.length > 22369624 ||
+                dataBase64.length % 4 !== 0 ||
+                !dataBase64.startsWith("JVBERi0") ||
+                !/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64)) {
+                return denied();
+            }
+
+            return ipcRenderer.invoke(
+                "paisarule:cloud:report-print",
+                { binding, dataBase64 }
+            );
+        }
     })
 );

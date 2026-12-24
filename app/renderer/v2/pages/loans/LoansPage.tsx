@@ -1,3 +1,4 @@
+import { isNativeCustomerPlatform as isGoldNativePlatform } from "../../storage/adapters/paisaruleCloudCustomerTransport.D521";
 
 import {
   matchesGoldResumeScope,
@@ -571,6 +572,65 @@ export default function LoansPage(_props: {
 
     } catch {
       return false;
+    }
+  }
+
+  function getCloudLoanEntryFailureReason(): string {
+    const prefix = "Verified PAISARULE Owner Cloud session is required.";
+
+    try {
+      if (!cloudStandardLoanMode) {
+        return prefix + " [CLOUD_MODE_REQUIRED]";
+      }
+
+      const scope = getPaisaruleVerifiedNumberingScope();
+
+      if (!scope) {
+        return prefix + " [NUMBERING_SCOPE_REQUIRED]";
+      }
+
+      if (!storageManager.isInitialized()) {
+        return prefix + " [STORAGE_NOT_INITIALIZED]";
+      }
+
+      if (storageManager.getStorageMode() !== StorageMode.CLOUD) {
+        return prefix + " [CLOUD_STORAGE_REQUIRED]";
+      }
+
+      const context = requireBusinessContext();
+      const configuration = storageManager.getConfiguration();
+
+      if (context.dataContext !== "REAL") {
+        return prefix + " [REAL_CONTEXT_REQUIRED]";
+      }
+
+      if (context.ownerId !== scope.ownerId) {
+        return prefix + " [CONTEXT_OWNER_MISMATCH]";
+      }
+
+      if (context.businessId !== scope.businessId) {
+        return prefix + " [CONTEXT_BUSINESS_MISMATCH]";
+      }
+
+      if (context.branchId !== scope.branchId) {
+        return prefix + " [CONTEXT_BRANCH_MISMATCH]";
+      }
+
+      if (configuration.ownerId !== scope.ownerId) {
+        return prefix + " [STORAGE_OWNER_MISMATCH]";
+      }
+
+      if (configuration.businessId !== scope.businessId) {
+        return prefix + " [STORAGE_BUSINESS_MISMATCH]";
+      }
+
+      if (configuration.branchId !== scope.branchId) {
+        return prefix + " [STORAGE_BRANCH_MISMATCH]";
+      }
+
+      return prefix + " [AUTHORIZATION_STATE_CHANGED]";
+    } catch {
+      return prefix + " [CONTEXT_READ_FAILED]";
     }
   }
 
@@ -1829,13 +1889,32 @@ window.removeEventListener(
             }
           }
 
-          const customerOptions =
-            await loadGoldLoanCustomers(true);
-
           assertCurrentScope();
 
-          const storage =
-            await loadVerifiedGoldCloudStorage();
+          // PAISARULE G1-E3-C5E: independent verified reads.
+          const [customerOptions, storage] = await (
+              isGoldNativePlatform()
+                ? (async () => {
+                    assertCurrentScope();
+                    const options = await loadGoldLoanCustomers(true);
+                    assertCurrentScope();
+                    const snapshot = await loadVerifiedGoldCloudStorage();
+                    assertCurrentScope();
+                    return [options, snapshot] as const;
+                  })()
+                : Promise.all([
+                    (async () => {
+                      const options = await loadGoldLoanCustomers(true);
+                      assertCurrentScope();
+                      return options;
+                    })(),
+                    (async () => {
+                      const snapshot = await loadVerifiedGoldCloudStorage();
+                      assertCurrentScope();
+                      return snapshot;
+                    })()
+                  ])
+            );
 
           assertCurrentScope();
 
@@ -2096,7 +2175,7 @@ window.removeEventListener(
     return <Loans
       loanCreateDisabled={cloudStandardLoanMode ? !cloudStandardLoanEntryAllowed : !loanCreateGate?.canEnter}
       loanCreateTitle={
-        cloudStandardLoanMode ? (cloudStandardLoanEntryAllowed ? undefined : "Verified PAISARULE Owner Cloud session is required.") : loanCreateGate?.canEnter
+        cloudStandardLoanMode ? (cloudStandardLoanEntryAllowed ? undefined : getCloudLoanEntryFailureReason()) : loanCreateGate?.canEnter
           ? undefined
           : loanCreateGate?.message ??
             "An ACTIVE PAISARULE subscription is required."
@@ -2111,7 +2190,7 @@ window.removeEventListener(
   return <Loans
       loanCreateDisabled={cloudStandardLoanMode ? !cloudStandardLoanEntryAllowed : !loanCreateGate?.canEnter}
       loanCreateTitle={
-        cloudStandardLoanMode ? (cloudStandardLoanEntryAllowed ? undefined : "Verified PAISARULE Owner Cloud session is required.") : loanCreateGate?.canEnter
+        cloudStandardLoanMode ? (cloudStandardLoanEntryAllowed ? undefined : getCloudLoanEntryFailureReason()) : loanCreateGate?.canEnter
           ? undefined
           : loanCreateGate?.message ??
             "An ACTIVE PAISARULE subscription is required."

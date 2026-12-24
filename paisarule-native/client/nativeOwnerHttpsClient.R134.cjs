@@ -2153,33 +2153,136 @@ function createNativeOwnerHttpsClient({
     }
   }
 
+  // TASK5 G1-D2: bounded, session-bound photo reads only.
+  const customerPhotoConcurrency = 3;
+  let customerPhotoBatch = null;
+  let customerPhotoLogoutPending = false;
+  let customerPhotoLogoutIntent = false;
+
   async function executeCustomerPhoto(mediaId, expectedBinding) {
-    const denied = (error,httpStatus=503) => ({httpStatus,body:{success:false,error}});
-    if (!enabled || !production) return denied("NATIVE_CUSTOMER_PHOTO_DISABLED");
-    if (pending || accountLease !== null) return denied("REQUEST_IN_PROGRESS",409);
-    const initial = vault.snapshot();
-    if (!token || !identity || !initial) return denied("SESSION_REQUIRED",401);
-    if (typeof expectedBinding !== "string" || !/^[a-f0-9]{64}$/.test(expectedBinding) || initial.binding !== expectedBinding) {
+    const denied = (error,httpStatus=503) =>
+      ({httpStatus,body:{success:false,error}});
+
+    if (!enabled || !production)
+      return denied("NATIVE_CUSTOMER_PHOTO_DISABLED");
+
+    if (typeof mediaId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(mediaId))
+      return denied("INVALID_PHOTO_ID",400);
+
+    if (customerPhotoLogoutPending || customerPhotoLogoutIntent)
       return denied("SESSION_INVALID",401);
-    }
+
+    if (accountLease !== null)
+      return denied("REQUEST_IN_PROGRESS",409);
+
+    const initial = vault.snapshot();
+
+    if (!token || !identity || !initial)
+      return denied("SESSION_REQUIRED",401);
+
+    if (typeof expectedBinding !== "string" ||
+        !/^[a-f0-9]{64}$/.test(expectedBinding) ||
+        initial.binding !== expectedBinding)
+      return denied("SESSION_INVALID",401);
+
     const expectedToken = token;
-    const verified = await verifySession();
-    if (verified?.success !== true || token !== expectedToken || !sameScope(initial,verified) || vault.snapshot()?.binding !== initial.binding) {
-      return denied("SESSION_REVALIDATION_REQUIRED",401);
-    }
-    if (pending || accountLease !== null) return denied("REQUEST_IN_PROGRESS",409);
-    pending = true;
-    try {
-      const result = await customerPhotoTransport.execute(mediaId,initial,expectedToken,() => token === expectedToken ? vault.snapshot() : null);
+
+    const currentScope = () => {
       const current = vault.snapshot();
-      if (token !== expectedToken || !sameScope(initial,current) || current?.binding !== initial.binding) {
+
+      return !customerPhotoLogoutPending &&
+        !customerPhotoLogoutIntent &&
+        !batch?.invalidated &&
+        token === expectedToken &&
+        sameScope(initial,current) &&
+        current?.binding === expectedBinding
+          ? current
+          : null;
+    };
+
+    let batch = customerPhotoBatch;
+
+    if (batch) {
+      if (batch.token !== expectedToken ||
+          batch.binding !== expectedBinding ||
+          !sameScope(batch.scope,initial))
         return denied("SESSION_REVALIDATION_REQUIRED",401);
-      }
+
+      if (batch.admitted >= customerPhotoConcurrency)
+        return denied("REQUEST_IN_PROGRESS",409);
+
+    } else {
+
+      if (pending)
+        return denied("REQUEST_IN_PROGRESS",409);
+
+      batch = {
+        token:expectedToken,
+        binding:expectedBinding,
+        scope:initial,
+        count:0, admitted:0, invalidated:false,
+        ownsPending:false,
+        verification:null
+      };
+
+      customerPhotoBatch = batch;
+
+      const selected = batch;
+
+      selected.verification = (async () => {
+        const verified = await verifySession();
+
+        if (verified?.success !== true ||
+            !sameScope(initial,verified) ||
+            !currentScope())
+          return false;
+
+        if (pending || accountLease !== null)
+          return false;
+
+        pending = true;
+        selected.ownsPending = true;
+
+        return true;
+      })();
+    }
+
+    batch.count++; batch.admitted++;
+
+    try {
+      const verified = await batch.verification;
+
+      if (!verified || !currentScope() ||
+          accountLease !== null)
+        return denied("SESSION_REVALIDATION_REQUIRED",401);
+
+      const result = await customerPhotoTransport.execute(
+        mediaId,
+        initial,
+        expectedToken,
+        currentScope
+      );
+
+      if (!currentScope())
+        return denied("SESSION_REVALIDATION_REQUIRED",401);
+
       return result;
+
     } catch {
       return denied("PRIVATE_PHOTO_UNAVAILABLE");
+
     } finally {
-      pending = false;
+      batch.count--;
+
+      if (batch.count === 0 &&
+          customerPhotoBatch === batch) {
+
+        customerPhotoBatch = null;
+
+        if (batch.ownsPending && !customerPhotoLogoutPending)
+          pending = false;
+      }
     }
   }
 
@@ -2189,12 +2292,45 @@ function createNativeOwnerHttpsClient({
       return fail("NATIVE_CLIENT_DISABLED");
     }
 
-    if (pending) {
+    if (customerPhotoLogoutPending ||
+        customerPhotoLogoutIntent) {
+      return fail("REQUEST_IN_PROGRESS");
+    }
+
+    const verifyingBatch = customerPhotoBatch;
+
+    if (pending && verifyingBatch &&
+        !verifyingBatch.ownsPending) {
+
+      customerPhotoLogoutIntent = true;
+      verifyingBatch.invalidated = true;
+
+      try {
+        await verifyingBatch.verification;
+      } catch {
+        // Continue through the original secure logout authority.
+      } finally {
+        customerPhotoLogoutIntent = false;
+      }
+    }
+
+    const photoBatch = customerPhotoBatch;
+
+    if (pending &&
+        (!photoBatch || !photoBatch.ownsPending)) {
       return fail("REQUEST_IN_PROGRESS");
     }
 
     if (!token) {
       return fail("SESSION_REQUIRED");
+    }
+
+    customerPhotoLogoutPending = true;
+
+    if (photoBatch) {
+      photoBatch.invalidated = true;
+      photoBatch.ownsPending = false;
+      customerPhotoBatch = null;
     }
 
     pending = true;
@@ -2221,6 +2357,7 @@ function createNativeOwnerHttpsClient({
       });
 
     } finally {
+      customerPhotoLogoutPending = false;
       pending = false;
     }
   }

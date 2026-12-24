@@ -44,7 +44,11 @@
         "document-preview",
         "document-recovery",
         "document-remove",
-        "document-upload",
+        "collection-list",
+            "collection-quote",
+            "collection-save",
+            "collection-recover",
+            "document-upload",
         "get",
         "history",
         "list",
@@ -56,6 +60,13 @@
     ]);
 
     function loanRequestLimit(operation) {
+
+        if (operation === "collection-list" ||
+            operation === "collection-quote" ||
+            operation === "collection-save" ||
+            operation === "collection-recover")
+            return 32768;
+
 
         if (operation === "document-upload")
             return 11206656;
@@ -91,6 +102,20 @@
         section === "OWNER";
 
     let active = null;
+    const activePhotos = new Map();
+    const MAX_ACTIVE_PHOTOS = 3;
+
+    function activeItems() {
+        return [
+            ...(active ? [active] : []),
+            ...activePhotos.values()
+        ];
+    }
+
+    function isActive(item) {
+        return active === item ||
+            activePhotos.get(item.id) === item;
+    }
     let suspended = false;
     let poisoned = false;
 
@@ -130,13 +155,15 @@
         ).join("");
     }
 
-    function finish(result) {
+    function finish(result, item = active) {
 
-        const item = active;
+        if (!item || !isActive(item)) return;
 
-        if (!item) return;
-
-        active = null;
+        if (active === item) {
+            active = null;
+        } else {
+            activePhotos.delete(item.id);
+        }
 
         clearTimeout(item.timer);
 
@@ -145,6 +172,11 @@
         pump();
     }
 
+    function finishAll(result) {
+        for (const item of activeItems()) {
+            finish(result,item);
+        }
+    }
     function rejectQueue(status) {
 
         while (queue.length) {
@@ -169,8 +201,8 @@
             poisoned = true;
             rejectQueue("NATIVE_CONTEXT_UNAVAILABLE");
 
-            if (active) {
-                active.invalidated = true;
+            for (const item of activeItems()) {
+                item.invalidated = true;
             }
 
             return;
@@ -181,12 +213,28 @@
         // Keep the native in-flight slot occupied
         // until its response or timeout arrives.
 
-        if (
-            active &&
-            boundOperation(active.operation) &&
-            active.binding === binding
-        ) {
-            active.invalidated = true;
+        const revokedPhotos = [];
+
+        for (const item of activeItems()) {
+            if (
+                boundOperation(item.operation) &&
+                item.binding === binding
+            ) {
+                item.invalidated = true;
+
+                if (
+                    item.operation === "customer.photo" &&
+                    activePhotos.get(item.id) === item
+                ) {
+                    revokedPhotos.push(item);
+                }
+            }
+        }
+
+        for (const item of revokedPhotos) {
+            activePhotos.delete(item.id);
+            clearTimeout(item.timer);
+            item.resolve(failure("SESSION_INVALID"));
         }
 
         // Reject only requests belonging to
@@ -211,24 +259,86 @@
         }
     }
 
+    function isLogoutOperation(operation) {
+        return operation === "auth.logout" ||
+            operation === "reception.logout";
+    }
+
+    function invalidatePhotosForLogout() {
+
+        for (const item of activePhotos.values()) {
+            item.invalidated = true;
+            clearTimeout(item.timer);
+            item.resolve(failure("SESSION_INVALID"));
+        }
+
+        activePhotos.clear();
+
+        for (let i = queue.length - 1; i >= 0; i--) {
+            const item = queue[i];
+
+            if (item.operation === "customer.photo") {
+                queue.splice(i,1);
+                item.invalidated = true;
+                item.input = null;
+                item.resolve(failure("SESSION_INVALID"));
+            }
+        }
+    }
+
     function pump() {
 
-        if (
-            suspended ||
-            poisoned ||
-            active ||
-            !queue.length
-        ) {
+        if (suspended || poisoned || active ||
+            !queue.length) return;
+
+        const logoutIndex = queue.findIndex(
+            item => isLogoutOperation(item.operation)
+        );
+
+        if (logoutIndex >= 0) {
+
+            active = queue.splice(logoutIndex,1)[0];
+
+            invalidatePhotosForLogout();
+
+            // Reject previously queued work rather than
+            // replay it against a changing Owner session.
+            rejectQueue("SESSION_INVALID");
+
+            dispatch(active);
             return;
         }
 
+        const next = queue[0];
+
+        if (next.operation === "customer.photo") {
+
+            if (activePhotos.size >= MAX_ACTIVE_PHOTOS)
+                return;
+
+            const item = queue.shift();
+
+            activePhotos.set(item.id,item);
+
+            dispatch(item);
+
+            pump();
+
+            return;
+        }
+
+        if (activePhotos.size > 0) return;
+
         active = queue.shift();
 
-        const item = active;
+        dispatch(active);
+    }
+
+    function dispatch(item) {
 
         item.timer = setTimeout(() => {
 
-            if (active !== item) return;
+            if (!isActive(item)) return;
 
             // A timed-out native mutation might
             // still complete. Never retry it blindly.
@@ -238,7 +348,7 @@
             rejectQueue("NATIVE_CONTEXT_UNAVAILABLE");
 
             finish(
-                failure("NATIVE_REQUEST_TIMEOUT")
+                failure("NATIVE_REQUEST_TIMEOUT"),item
             );
 
         }, item.operation === "loan.request"
@@ -286,7 +396,7 @@
                 ) {
 
                     finish(
-                        failure("REQUEST_BODY_TOO_LARGE")
+                        failure("REQUEST_BODY_TOO_LARGE"),item
                     );
 
                     return;
@@ -299,7 +409,7 @@
                     writeMessageLimit) {
 
                     finish(
-                        failure("REQUEST_BODY_TOO_LARGE")
+                        failure("REQUEST_BODY_TOO_LARGE"),item
                     );
 
                     return;
@@ -313,7 +423,7 @@
             item.input = null;
 
             finish(
-                failure("NATIVE_OPERATION_UNAVAILABLE")
+                failure("NATIVE_OPERATION_UNAVAILABLE"),item
             );
         }
     }
@@ -340,7 +450,24 @@
             );
         }
 
-        if (queue.length >= MAX_QUEUE) {
+        const logoutPending =
+            (active && isLogoutOperation(active.operation)) ||
+            queue.some(item => isLogoutOperation(item.operation));
+
+        if (logoutPending) {
+            return Promise.resolve(
+                failure(
+                    isLogoutOperation(operation)
+                        ? "REQUEST_IN_PROGRESS"
+                        : "SESSION_INVALID"
+                )
+            );
+        }
+
+        if (
+            queue.length >= MAX_QUEUE &&
+            !isLogoutOperation(operation)
+        ) {
 
             return Promise.resolve(
                 failure("REQUEST_IN_PROGRESS")
@@ -467,6 +594,9 @@
 
     native.onmessage = message => {
 
+        const responseAuthority =
+            active || activePhotos.values().next().value;
+
         let data;
 
         try {
@@ -474,22 +604,22 @@
             if (
                 typeof message.data !== "string" ||
                 message.data.length > (
-                    active && active.operation === "loan.request"
+                    responseAuthority && responseAuthority.operation === "loan.request"
                         ? 11206656 * 2 + 16384
                         :
-                    active && active.operation === "customer.photo"
+                    responseAuthority && responseAuthority.operation === "customer.photo"
                         ? SETTINGS_PHOTO_RESPONSE + 4096
-                        : active && active.operation === "customer.write"
+                        : responseAuthority && responseAuthority.operation === "customer.write"
                         ? 8 * 1024 * 1024 + 8192
-                        : active && active.operation === "customer.read"
+                        : responseAuthority && responseAuthority.operation === "customer.read"
                         ? 8 * 1024 * 1024 + 8192
-                        : active && settingsOperation(active.operation)
+                        : responseAuthority && settingsOperation(responseAuthority.operation)
                         ? (
-                            active.section === "GOLD_CUSTODY"
+                            responseAuthority.section === "GOLD_CUSTODY"
                                 ? 8 * 1024 * 1024 + 8192
-                                : active.section === "GOLD_STORAGE"
+                                : responseAuthority.section === "GOLD_STORAGE"
                                     ? 1024 * 1024 + 8192
-                                    : photoSection(active.section)
+                                    : photoSection(responseAuthority.section)
                                         ? SETTINGS_PHOTO_RESPONSE + 4096
                                         : 262144
                           )
@@ -506,10 +636,15 @@
             return;
         }
 
+        const matched =
+            active && data?.id === active.id
+                ? active
+                : activePhotos.get(data?.id);
+
         if (
             data?.type === "response" &&
-            active &&
-            data.id === active.id &&
+            matched &&
+            data.id === matched.id &&
             data.result &&
             typeof data.result === "object" &&
             !Array.isArray(data.result)
@@ -517,11 +652,11 @@
 
             // Larger responses are accepted only for
             // the matching active Settings request.
-            finish(
-                active.invalidated
-                    ? failure("SESSION_INVALID")
-                    : data.result
-            );
+            const result = matched.invalidated
+                ? failure("SESSION_INVALID")
+                : data.result;
+
+            finish(result, matched);
 
             return;
         }
@@ -1265,7 +1400,7 @@
 
                 rejectQueue("NATIVE_CONTEXT_UNAVAILABLE");
 
-                if (active) {
+                if (activeItems().length) {
 
                     // Native may discard the response
                     // after a lifecycle generation change.
@@ -1274,7 +1409,7 @@
                     reloadOnResume = true;
                     poisoned = true;
 
-                    finish(
+                    finishAll(
                         failure("NATIVE_CONTEXT_CHANGED")
                     );
                 }
@@ -1307,9 +1442,8 @@
 
         rejectQueue("NATIVE_CONTEXT_CHANGED");
 
-        if (active) {
-
-            finish(
+        if (activeItems().length) {
+            finishAll(
                 failure("NATIVE_CONTEXT_CHANGED")
             );
         }

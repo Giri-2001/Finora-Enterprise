@@ -5,6 +5,26 @@ const {createHash}=require("node:crypto");
 const BASE=
  "https://native-api.paisarule.com/native/v1/owner/storage/loans/draft/";
 
+const COLLECTION_BASE =
+ "https://native-api.paisarule.com/native/v1/owner/storage/collections/";
+
+const COLLECTION_OPERATIONS = Object.freeze([
+ "collection-list",
+ "collection-quote",
+ "collection-save",
+ "collection-recover"
+]);
+
+function collectionOperation(operation) {
+ return COLLECTION_OPERATIONS.includes(operation);
+}
+
+function nativeOperationUrl(operation) {
+ return collectionOperation(operation)
+  ? COLLECTION_BASE + operation.slice("collection-".length)
+  : BASE + operation;
+}
+
 const SHA=/^[a-f0-9]{64}$/;
 
 const UUID=
@@ -162,6 +182,8 @@ function denied(error,httpStatus=503){
 
 function requestLimit(operation){
 
+ if(collectionOperation(operation))return 32768;
+
  if(operation==="create")return MAX_REQUEST_BYTES;
  if(operation==="save")return MAX_REQUEST_BYTES;
  if(operation==="reject")return 8192;
@@ -191,7 +213,7 @@ function prepareLoanRequest(
  bearer
 ){
 
- if(!OPERATIONS.includes(operation)){
+ if(!OPERATIONS.includes(operation) && !collectionOperation(operation)){
   throw Error("LOAN_ROUTE_DENIED");
  }
 
@@ -397,7 +419,7 @@ function createNativeLoanHttps({
       ? require("./nativeLoanDirectHttps.T4R11F.cjs").nativeDirectLoanFetch
       : fetchImpl
    )(
-    BASE+operation,
+    nativeOperationUrl(operation),
     {
      method:"POST",
      headers:{
