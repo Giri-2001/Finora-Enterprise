@@ -309,6 +309,36 @@
             return;
         }
 
+        // F8-G3-B3: defer queued photo reads for an
+        // authenticated portfolio read of the same binding.
+        // Never overtake another non-photo operation.
+        {
+            const firstNonPhoto = queue.findIndex(
+                item => item.operation !== "customer.photo"
+            );
+
+            if (firstNonPhoto > 0) {
+                const portfolio = queue[firstNonPhoto];
+
+                if (
+                    portfolio.operation === "loan.request" &&
+                    portfolio.input &&
+                    portfolio.input.operation === "portfolio" &&
+                    /^[a-f0-9]{64}$/.test(portfolio.binding) &&
+                    !revokedBindings.has(portfolio.binding) &&
+                    queue.slice(0, firstNonPhoto).every(
+                        item =>
+                            item.operation === "customer.photo" &&
+                            item.binding === portfolio.binding &&
+                            !item.invalidated
+                    )
+                ) {
+                    queue.splice(firstNonPhoto, 1);
+                    queue.unshift(portfolio);
+                }
+            }
+        }
+
         const next = queue[0];
 
         if (next.operation === "customer.photo") {

@@ -1430,7 +1430,7 @@ export async function printCustomerStatementPdf(
 
   addFinoraPdfFooters(document);
 
-  printFinoraPdf(document);
+  await printFinoraPdf(document);
 }
 
 // ============================================================

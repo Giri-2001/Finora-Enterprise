@@ -510,7 +510,7 @@ export async function printCustomerClosedLoanNocPdf(
   loanId: string,
 ): Promise<void> {
   const result = await buildCustomerClosedLoanNocPdf(customerId, loanId);
-  printFinoraPdf(result.document);
+  await printFinoraPdf(result.document);
 }
 
 export async function shareCustomerClosedLoanNocPdf(

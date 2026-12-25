@@ -1410,7 +1410,7 @@ const [receiptWorkspaceOpen, setReceiptWorkspaceOpen] = useState(() =>
                         requireCollectionCloudScope();
 
                       const latestRecords =
-                        await loadCollections();
+                        await (androidReceiptProcessing ? readReceiptIdentityF8(() => loadCollections(), true) : loadCollections());
 
                       assertCollectionCloudScope(receiptScope);
 
@@ -3241,6 +3241,53 @@ async function finoraR161CreateReceiptImage(
   dataUrl: string;
   filename: string;
 }> {
+    const receiptBridgeF8 = (
+        window as unknown as {
+            Capacitor?: {
+                isNativePlatform?: () => boolean;
+                getPlatform?: () => string;
+            };
+        }
+    ).Capacitor;
+
+    const receiptAndroidF8 = Boolean(
+        receiptBridgeF8?.isNativePlatform?.() &&
+        receiptBridgeF8?.getPlatform?.() === "android"
+    );
+
+    if (receiptAndroidF8) {
+        await new Promise<void>((resolve) => {
+            let settled = false;
+            let frameOne = 0;
+            let frameTwo = 0;
+
+            const finish = (): void => {
+                if (settled) return;
+                settled = true;
+
+                window.clearTimeout(timer);
+
+                if (frameOne) {
+                    window.cancelAnimationFrame(frameOne);
+                }
+
+                if (frameTwo) {
+                    window.cancelAnimationFrame(frameTwo);
+                }
+
+                resolve();
+            };
+
+            const timer = window.setTimeout(finish, 150);
+
+            frameOne = window.requestAnimationFrame(() => {
+                if (settled) return;
+
+                frameTwo = window.requestAnimationFrame(finish);
+            });
+        });
+    }
+
   // FINORA_R164_FOUR_ROW_PNG
   // All historical values come from the saved Collection record.
   // Never use the current Loan schedule for an old receipt.
@@ -3324,7 +3371,7 @@ async function finoraR161CreateReceiptImage(
 
   if (receiptScope && receiptScopeMatches) {
     const serverIdentity =
-      await loadFinoraServerSettingsIdentity(receiptScope);
+      await (receiptAndroidF8 ? readReceiptIdentityF8(() => loadFinoraServerSettingsIdentity(receiptScope), true) : loadFinoraServerSettingsIdentity(receiptScope));
 
     if (serverIdentity.success) {
       receiptBusinessName =
@@ -4001,7 +4048,46 @@ async function finoraR161CreateReceiptImage(
 
   ctx.restore();
 
-  const blob = await new Promise<Blob>(
+  const blob = await (receiptAndroidF8 ? new Promise<Blob>((resolve, reject) => {
+    let settled = false;
+
+    const finish = (error?: Error, value?: Blob): void => {
+        if (settled) return;
+
+        settled = true;
+        window.clearTimeout(timer);
+
+        if (error) {
+            reject(error);
+            return;
+        }
+
+        resolve(value as Blob);
+    };
+
+    const timer = window.setTimeout(() => {
+        finish(new Error("ANDROID_RECEIPT_ENCODING_TIMEOUT"));
+    }, 20000);
+
+    try {
+        canvas.toBlob((value) => {
+            if (settled) return;
+
+            if (
+                !value ||
+                value.size === 0 ||
+                value.type !== "image/png"
+            ) {
+                finish(new Error("ANDROID_RECEIPT_ENCODING_INVALID"));
+                return;
+            }
+
+            finish(undefined, value);
+        }, "image/png");
+    } catch {
+        finish(new Error("ANDROID_RECEIPT_ENCODING_FAILED"));
+    }
+}) : new Promise<Blob>(
     (resolve, reject) => {
       canvas.toBlob(
         (result) => {
@@ -4014,7 +4100,7 @@ async function finoraR161CreateReceiptImage(
         "image/png",
       );
     },
-  );
+  ));
 
   const filename =
     "PAISARULE_" +
@@ -4024,7 +4110,139 @@ async function finoraR161CreateReceiptImage(
 
   return {
     blob,
-    dataUrl: canvas.toDataURL("image/png"),
+    dataUrl: (await (async (): Promise<string> => {
+          const bridge = (
+            window as unknown as {
+              Capacitor?: {
+                isNativePlatform?: () => boolean;
+                getPlatform?: () => string;
+              };
+            }
+          ).Capacitor;
+
+          const android = Boolean(
+            bridge?.isNativePlatform?.() &&
+            bridge?.getPlatform?.() === "android"
+          );
+
+          if (!android) {
+            return canvas.toDataURL("image/png");
+          }
+
+          if (blob.type !== "image/png" || blob.size === 0) {
+            throw new Error("ANDROID_RECEIPT_PNG_INVALID");
+          }
+
+          return await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+
+            let settled = false;
+
+            const finish = (
+              error?: Error,
+              value?: string
+            ): void => {
+              if (settled) return;
+              settled = true;
+
+              window.clearTimeout(timer);
+
+              reader.onload = null;
+              reader.onerror = null;
+              reader.onabort = null;
+
+              if (error) reject(error);
+              else resolve(value as string);
+            };
+
+            const timer = window.setTimeout(() => {
+              finish(new Error("ANDROID_RECEIPT_PNG_TIMEOUT"));
+
+              if (reader.readyState === 1) {
+                try {
+                  reader.abort();
+                } catch {
+                  // Reader already settled.
+                }
+              }
+            }, 15000);
+
+            reader.onload = () => {
+              const value = reader.result;
+
+              if (
+                typeof value !== "string" ||
+                !value.startsWith("data:image/png;base64,") ||
+                value.length <= 22
+              ) {
+                finish(new Error("ANDROID_RECEIPT_PNG_INVALID"));
+                return;
+              }
+
+              finish(undefined, value);
+            };
+
+            reader.onerror = () => {
+              finish(new Error("ANDROID_RECEIPT_PNG_READ_FAILED"));
+            };
+
+            reader.onabort = () => {
+              finish(new Error("ANDROID_RECEIPT_PNG_READ_ABORTED"));
+            };
+
+            try {
+              reader.readAsDataURL(blob);
+            } catch {
+              finish(new Error("ANDROID_RECEIPT_PNG_READ_FAILED"));
+            }
+          });
+        })()),
     filename,
   };
+}
+
+
+async function readReceiptIdentityF8<T>(
+    read: () => Promise<T>,
+    isAndroid: boolean
+): Promise<T> {
+    if (!isAndroid) {
+        return await read();
+    }
+
+    return await new Promise<T>((resolve, reject) => {
+        let settled = false;
+
+        const finish = (
+            ok: boolean,
+            value: unknown
+        ): void => {
+            if (settled) return;
+
+            settled = true;
+            window.clearTimeout(timer);
+
+            if (ok) {
+                resolve(value as T);
+            } else {
+                reject(value);
+            }
+        };
+
+        const timer = window.setTimeout(() => {
+            finish(
+                false,
+                new Error("ANDROID_RECEIPT_IDENTITY_READ_TIMEOUT")
+            );
+        }, 15000);
+
+        try {
+            Promise.resolve(read()).then(
+                value => finish(true, value),
+                error => finish(false, error)
+            );
+        } catch (error) {
+            finish(false, error);
+        }
+    });
 }

@@ -86,7 +86,9 @@ function isNativeFinancialRead(operation: string): boolean {
     return (
         operation === "list" ||
         operation === "portfolio" ||
-        operation === "collection-list"
+        operation === "collection-list" ||
+        operation === "document-download" ||
+        operation === "document-preview"
     );
 }
 
@@ -94,7 +96,7 @@ export function createNativeLoanFetch(
     dependencies: Dependencies
 ): typeof fetch {
 
-    return async function nativeLoanFetch(
+    const executeNativeLoanFetch = async function nativeLoanFetch(
         input: RequestInfo | URL,
         init?: RequestInit
     ): Promise<Response> {
@@ -378,5 +380,85 @@ export function createNativeLoanFetch(
             }
 
         }
+    };
+
+    // F8-G3-B6: caller cancellation does not release
+    // the underlying authenticated native read lock.
+    return function nativeLoanFetch(
+        input: RequestInfo | URL,
+        init?: RequestInit
+    ): Promise<Response> {
+        const platform = (
+            globalThis as unknown as {
+                Capacitor?: {
+                    isNativePlatform?: () => boolean;
+                    getPlatform?: () => string;
+                };
+            }
+        ).Capacitor;
+
+        const android =
+            platform?.isNativePlatform?.() === true &&
+            platform?.getPlatform?.() === "android";
+
+        if (
+            !android ||
+            typeof input !== "string" ||
+            input !== PREFIX + "portfolio" ||
+            !init?.signal ||
+            init.signal.aborted
+        ) {
+            return executeNativeLoanFetch(input,init);
+        }
+
+        const signal = init.signal;
+
+        return new Promise<Response>((resolve,reject) => {
+            let settled = false;
+
+            const cleanup = () => {
+                signal.removeEventListener("abort",onAbort);
+            };
+
+            const complete = (response: Response) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                resolve(response);
+            };
+
+            const fail = (error: unknown) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                reject(error);
+            };
+
+            const onAbort = () => {
+                complete(unavailable());
+            };
+
+            signal.addEventListener("abort",onAbort,{once:true});
+
+            if (signal.aborted) {
+                onAbort();
+                return;
+            }
+
+            // Keep observing the original execution even
+            // after the caller has received cancellation.
+            // Its existing finally block owns the read lock.
+            executeNativeLoanFetch(input,init).then(
+                response => {
+                    if (signal.aborted) {
+                        onAbort();
+                        return;
+                    }
+
+                    complete(response);
+                },
+                fail
+            );
+        });
     };
 }

@@ -1173,7 +1173,7 @@ export async function printLoanStatementPdf(loanId: string): Promise<void> {
 
   addFinoraPdfFooters(document);
 
-  printFinoraPdf(document);
+  await printFinoraPdf(document);
 }
 
 // ============================================================

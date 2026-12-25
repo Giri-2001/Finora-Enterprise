@@ -554,8 +554,260 @@ function mountNativeCloudMain({
   let verificationTail = Promise.resolve();
   let verificationEpoch = 0;
   let reportPrintPending = false;
+  let reportClipboardPending = false;
+  let originalDocumentSavePending = false;
 
   async function run(event, channel, args) {
+    // PAISARULE F8 - authenticated Report PNG Clipboard.
+    if (channel === "paisarule:cloud:report-copy-png") {
+      const sender = {
+        sender: event.sender,
+        senderFrame: event.senderFrame,
+        generation
+      };
+
+      const denied = errorCode => ({
+        ok: false,
+        errorCode
+      });
+
+      if (
+        process.platform !== "win32" ||
+        !trusted(sender) ||
+        args.length !== 1
+      ) {
+        return denied("IPC_SENDER_OR_ARGUMENT_DENIED");
+      }
+
+      if (reportClipboardPending) {
+        return denied("REQUEST_IN_PROGRESS");
+      }
+
+      reportClipboardPending = true;
+      const epoch = verificationEpoch;
+
+      try {
+        const {
+          createReportClipboardAuthority
+        } = require("./nativeReportClipboardAuthority.F8.cjs");
+
+        const {
+          createPrintSessionVerifier
+        } = require("./nativeReportPrintSession.T5.cjs");
+
+        const decoder =
+          require("./nativeReportClipboard.F8.cjs");
+
+        const electron = require("electron");
+
+        const isCurrentSender = () =>
+          trusted(sender) &&
+          verificationEpoch === epoch &&
+          !logoutQueued &&
+          activeChannel !== AUTH.LOGIN &&
+          activeChannel !== AUTH.LOGOUT;
+
+        const getBinding = () => monitoredBinding;
+        const getGeneration = () => generation;
+
+        const verifyOwnerSession =
+          createPrintSessionVerifier(
+            {
+              verifySession: () =>
+                run(event, AUTH.VERIFY, [])
+            },
+            getBinding,
+            getGeneration
+          );
+
+        const authority =
+          createReportClipboardAuthority({
+            isCurrentSender,
+            getCurrentBinding: getBinding,
+            getGeneration,
+            verifyOwnerSession,
+
+            dispatchClipboard: (dataUrl, isCurrent) =>
+              decoder.copyReportPng(
+                dataUrl,
+                electron,
+                isCurrent
+              )
+          });
+
+        const copied = await authority(args[0]);
+
+        if (copied?.ok !== true) {
+          return copied;
+        }
+
+        if (!isCurrentSender() ||
+            getBinding() !== args[0].binding) {
+          return denied("REPORT_CLIPBOARD_SCOPE_CHANGED");
+        }
+
+        try {
+          await electron.shell.openExternal(
+            "https://web.whatsapp.com/"
+          );
+        } catch {
+          return {
+            ok: false,
+            errorCode: "REPORT_WHATSAPP_OPEN_FAILED",
+            copied: true
+          };
+        }
+
+        if (!isCurrentSender() ||
+            getBinding() !== args[0].binding) {
+          return denied("REPORT_CLIPBOARD_SCOPE_CHANGED");
+        }
+
+        return { ok: true, copied: true, opened: true };
+
+      } catch {
+        return denied("REPORT_CLIPBOARD_FAILED");
+      } finally {
+        reportClipboardPending = false;
+      }
+    }
+
+
+
+    // PAISARULE F8-D2-E3-B
+    if (channel === "paisarule:cloud:original-document-save") {
+      const sender = {
+        sender: event.sender,
+        senderFrame: event.senderFrame,
+        generation
+      };
+
+      const denied = errorCode => ({
+        success: false,
+        cancelled: false,
+        errorCode
+      });
+
+      if (process.platform !== "win32" ||
+          !trusted(sender) || args.length !== 1) {
+        return denied("SAVE_SENDER_OR_ARGUMENT_DENIED");
+      }
+
+      if (originalDocumentSavePending) {
+        return denied("SAVE_REQUEST_IN_PROGRESS");
+      }
+
+      originalDocumentSavePending = true;
+      const epoch = verificationEpoch;
+
+      try {
+        const {
+          createOriginalDocumentSaveAuthority
+        } = require("./nativeOriginalDocumentSave.F8.cjs");
+
+        const {
+          createPrintSessionVerifier
+        } = require("./nativeReportPrintSession.T5.cjs");
+
+        const isCurrentSender = () =>
+          trusted(sender) &&
+          verificationEpoch === epoch &&
+          !logoutQueued &&
+          activeChannel !== AUTH.LOGIN &&
+          activeChannel !== AUTH.LOGOUT;
+
+        const getBinding = () => monitoredBinding;
+        const getGeneration = () => generation;
+
+        const verifyOwnerSession =
+          createPrintSessionVerifier(
+            {
+              verifySession: () =>
+                run(event, AUTH.VERIFY, [])
+            },
+            getBinding,
+            getGeneration
+          );
+
+        const authority =
+          createOriginalDocumentSaveAuthority({
+            isCurrentSender,
+            getCurrentBinding: getBinding,
+            getGeneration,
+            verifyOwnerSession,
+
+            chooseFile: async ({fileName, extension}) => {
+              const {dialog, BrowserWindow} =
+                require("electron");
+
+              const parent =
+                BrowserWindow.fromWebContents(webContents);
+
+              if (!parent || parent.isDestroyed() ||
+                  !isCurrentSender()) {
+                throw Error("SAVE_WINDOW_UNAVAILABLE");
+              }
+
+              return dialog.showSaveDialog(parent, {
+                title: "Save Original Document",
+                defaultPath: fileName,
+                filters: [{
+                  name: "Original Document",
+                  extensions: [extension.slice(1)]
+                }]
+              });
+            },
+
+            writeNewFile: (destination, bytes, isCurrent) => {
+              const fs = require("node:fs");
+
+              if (!isCurrent()) {
+                throw Error("SAVE_SESSION_CHANGED");
+              }
+
+              // Exclusive creation: never overwrite a file.
+              let descriptor;
+              let created = false;
+
+              try {
+                descriptor = fs.openSync(destination, "wx");
+                created = true;
+
+                fs.writeFileSync(descriptor, bytes);
+                fs.fsyncSync(descriptor);
+
+                const size = fs.fstatSync(descriptor).size;
+
+                if (size !== bytes.length) {
+                  throw Error("SAVE_SIZE_MISMATCH");
+                }
+
+                fs.closeSync(descriptor);
+                descriptor = undefined;
+
+                return size;
+              } catch (error) {
+                if (descriptor !== undefined) {
+                  try { fs.closeSync(descriptor); } catch {}
+                }
+
+                if (created) {
+                  try { fs.unlinkSync(destination); } catch {}
+                }
+
+                throw error;
+              }
+            }
+          });
+
+        return await authority.execute(args[0]);
+
+      } catch {
+        return denied("ORIGINAL_DOCUMENT_SAVE_FAILED");
+      } finally {
+        originalDocumentSavePending = false;
+      }
+    }
 
     // PAISARULE T5-R7E8C5B-3A
     if (channel === "paisarule:cloud:report-print") {
@@ -793,50 +1045,109 @@ function mountNativeCloudMain({
 
               viewer.show();
 
+              // F8-E2-B2: Verify the live viewer before dispatch.
+              const contents = viewer.webContents;
+
+              if (
+                viewer.isDestroyed() ||
+                contents.isDestroyed() ||
+                contents.isLoading() ||
+                !isCurrent()
+              ) {
+                return denied();
+              }
+
+              if (!await authorize()) {
+                return denied();
+              }
+
+              if (
+                viewer.isDestroyed() ||
+                contents.isDestroyed() ||
+                contents.isLoading() ||
+                !isCurrent()
+              ) {
+                return denied();
+              }
+
               return await new Promise(resolve => {
                 let settled = false;
 
                 const finish = value => {
                   if (settled) return;
                   settled = true;
+
+                  viewer.removeListener("closed", onClosed);
+                  contents.removeListener(
+                    "render-process-gone", onGone
+                  );
+                  contents.removeListener(
+                    "destroyed", onGone
+                  );
+
                   resolve(value);
                 };
 
-                viewer.once("closed", () => {
+                const onClosed = () => {
                   finish({
                     success: false,
                     submitted: false,
-                    cancelled: true
+                    cancelled: isCurrent() === true
                   });
-                });
+                };
 
-                viewer.webContents.print(
-                  {
-                    silent: false,
-                    printBackground: true
-                  },
-                  (success, failureReason) => {
-                    const submitted = success === true;
+                const onGone = () => {
+                  finish({
+                    success: false,
+                    submitted: false,
+                    cancelled: false
+                  });
+                };
 
-                    const cancelled =
-                      !submitted &&
-                      typeof failureReason === "string" &&
-                      /^(print job canceled|print job cancelled|cancelled|canceled)$/i
-                        .test(failureReason.trim());
+                viewer.once("closed", onClosed);
+                contents.once("render-process-gone", onGone);
+                contents.once("destroyed", onGone);
 
-                    if (!submitted && !cancelled) {
-                      console.warn(
-                        "PAISARULE_PRINT_SUBMISSION_FAILED"
-                      );
-                    }
-
-                    finish({
-                      success: submitted,
-                      submitted,
-                      cancelled
-                    });
+                try {
+                  if (
+                    viewer.isDestroyed() ||
+                    contents.isDestroyed() ||
+                    !isCurrent()
+                  ) {
+                    finish(denied());
+                    return;
                   }
-                );
+
+                  contents.print(
+                    {
+                      silent: false,
+                      printBackground: true
+                    },
+                    (success, failureReason) => {
+                      const submitted = success === true;
+
+                      const cancelled =
+                        !submitted &&
+                        typeof failureReason === "string" &&
+                        /^(print job canceled|print job cancelled|cancelled|canceled)$/i
+                          .test(failureReason.trim());
+
+                      if (!submitted && !cancelled) {
+                        console.warn(
+                          "PAISARULE_PRINT_SUBMISSION_FAILED"
+                        );
+                      }
+
+                      finish({
+                        success: submitted,
+                        submitted,
+                        cancelled
+                      });
+                    }
+                  );
+                } catch {
+                  finish(denied());
+                }
               });
 
             } finally {
@@ -2095,6 +2406,8 @@ function mountNativeCloudMain({
       "finora:receipt:save-pictures-png",
       "finora:receipt:copy-png",
       "paisarule:cloud:report-print",
+      "paisarule:cloud:report-copy-png",
+      "paisarule:cloud:original-document-save",
       ...Object.values(SAVED),
 
       CHANNELS.SEND,

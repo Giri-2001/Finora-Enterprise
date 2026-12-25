@@ -328,21 +328,15 @@ if (
                     "report-share-binding"
                 );
 
-                output = replaceExact(
-                    output,
-                    /const dataBase64 = getPdfBase64\(document\);(?=\s*void paisarulePdfNative\.savePdfAs\()/g,
-                    "const nativePdfScope = nativeReceiptScope();\n      const dataBase64 = getPdfBase64(document);",
-                    1,
-                    "report-save-scope"
-                );
+                // Android Save binding is owned by reportPdfService.ts.
+                // Fail closed if its verified guard or dispatch changes.
+                const verifiedReportSaveBoundary = "const scope = getReportPrintScope();\n\n      if (\n        !scope ||\n        typeof scope.binding !== \"string\" ||\n        !/^[a-f0-9]{64}$/i.test(scope.binding)\n      ) {\n        throw new Error(\"REPORT_SAVE_SCOPE_REQUIRED\");\n      }\n\n      void paisarulePdfNative.savePdfAs({\n        binding: scope.binding,\n        fileName: safeFileName,\n        dataBase64,\n      })";
 
-                output = replaceExact(
-                    output,
-                    /paisarulePdfNative\.savePdfAs\(\s*(\{\s*fileName:\s*safeFileName,\s*dataBase64,\s*\})\s*\)/g,
-                    "paisarulePdfNative.savePdfAs(nativeReceiptArguments(nativePdfScope, $1))",
-                    1,
-                    "report-save-binding"
-                );
+                const normalizedReportSave = output.replace(/\r\n/g, "\n");
+
+                if (normalizedReportSave.split(verifiedReportSaveBoundary).length !== 2) {
+                    throw Error("NATIVE_LOAN_SEAM_MISMATCH:report-save-authority");
+                }
 
                 // Android Print binding is owned by reportPdfService.ts.
 

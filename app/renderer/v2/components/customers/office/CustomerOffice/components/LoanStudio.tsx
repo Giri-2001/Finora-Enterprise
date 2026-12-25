@@ -186,6 +186,28 @@ export default function LoanStudio(props: LoanStudioProps) {
 
               {available && (
                 <>
+                  {viewModel.cloudRecoveryDraftIdsF8.length > 1 && (
+                    <select
+                      aria-label="Select saved Loan Application"
+                      value={viewModel.cloudRecoveryDraftId}
+                      onChange={(event) => {
+                        viewModel.selectCloudRecoveryDraftF8(
+                          event.target.value
+                        );
+                      }}
+                    >
+                      <option value="" disabled>
+                        Select saved application
+                      </option>
+                      {viewModel.cloudRecoveryDraftIdsF8.map(
+                        (draftId, index) => (
+                          <option key={draftId} value={draftId}>
+                            Draft {index + 1} - {draftId.slice(0, 8)}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  )}
                   <button
                     type="button"
                     className="finora-dialog-button"
@@ -195,15 +217,22 @@ export default function LoanStudio(props: LoanStudioProps) {
                       void viewModel.resumeCloudLoanDraft();
                     }}
                   >
-                    Continue Draft 1
+                    Continue Draft {Math.max(
+                      1,
+                      viewModel.cloudRecoveryDraftIdsF8.indexOf(
+                        viewModel.cloudRecoveryDraftId
+                      ) + 1
+                    )}
                   </button>
 
                   <button
                     type="button"
                     className="finora-dialog-button"
                     style={cancelButtonStyle}
-                    disabled
-                    title="Resolve the existing Loan Application first."
+
+                    title="Start a new application without deleting saved drafts"
+
+                    onClick={() => viewModel.startNewCloudLoanApplicationF8()}
                   >
                     New Loan Application
                   </button>

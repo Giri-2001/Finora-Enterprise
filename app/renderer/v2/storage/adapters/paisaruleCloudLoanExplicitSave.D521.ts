@@ -44,12 +44,19 @@ export function sameLoanDraftPayload(
 }
 
 export function createCloudLoanExplicitSave(
-  controller: Controller
+  controller: Controller,
+  options?: Readonly<{
+    allowExplicitNewStandardDraft?: boolean;
+  }>
 ) {
 
   let busy = false;
-
   let closed = false;
+
+  // Captured once for this coordinator.
+  // Existing callers retain mandatory recovery.
+  let freshStandardIntent =
+    options?.allowExplicitNewStandardDraft === true;
 
   async function save(
     currentStep: LoanDraftStep,
@@ -85,12 +92,28 @@ export function createCloudLoanExplicitSave(
 
         if (
           closed ||
-          existing.some(
-            draft => draft.mode === "STANDARD"
-          )
+          (!freshStandardIntent &&
+            existing.some(
+              draft => draft.mode === "STANDARD"
+            ))
         ) {
           return false;
         }
+
+        const beforeCreate = controller.snapshot();
+
+        if (
+          closed ||
+          beforeCreate.busy ||
+          beforeCreate.recoveryRequired ||
+          beforeCreate.state !== "EMPTY"
+        ) {
+          return false;
+        }
+
+        // Consume before dispatch. Never grant a
+        // second fresh intent after an uncertain write.
+        freshStandardIntent = false;
 
         state = await controller.create(
           "STANDARD",

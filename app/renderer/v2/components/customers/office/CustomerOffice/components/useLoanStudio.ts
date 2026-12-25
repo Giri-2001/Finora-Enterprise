@@ -4409,6 +4409,9 @@ export function useLoanStudio({
   const [cloudRecoveryDraftId, setCloudRecoveryDraftId] =
     useState("");
 
+  const [cloudRecoveryDraftIdsF8, setCloudRecoveryDraftIdsF8] =
+    useState<string[]>([]);
+
   const [cloudRecoveryScopeKey, setCloudRecoveryScopeKey] =
     useState("");
 
@@ -4511,6 +4514,7 @@ export function useLoanStudio({
 
     setCloudRecoveryState("CHECKING");
     setCloudRecoveryDraftId("");
+    setCloudRecoveryDraftIdsF8([]);
     setCloudRecoveryScopeKey("");
 
     let coordinator:
@@ -4543,12 +4547,15 @@ export function useLoanStudio({
         return;
       }
 
-      if (drafts.length > 1) {
-        throw Error("MULTIPLE_UNFINISHED_STANDARD_DRAFTS");
-      }
+      const verifiedIdsF8 =
+        verifiedStandardDraftIdsF8(drafts);
+
+      setCloudRecoveryDraftIdsF8(verifiedIdsF8);
 
       setCloudRecoveryDraftId(
-        drafts[0]?.draftId ?? "",
+        verifiedIdsF8.length === 1
+          ? verifiedIdsF8[0]
+          : "",
       );
 
       setCloudRecoveryScopeKey(
@@ -4556,7 +4563,7 @@ export function useLoanStudio({
       );
 
       setCloudRecoveryState(
-        drafts.length === 1
+        verifiedIdsF8.length > 0
           ? "AVAILABLE"
           : "EMPTY",
       );
@@ -4598,6 +4605,7 @@ export function useLoanStudio({
         cloudCustomerScopeKey &&
         loadedCloudCustomerScopeKey !== cloudCustomerScopeKey) {
       setCloudRecoveryDraftId("");
+      setCloudRecoveryDraftIdsF8([]);
       setCloudRecoveryScopeKey("");
       return () => {
         invalidateCloudRecoveryOperations();
@@ -4606,6 +4614,7 @@ export function useLoanStudio({
 
     setCloudRecoveryState("CHECKING");
     setCloudRecoveryDraftId("");
+    setCloudRecoveryDraftIdsF8([]);
     setCloudRecoveryScopeKey("");
 
     if (
@@ -4644,16 +4653,159 @@ export function useLoanStudio({
     setCloudDocumentUploadProgress
   ] = useState<number | null>(null);
 
+  const cloudRecoveryRenderGenerationF8 =
+    cloudRecoveryGenerationRef.current;
+
+  const cloudRecoveryRenderCoordinatorF8 =
+    cloudExplicitSaveRef.current;
+
+  function isCurrentRecoveryRenderF8(): boolean {
+    return (
+      cloudRecoveryRenderCoordinatorF8 !== null &&
+      cloudRecoveryGenerationRef.current ===
+        cloudRecoveryRenderGenerationF8 &&
+      cloudExplicitSaveRef.current ===
+        cloudRecoveryRenderCoordinatorF8 &&
+      !cloudRecoveryOperationRef.current
+    );
+  }
+
+  function selectCloudRecoveryDraftF8(
+    draftId: string,
+  ): void {
+    if (
+      !isCurrentRecoveryRenderF8() ||
+      cloudRecoveryState !== "AVAILABLE" ||
+      !isCurrentCloudRecoveryScope() ||
+      cloudRecoveryScopeKey !== cloudCustomerScopeKey ||
+      cloudRecoveryOperationRef.current ||
+      !cloudRecoveryDraftIdsF8.includes(draftId)
+    ) {
+      return;
+    }
+
+    setCloudRecoveryDraftId(draftId);
+  }
+
+
+  function startNewCloudLoanApplicationF8(): void {
+    if (
+      !isCurrentRecoveryRenderF8() ||
+      !cloudRecoveryEnabled ||
+      !isCurrentCloudRecoveryScope() ||
+      !cloudSaveMountedRef.current ||
+      cloudRecoveryOperationRef.current ||
+      cloudWriteBusyRef.current ||
+      cloudFinalBusyRef.current ||
+      cloudRecoveryState !== "AVAILABLE" ||
+      !cloudCustomerScopeKey ||
+      cloudRecoveryScopeKey !== cloudCustomerScopeKey ||
+      loadedCloudCustomerScopeKey !== cloudCustomerScopeKey ||
+      cloudRecoveryDraftIdsF8.length === 0
+    ) {
+      return;
+    }
+
+    const previous = cloudExplicitSaveRef.current;
+
+    if (!previous) {
+      return;
+    }
+
+    const operationGeneration =
+      beginCloudRecoveryOperation();
+
+    let fresh:
+      ReturnType<typeof createCloudLoanExplicitSave> | null =
+      null;
+
+    try {
+      const initial = previous.snapshot();
+
+      if (
+        initial.busy ||
+        initial.recoveryRequired ||
+        initial.state !== "EMPTY" ||
+        initial.draft ||
+        initial.pendingCreateRequestId
+      ) {
+        return;
+      }
+
+      fresh = createCloudLoanExplicitSave(
+        createAuthenticatedLoanDraftController(),
+        { allowExplicitNewStandardDraft: true },
+      );
+
+      const freshState = fresh.snapshot();
+
+      if (
+        freshState.busy ||
+        freshState.recoveryRequired ||
+        freshState.state !== "EMPTY" ||
+        freshState.draft ||
+        freshState.pendingCreateRequestId ||
+        !isCurrentCloudRecoveryOperation(
+          operationGeneration
+        ) ||
+        !isCurrentCloudRecoveryScope() ||
+        cloudExplicitSaveRef.current !== previous
+      ) {
+        return;
+      }
+
+      cloudAutosaveRef.current?.cancelPending();
+
+      releaseCloudDraftPreviewUrls();
+
+      previous.close();
+
+      cloudExplicitSaveRef.current = fresh;
+
+      resetLoanWorkspace();
+
+      setCloudRecoveryDraftId("");
+      setCloudRecoveryDraftIdsF8([]);
+
+      setCloudRecoveryState("EMPTY");
+
+      fresh = null;
+    } catch {
+      if (
+        isCurrentCloudRecoveryOperation(
+          operationGeneration
+        ) &&
+        isCurrentCloudRecoveryScope()
+      ) {
+        setCloudRecoveryState("ERROR");
+      }
+    } finally {
+      if (fresh) {
+        if (cloudExplicitSaveRef.current === fresh) {
+          cloudExplicitSaveRef.current = null;
+        }
+
+        fresh.close();
+      }
+
+      finishCloudRecoveryOperation(
+        operationGeneration
+      );
+    }
+  }
+
   async function resumeCloudLoanDraft(): Promise<void> {
 
     if (
+      !isCurrentRecoveryRenderF8() ||
       !cloudRecoveryEnabled ||
       !isCurrentCloudRecoveryScope() ||
       cloudRecoveryOperationRef.current ||
       cloudRecoveryState !== "AVAILABLE" ||
       cloudRecoveryScopeKey !== cloudCustomerScopeKey ||
       loadedCloudCustomerScopeKey !== cloudCustomerScopeKey ||
-      !cloudRecoveryDraftId
+      !cloudRecoveryDraftId ||
+      !cloudRecoveryDraftIdsF8.includes(cloudRecoveryDraftId)
     ) {
       return;
     }
@@ -4855,11 +5007,12 @@ export function useLoanStudio({
     );
 
   const cloudRecoveryCanResume =
-    cloudRecoveryEnabled &&
+    (cloudRecoveryEnabled &&
     cloudRecoveryState === "AVAILABLE" &&
     Boolean(cloudCustomerScopeKey) &&
     cloudRecoveryScopeKey === cloudCustomerScopeKey &&
-    loadedCloudCustomerScopeKey === cloudCustomerScopeKey;
+    loadedCloudCustomerScopeKey === cloudCustomerScopeKey) &&
+    cloudRecoveryDraftIdsF8.includes(cloudRecoveryDraftId);
 
   const cloudAutosaveRef = useRef<
     ReturnType<typeof createCloudLoanAutosave> | null
@@ -8175,6 +8328,10 @@ Loan Number: ${finalizedLoanNumber}`,
     retryCloudDocumentUpload,
     cloudAutosaveDocumentsPending: documentUploadBusy || documents.some(item => !isVerifiedCloudDocument(item)),
     cloudRecoveryCanResume,
+    cloudRecoveryDraftId,
+    cloudRecoveryDraftIdsF8,
+    selectCloudRecoveryDraftF8,
+    startNewCloudLoanApplicationF8,
     discoverCloudLoanDraft,
     resumeCloudLoanDraft,
     reconcileCloudLoanDraft,
@@ -8253,4 +8410,31 @@ function formatPaisaruleServerTimestamp(
         " : " + hour + ":" + minute + " " + period +
         " : " + weekday
     );
+}
+
+function verifiedStandardDraftIdsF8(
+  drafts: readonly Readonly<{
+    draftId: string;
+    mode: string;
+  }>[],
+): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+
+  for (const draft of drafts) {
+    if (
+      !draft ||
+      draft.mode !== "STANDARD" ||
+      typeof draft.draftId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(draft.draftId) ||
+      seen.has(draft.draftId.toLowerCase())
+    ) {
+      throw Error("INVALID_STANDARD_DRAFT_SELECTION");
+    }
+
+    seen.add(draft.draftId.toLowerCase());
+    ids.push(draft.draftId);
+  }
+
+  return ids;
 }

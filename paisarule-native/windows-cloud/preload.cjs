@@ -886,6 +886,61 @@ contextBridge.exposeInMainWorld(
     })
 );
 
+// PAISARULE F8 - authenticated Report Clipboard only.
+contextBridge.exposeInMainWorld(
+    "paisaruleNativeReportClipboard",
+    Object.freeze({
+        copyPng: (...args) => {
+            const denied = () => Promise.resolve({
+                ok: false,
+                errorCode: "IPC_INVALID_ARGUMENTS"
+            });
+
+            if (args.length !== 1) return denied();
+
+            const request = args[0];
+
+            if (
+                !request ||
+                typeof request !== "object" ||
+                Array.isArray(request)
+            ) {
+                return denied();
+            }
+
+            const keys = Reflect.ownKeys(request);
+
+            if (
+                keys.length !== 2 ||
+                !keys.includes("binding") ||
+                !keys.includes("dataUrl")
+            ) {
+                return denied();
+            }
+
+            const binding = request.binding;
+            const dataUrl = request.dataUrl;
+            const prefix = "data:image/png;base64,";
+
+            if (
+                typeof binding !== "string" ||
+                !/^[a-f0-9]{64}$/.test(binding) ||
+                typeof dataUrl !== "string" ||
+                !dataUrl.startsWith(prefix) ||
+                dataUrl.length <= prefix.length ||
+                dataUrl.length > prefix.length + 11184812
+            ) {
+                return denied();
+            }
+
+            return ipcRenderer.invoke(
+                "paisarule:cloud:report-copy-png",
+                { binding, dataUrl }
+            );
+        }
+    })
+);
+
 // PAISARULE TASK5 - restricted Windows report print.
 contextBridge.exposeInMainWorld(
     "paisaruleNativeReportPrint",
@@ -935,6 +990,60 @@ contextBridge.exposeInMainWorld(
             return ipcRenderer.invoke(
                 "paisarule:cloud:report-print",
                 { binding, dataBase64 }
+            );
+        }
+    })
+);
+
+
+// PAISARULE F8-D2-E3-B - original document delivery only.
+contextBridge.exposeInMainWorld(
+    "paisaruleNativeOriginalDocument",
+    Object.freeze({
+        saveOriginal: (...args) => {
+            const denied = () => Promise.resolve({
+                success: false,
+                cancelled: false,
+                errorCode: "IPC_INVALID_ARGUMENTS"
+            });
+
+            if (args.length !== 1) return denied();
+
+            const request = args[0];
+
+            if (!request || typeof request !== "object" ||
+                Array.isArray(request) ||
+                Object.keys(request).sort().join(",") !==
+                "binding,dataBase64,fileName,mimeType,sha256,size") {
+                return denied();
+            }
+
+            const {
+                binding, dataBase64, fileName,
+                mimeType, sha256, size
+            } = request;
+
+            if (typeof binding !== "string" ||
+                !/^[a-f0-9]{64}$/.test(binding) ||
+                typeof sha256 !== "string" ||
+                !/^[a-f0-9]{64}$/.test(sha256) ||
+                !Number.isSafeInteger(size) ||
+                size < 1 || size > 16777216 ||
+                typeof dataBase64 !== "string" ||
+                dataBase64.length !== Math.ceil(size / 3) * 4 ||
+                typeof fileName !== "string" ||
+                fileName.length > 180 ||
+                !["image/jpeg", "image/png", "image/webp",
+                  "application/pdf"].includes(mimeType)) {
+                return denied();
+            }
+
+            return ipcRenderer.invoke(
+                "paisarule:cloud:original-document-save",
+                {
+                    binding, dataBase64, fileName,
+                    mimeType, sha256, size
+                }
             );
         }
     })

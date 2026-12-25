@@ -425,12 +425,14 @@ export default function CustomerOfficeController({
             currentPage={controller.currentPage}
             totalCustomers={controller.filteredCustomers.length}
             activeCustomers={
-              financialDataAvailable
-                ? activeCustomers
-                : typeof cloudActiveCustomerCount === "number" &&
-                  Number.isSafeInteger(cloudActiveCustomerCount) &&
-                  cloudActiveCustomerCount >= 0
-                    ? cloudActiveCustomerCount
+              typeof cloudActiveCustomerCount === "number" &&
+              Number.isSafeInteger(cloudActiveCustomerCount) &&
+              cloudActiveCustomerCount >= 0
+                ? cloudActiveCustomerCount
+                : financialDataAvailable &&
+                  Number.isSafeInteger(activeCustomers) &&
+                  activeCustomers >= 0
+                    ? activeCustomers
                     : Number.NaN
             }
             financialDataAvailable={financialDataAvailable}

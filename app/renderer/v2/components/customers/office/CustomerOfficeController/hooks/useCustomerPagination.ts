@@ -310,12 +310,7 @@ const loadNativePhotoWorker = async () => {
     }
 };
 
-await Promise.all(
-    Array.from(
-        { length: Math.min(3, paginatedCustomers.length) },
-        () => loadNativePhotoWorker()
-    )
-);
+await loadNativePhotoWorker();
 
       }catch{
 

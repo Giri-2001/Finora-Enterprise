@@ -956,7 +956,7 @@ export async function printOutstandingLoansPdf(): Promise<void> {
 
   addFinoraPdfFooters(document);
 
-  printFinoraPdf(document);
+  await printFinoraPdf(document);
 }
 
 // ============================================================

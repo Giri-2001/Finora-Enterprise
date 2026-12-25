@@ -1035,7 +1035,7 @@ export async function printMonthlyCollectionsPdf(
 
   addFinoraPdfFooters(document);
 
-  printFinoraPdf(document);
+  await printFinoraPdf(document);
 }
 
 // ============================================================

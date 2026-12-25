@@ -551,6 +551,25 @@ export async function readCloudCustomers<T>(
 
     await verifyCloudCustomerSession(scope);
 
+    // F8-A3: Recover only missing branch-wide count metadata.
+    // Preserve the existing authenticated Customer read authority.
+    if (
+        onActiveCustomerCount &&
+        query.id === undefined &&
+        activeCustomerCount === undefined
+    ) {
+        try {
+            activeCustomerCount =
+                await readCloudActiveCustomerCount(scope);
+        } catch {
+            // Count unavailability must not discard valid Customers.
+            activeCustomerCount = undefined;
+        }
+
+        // Never publish records or count after session invalidation.
+        await verifyCloudCustomerSession(scope);
+    }
+
     onActiveCustomerCount?.(activeCustomerCount);
 
     return records;

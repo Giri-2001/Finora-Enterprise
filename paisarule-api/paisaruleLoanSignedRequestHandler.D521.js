@@ -1819,8 +1819,10 @@ function createLoanSignedRequestHandler(options){
             // workspace unique-index conflict.
             if(
                 code==="23505" &&
-                error?.constraint===
-                    "paisarule_loan_one_unfinished_mode_d521"
+                [
+                    "paisarule_loan_one_unfinished_mode_d521",
+                    "paisarule_loan_one_unfinished_gold_f8"
+                ].includes(error?.constraint)
             ){
 
                 return denied(

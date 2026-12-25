@@ -1,3 +1,5 @@
+import { Capacitor, registerPlugin } from "@capacitor/core";
+
 import {
   downloadCloudLoanOriginal,
 } from "../../../storage/adapters/paisaruleCloudLoanDocuments.D521";
@@ -1003,6 +1005,298 @@ export default function ViewLoanDetails({
         throw new Error(
           "PRIVATE_DOCUMENT_METADATA_MISMATCH",
         );
+      }
+
+      if (
+        action === "download" &&
+        Capacitor.isNativePlatform() &&
+        Capacitor.getPlatform() === "android"
+      ) {
+        // F8-D2-E2: Export verified original bytes only.
+        const bytes = new Uint8Array(
+          await result.blob.arrayBuffer()
+        );
+
+        try {
+          if (!isCurrent()) {
+            return;
+          }
+
+          if (
+            bytes.length !== document.size ||
+            bytes.length < 12 ||
+            bytes.length > 8 * 1024 * 1024 ||
+            typeof document.sha256 !== "string" ||
+            !/^[a-fA-F0-9]{64}$/.test(document.sha256) ||
+            !/^[a-f0-9]{64}$/.test(browserBinding)
+          ) {
+            throw new Error("ORIGINAL_EXPORT_METADATA_INVALID");
+          }
+
+          const extensions: Record<string, string> = {
+            "image/jpeg": ".jpg",
+            "image/png": ".png",
+            "image/webp": ".webp",
+            "application/pdf": ".pdf",
+          };
+
+          const extension = extensions[result.mimeType];
+
+          if (!extension) {
+            throw new Error("ORIGINAL_EXPORT_MIME_INVALID");
+          }
+
+          const requestedName = getLoanDocumentDownloadName({
+            originalName: result.originalName,
+            name: result.originalName,
+          });
+
+          let stem = requestedName
+            .replace(/\.[^.]*$/, "")
+            .replace(/[^A-Za-z0-9_. -]/g, "_")
+            .replace(/\.{2,}/g, "_")
+            .replace(/^[^A-Za-z0-9_]+/, "")
+            .replace(/[. ]+$/, "")
+            .slice(0, 160);
+
+          if (
+            !stem ||
+            /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
+              .test(stem)
+          ) {
+            stem = "PAISARULE_Original";
+          }
+
+          const fileName =
+            stem +
+            (
+              result.mimeType === "image/jpeg" &&
+              /\.jpeg$/i.test(requestedName)
+                ? ".jpeg"
+                : extension
+            );
+
+          let binary = "";
+
+          for (let offset = 0; offset < bytes.length; offset += 8192) {
+            binary += String.fromCharCode(
+              ...bytes.subarray(offset, offset + 8192)
+            );
+          }
+
+          const dataBase64 = window.btoa(binary);
+          binary = "";
+
+          if (!isCurrent()) {
+            return;
+          }
+
+          const native = registerPlugin<{
+            saveOriginalAs(request: {
+              binding: string;
+              fileName: string;
+              mimeType: string;
+              dataBase64: string;
+              sha256: string;
+              size: number;
+            }): Promise<{
+              success: boolean;
+              cancelled?: boolean;
+              size?: number;
+            }>;
+          }>("PaisarulePdf");
+
+          const saved = await native.saveOriginalAs({
+            binding: browserBinding,
+            fileName,
+            mimeType: result.mimeType,
+            dataBase64,
+            sha256: document.sha256,
+            size: bytes.length,
+          });
+
+          if (!isCurrent()) {
+            return;
+          }
+
+          if (
+            saved?.cancelled === true &&
+            saved.success === false
+          ) {
+            return;
+          }
+
+          if (
+            saved?.success !== true ||
+            saved.cancelled === true ||
+            saved.size !== bytes.length
+          ) {
+            throw new Error("ORIGINAL_EXPORT_NOT_CONFIRMED");
+          }
+
+          return;
+        } finally {
+          bytes.fill(0);
+        }
+      }
+
+if (action === "download") {
+        // F8-D2-E3-C: Restricted Windows original export.
+        const windowsBridge = (
+          window as unknown as {
+            paisaruleNativeOriginalDocument?: {
+              saveOriginal(request: {
+                binding: string;
+                fileName: string;
+                mimeType: string;
+                dataBase64: string;
+                sha256: string;
+                size: number;
+              }): Promise<{
+                success: boolean;
+                cancelled?: boolean;
+                savedSize?: number;
+              }>;
+            };
+          }
+        ).paisaruleNativeOriginalDocument;
+
+        const windowsRuntime =
+          /Electron\//i.test(window.navigator.userAgent) ||
+          windowsBridge !== undefined;
+
+        if (windowsRuntime) {
+          if (
+            !windowsBridge ||
+            typeof windowsBridge.saveOriginal !== "function"
+          ) {
+            throw new Error("WINDOWS_ORIGINAL_BRIDGE_UNAVAILABLE");
+          }
+
+          if (!isCurrent()) {
+            return;
+          }
+
+          if (
+            !Number.isSafeInteger(document.size) ||
+            document.size < 1 ||
+            document.size > 16 * 1024 * 1024 ||
+            result.blob.size !== document.size ||
+            typeof document.sha256 !== "string" ||
+            !/^[a-fA-F0-9]{64}$/.test(document.sha256) ||
+            !/^[a-f0-9]{64}$/.test(browserBinding)
+          ) {
+            throw new Error("WINDOWS_ORIGINAL_METADATA_INVALID");
+          }
+
+          const extensions: Record<string, string> = {
+            "image/jpeg": ".jpg",
+            "image/png": ".png",
+            "image/webp": ".webp",
+            "application/pdf": ".pdf",
+          };
+
+          const extension = extensions[result.mimeType];
+
+          if (!extension) {
+            throw new Error("WINDOWS_ORIGINAL_MIME_INVALID");
+          }
+
+          const requestedName = getLoanDocumentDownloadName({
+            originalName: result.originalName,
+            name: result.originalName,
+          });
+
+          let stem = requestedName
+            .replace(/\.[^.]*$/, "")
+            .replace(/[^A-Za-z0-9_. -]/g, "_")
+            .replace(/\.{2,}/g, "_")
+            .replace(/^[^A-Za-z0-9_]+/, "")
+            .slice(0, 160)
+            .replace(/[. ]+$/, "");
+
+          if (
+            !stem ||
+            /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
+              .test(stem)
+          ) {
+            stem = "PAISARULE_Original";
+          }
+
+          const fileName =
+            stem +
+            (
+              result.mimeType === "image/jpeg" &&
+              /\.jpeg$/i.test(requestedName)
+                ? ".jpeg"
+                : extension
+            );
+
+          const bytes = new Uint8Array(
+            await result.blob.arrayBuffer()
+          );
+
+          try {
+            if (!isCurrent()) {
+              return;
+            }
+
+            if (bytes.length !== document.size) {
+              throw new Error("WINDOWS_ORIGINAL_SIZE_CHANGED");
+            }
+
+            let binary = "";
+
+            for (
+              let offset = 0;
+              offset < bytes.length;
+              offset += 8192
+            ) {
+              binary += String.fromCharCode(
+                ...bytes.subarray(offset, offset + 8192)
+              );
+            }
+
+            const dataBase64 = window.btoa(binary);
+            binary = "";
+
+            if (!isCurrent()) {
+              return;
+            }
+
+            const saved = await windowsBridge.saveOriginal({
+              binding: browserBinding,
+              fileName,
+              mimeType: result.mimeType,
+              dataBase64,
+              sha256: document.sha256.toLowerCase(),
+              size: bytes.length,
+            });
+
+            if (!isCurrent()) {
+              return;
+            }
+
+            if (
+              saved?.success === false &&
+              saved.cancelled === true
+            ) {
+              return;
+            }
+
+            if (
+              saved?.success !== true ||
+              saved.cancelled === true ||
+              saved.savedSize !== bytes.length
+            ) {
+              throw new Error("WINDOWS_ORIGINAL_SAVE_NOT_CONFIRMED");
+            }
+
+            return;
+          } finally {
+            bytes.fill(0);
+          }
+        }
       }
 
       const objectUrl =

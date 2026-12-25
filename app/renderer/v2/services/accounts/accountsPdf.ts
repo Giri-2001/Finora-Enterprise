@@ -1034,7 +1034,7 @@ export async function printAccountsPdf(request: AccountsDocumentRequest): Promis
 
   addFinoraPdfFooters(document);
 
-  printFinoraPdf(document);
+  await printFinoraPdf(document);
 }
 
 /* ===========================================================
