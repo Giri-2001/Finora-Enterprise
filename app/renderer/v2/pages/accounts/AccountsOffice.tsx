@@ -550,6 +550,7 @@ export function AccountsOffice() {
 <div
     role="note"
     style={{
+        display: "none",
         padding: "8px 12px",
         fontSize: "12px",
         lineHeight: 1.5,

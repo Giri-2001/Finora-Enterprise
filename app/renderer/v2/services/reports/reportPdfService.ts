@@ -893,37 +893,21 @@ async function printMobileBrowserReportF8(
 
   const panel = host.createElement("div");
   panel.id = id;
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("aria-hidden", "true");
   panel.style.cssText =
     "position:fixed;inset:0;z-index:2147483647;" +
-    "background:white;color:#111;overflow:auto;padding:12px;";
-
-  const controls = host.createElement("div");
-  controls.className = "paisarule-print-controls-f8";
-
-  const message = host.createElement("p");
-  message.textContent = "Preparing report for printing...";
-
-  const printButton = host.createElement("button");
-  printButton.type = "button";
-  printButton.textContent = "PRINT REPORT";
-  printButton.disabled = true;
-
-  const closeButton = host.createElement("button");
-  closeButton.type = "button";
-  closeButton.textContent = "CLOSE";
-
-  for (const button of [printButton, closeButton]) {
-    button.style.cssText =
-      "padding:12px;margin:6px;border:1px solid #555;" +
-      "border-radius:6px;background:#fff;color:#111;";
-  }
+    "background:white;color:#111;overflow:auto;padding:0;";
 
   const pages = host.createElement("div");
   const style = host.createElement("style");
 
   style.textContent = `
+    @media screen {
+      #paisarule-mobile-print-f8 {
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+    }
     @media print {
       @page { margin: 0; }
       body > :not(#paisarule-mobile-print-f8) {
@@ -935,9 +919,7 @@ async function printMobileBrowserReportF8(
         padding: 0 !important;
         margin: 0 !important;
       }
-      .paisarule-print-controls-f8 {
-        display: none !important;
-      }
+
       .paisarule-print-page-f8 {
         break-after: page;
         page-break-after: always;
@@ -950,8 +932,7 @@ async function printMobileBrowserReportF8(
     }
   `;
 
-  controls.append(message, printButton, closeButton);
-  panel.append(controls, pages, style);
+  panel.append(pages, style);
 
   let closed = false;
   let timer = 0;
@@ -973,8 +954,7 @@ async function printMobileBrowserReportF8(
       checkScope,
     );
 
-    printButton.onclick = null;
-    closeButton.onclick = null;
+    window.removeEventListener("afterprint", cleanup);
 
     for (const canvas of canvases) {
       canvas.width = 0;
@@ -993,7 +973,6 @@ async function printMobileBrowserReportF8(
     if (!authorized()) cleanup();
   };
 
-  closeButton.onclick = cleanup;
 
   host.body.appendChild(panel);
 
@@ -1105,27 +1084,17 @@ async function printMobileBrowserReportF8(
       throw new Error("REPORT_PRINT_SCOPE_CHANGED");
     }
 
-    message.textContent =
-      "Report ready. Tap PRINT REPORT. " +
-      "If your browser does not open printing, " +
-      "use its menu to print or use the Android app.";
+    // T6-R8-C3: Dispatch directly after verified PDF rendering.
+    // No intermediate report controls or second click.
+    if (closed || !authorized()) {
+      throw new Error("REPORT_PRINT_SCOPE_CHANGED");
+    }
 
-    printButton.disabled = false;
+    window.addEventListener("afterprint", cleanup, {
+      once: true,
+    });
 
-    printButton.onclick = () => {
-      if (closed || !authorized()) {
-        cleanup();
-        return;
-      }
-
-      try {
-        window.print();
-      } catch {
-        message.textContent =
-          "Browser printing is unavailable. " +
-          "Use the browser print menu or Android app.";
-      }
-    };
+    window.print();
   } catch (error) {
     cleanup();
     throw error;

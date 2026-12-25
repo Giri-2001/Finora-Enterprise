@@ -54,8 +54,8 @@
       "_accountsCloudLoanReader-Bw2fLNf9.js"
     ]
   },
-  "_CustomerDepartment-B4sU_QgF.js": {
-    "file": "assets/CustomerDepartment-B4sU_QgF.js",
+  "_CustomerDepartment-S9WUadms.js": {
+    "file": "assets/CustomerDepartment-S9WUadms.js",
     "name": "CustomerDepartment",
     "imports": [
       "_rolldown-runtime-QTnfLwEv.js",
@@ -68,7 +68,7 @@
       "_authStore-CK8mAyrX.js",
       "_finoraProcessing.service-bSR26MHB.js",
       "_createLucideIcon-CnTsgVUp.js",
-      "_LoanStudio-Cp88o54g.js",
+      "_LoanStudio-CN0vHBga.js",
       "_paisaruleNativeSettingsTransport.R199-M_LNsBFq.js",
       "_calendar-j9ENTuFc.js",
       "_chevron-down-33hZzy9m.js",
@@ -99,7 +99,7 @@
       "_FinoraDialog.styles-CkWewedv.js",
       "_paisaruleAuthenticatedSettings.D521-DWbtyOjp.js",
       "_numbering.formatter-BwePAB3t.js",
-      "_customerSeriesService-CXtREE8D.js",
+      "_customerSeriesService-CW0Rz7LW.js",
       "_finoraServerNumberingRead-C-gZmc-u.js",
       "_notificationDataChangeSignal-Clbcd1Xc.js",
       "_TextInput-SgR9licS.js",
@@ -165,8 +165,8 @@
       "_goldStorageSettingsService-Cv9UWZEe.js"
     ]
   },
-  "_LoanStudio-Cp88o54g.js": {
-    "file": "assets/LoanStudio-Cp88o54g.js",
+  "_LoanStudio-CN0vHBga.js": {
+    "file": "assets/LoanStudio-CN0vHBga.js",
     "name": "LoanStudio",
     "imports": [
       "_rolldown-runtime-QTnfLwEv.js",
@@ -193,7 +193,7 @@
       "_responsive-Dp7HPeNe.js",
       "_FinoraDialog.styles-CkWewedv.js",
       "_numbering.formatter-BwePAB3t.js",
-      "_customerSeriesService-CXtREE8D.js",
+      "_customerSeriesService-CW0Rz7LW.js",
       "_TextInput-SgR9licS.js",
       "_paisaruleCloudLoanDraftBinding.D521-BvwYGQzi.js",
       "_GoldCloudLoanStudioContract.T4R19G2F-Doev8ElE.js",
@@ -402,8 +402,8 @@
       "_storageManager-DDpGuq6V.js"
     ]
   },
-  "_customerSeriesService-CXtREE8D.js": {
-    "file": "assets/customerSeriesService-CXtREE8D.js",
+  "_customerSeriesService-CW0Rz7LW.js": {
+    "file": "assets/customerSeriesService-CW0Rz7LW.js",
     "name": "customerSeriesService",
     "imports": [
       "index.paisarule-web.html",
@@ -434,8 +434,8 @@
       "_createLucideIcon-CnTsgVUp.js"
     ]
   },
-  "_esm-C5iGCC37.js": {
-    "file": "assets/esm-C5iGCC37.js",
+  "_esm-CEMzZCcr.js": {
+    "file": "assets/esm-CEMzZCcr.js",
     "name": "esm",
     "imports": [
       "_rolldown-runtime-QTnfLwEv.js",
@@ -447,8 +447,8 @@
       "node_modules/@capacitor/filesystem/dist/esm/web.js"
     ]
   },
-  "_esm-Dary6Au6.js": {
-    "file": "assets/esm-Dary6Au6.js",
+  "_esm-DCjRbHE0.js": {
+    "file": "assets/esm-DCjRbHE0.js",
     "name": "esm",
     "imports": [
       "_rolldown-runtime-QTnfLwEv.js",
@@ -734,8 +734,8 @@
       "_jsx-runtime-DRF4vMFQ.js"
     ]
   },
-  "_reception-Byu415pr.js": {
-    "file": "assets/reception-Byu415pr.js",
+  "_reception-BkEQ21tA.js": {
+    "file": "assets/reception-BkEQ21tA.js",
     "name": "reception",
     "imports": [
       "_rolldown-runtime-QTnfLwEv.js",
@@ -774,8 +774,8 @@
       "_createLucideIcon-CnTsgVUp.js"
     ]
   },
-  "_reportPdfService-jj29OOkG.js": {
-    "file": "assets/reportPdfService-jj29OOkG.js",
+  "_reportPdfService-DczQfnir.js": {
+    "file": "assets/reportPdfService-DczQfnir.js",
     "name": "reportPdfService",
     "imports": [
       "_rolldown-runtime-QTnfLwEv.js",
@@ -785,9 +785,9 @@
       "_cloudStorage.adapter-DaEJukQM.js",
       "_businessContextService-otneGilQ.js",
       "_paisaruleNativeReceiptBinding.T5-EGoRRm4H.js",
-      "_esm-C5iGCC37.js",
+      "_esm-CEMzZCcr.js",
       "_definitions-DlpntO5o.js",
-      "_esm-Dary6Au6.js",
+      "_esm-DCjRbHE0.js",
       "_typeof-B5XbjTb1.js"
     ],
     "dynamicImports": [
@@ -906,7 +906,7 @@
     ]
   },
   "app/renderer/v2/app/App.tsx": {
-    "file": "assets/App-D10o1Ao9.js",
+    "file": "assets/App-D2rV0tUU.js",
     "name": "App",
     "src": "app/renderer/v2/app/App.tsx",
     "isDynamicEntry": true,
@@ -923,11 +923,11 @@
       "_finoraProcessing.service-bSR26MHB.js",
       "_finoraDateTimeDisplay-Cr-PYwfH.js",
       "_createLucideIcon-CnTsgVUp.js",
-      "_LoanStudio-Cp88o54g.js",
-      "_reception-Byu415pr.js",
+      "_LoanStudio-CN0vHBga.js",
+      "_reception-BkEQ21tA.js",
       "_calendar-j9ENTuFc.js",
       "_chevron-down-33hZzy9m.js",
-      "_CustomerDepartment-B4sU_QgF.js",
+      "_CustomerDepartment-S9WUadms.js",
       "_clock-3-Bf6-14Q4.js",
       "_users-round-C8nostJl.js",
       "_eye-off-DL1__HFh.js",
@@ -973,7 +973,7 @@
     "src": "app/renderer/v2/app/assets/paisarule_web_ui_brand.R199.png"
   },
   "app/renderer/v2/components/collections/collectionStudio/CollectionStudioPage.tsx": {
-    "file": "assets/CollectionStudioPage-C4Z63NZp.js",
+    "file": "assets/CollectionStudioPage-PdXo_lG1.js",
     "name": "CollectionStudioPage",
     "src": "app/renderer/v2/components/collections/collectionStudio/CollectionStudioPage.tsx",
     "isDynamicEntry": true,
@@ -1024,7 +1024,7 @@
     ]
   },
   "app/renderer/v2/pages/accounts/AccountsOffice.tsx": {
-    "file": "assets/AccountsOffice-Diq0kLWe.js",
+    "file": "assets/AccountsOffice-Ctxaz7yP.js",
     "name": "AccountsOffice",
     "src": "app/renderer/v2/pages/accounts/AccountsOffice.tsx",
     "isDynamicEntry": true,
@@ -1042,7 +1042,7 @@
       "_download-DZ6aId0c.js",
       "_landmark-Clf6X1XC.js",
       "_hand-coins-XXK_znxu.js",
-      "_reportPdfService-jj29OOkG.js",
+      "_reportPdfService-DczQfnir.js",
       "_search-B6d-Fh3q.js",
       "_formatCurrency-rQteetO6.js",
       "_x-CveiqbDO.js",
@@ -1084,7 +1084,7 @@
     ]
   },
   "app/renderer/v2/pages/auth/PaisaruleCloudReception.D521.tsx": {
-    "file": "assets/PaisaruleCloudReception.D521-COa7b_Ww.js",
+    "file": "assets/PaisaruleCloudReception.D521-CVau5QOX.js",
     "name": "PaisaruleCloudReception.D521",
     "src": "app/renderer/v2/pages/auth/PaisaruleCloudReception.D521.tsx",
     "isDynamicEntry": true,
@@ -1092,7 +1092,7 @@
       "_rolldown-runtime-QTnfLwEv.js",
       "_jsx-runtime-DRF4vMFQ.js",
       "index.paisarule-web.html",
-      "_reception-Byu415pr.js",
+      "_reception-BkEQ21tA.js",
       "_clock-3-Bf6-14Q4.js",
       "_info-k1p0K1-B.js",
       "_cloudStorage.adapter-DaEJukQM.js",
@@ -1107,7 +1107,7 @@
       "app/renderer/v2/pages/accounts/AccountsOffice.tsx",
       "app/renderer/v2/pages/collections/CollectionsOffice.tsx",
       "app/renderer/v2/components/collections/collectionStudio/CollectionStudioPage.tsx",
-      "_CustomerDepartment-B4sU_QgF.js",
+      "_CustomerDepartment-S9WUadms.js",
       "app/renderer/v2/pages/loans/LoansPage.tsx"
     ]
   },
@@ -1125,7 +1125,7 @@
     ]
   },
   "app/renderer/v2/pages/collections/CollectionsOffice.tsx": {
-    "file": "assets/CollectionsOffice-BGqsvoJK.js",
+    "file": "assets/CollectionsOffice-BPvuzieL.js",
     "name": "CollectionsOffice",
     "src": "app/renderer/v2/pages/collections/CollectionsOffice.tsx",
     "isDynamicEntry": true,
@@ -1158,13 +1158,13 @@
       "_paisaruleBusinessFocusRefresh-Fzv_VTwn.js"
     ],
     "dynamicImports": [
-      "_esm-C5iGCC37.js",
-      "_esm-Dary6Au6.js",
+      "_esm-CEMzZCcr.js",
+      "_esm-DCjRbHE0.js",
       "_dist-HxONCgc5.js"
     ]
   },
   "app/renderer/v2/pages/loans/LoansPage.tsx": {
-    "file": "assets/LoansPage-k80j_I73.js",
+    "file": "assets/LoansPage-DArwJP2P.js",
     "name": "LoansPage",
     "src": "app/renderer/v2/pages/loans/LoansPage.tsx",
     "isDynamicEntry": true,
@@ -1180,7 +1180,7 @@
       "_createLucideIcon-CnTsgVUp.js",
       "_plus-Cynujcl1.js",
       "_arrow-left-CE2yl1Pi.js",
-      "_LoanStudio-Cp88o54g.js",
+      "_LoanStudio-CN0vHBga.js",
       "_paisaruleNativeSettingsTransport.R199-M_LNsBFq.js",
       "_calendar-j9ENTuFc.js",
       "_check-BFph6KbR.js",
@@ -1221,7 +1221,7 @@
     ]
   },
   "app/renderer/v2/pages/reports/ReportsPage.tsx": {
-    "file": "assets/ReportsPage-DbsV9_hr.js",
+    "file": "assets/ReportsPage-C1zmYgjq.js",
     "name": "ReportsPage",
     "src": "app/renderer/v2/pages/reports/ReportsPage.tsx",
     "isDynamicEntry": true,
@@ -1236,7 +1236,7 @@
       "_circle-check-D4drdCZB.js",
       "_collectionDepartmentReader.D521-CISt-K4_.js",
       "_download-DZ6aId0c.js",
-      "_reportPdfService-jj29OOkG.js",
+      "_reportPdfService-DczQfnir.js",
       "_refresh-cw-5kMFnwNd.js",
       "_share-2-CFLR7PVQ.js",
       "_user-round-D_AqjwcG.js",
@@ -1251,7 +1251,7 @@
     ]
   },
   "app/renderer/v2/pages/settings/SettingsPage.tsx": {
-    "file": "assets/SettingsPage-C-YRizrN.js",
+    "file": "assets/SettingsPage-JRQXUDBj.js",
     "name": "SettingsPage",
     "src": "app/renderer/v2/pages/settings/SettingsPage.tsx",
     "isDynamicEntry": true,
@@ -1322,7 +1322,7 @@
     ]
   },
   "app/renderer/v2/pages/settings/numbering/NumberingSeriesSettingsSection.tsx": {
-    "file": "assets/NumberingSeriesSettingsSection-B1uahAeG.js",
+    "file": "assets/NumberingSeriesSettingsSection-BJsgNOuQ.js",
     "name": "NumberingSeriesSettingsSection",
     "src": "app/renderer/v2/pages/settings/numbering/NumberingSeriesSettingsSection.tsx",
     "isDynamicEntry": true,
@@ -1333,7 +1333,7 @@
       "_authStore-CK8mAyrX.js",
       "_SettingsFeedback-DEKhrlaS.js",
       "_numbering.formatter-BwePAB3t.js",
-      "_customerSeriesService-CXtREE8D.js",
+      "_customerSeriesService-CW0Rz7LW.js",
       "_finoraServerNumberingRead-C-gZmc-u.js",
       "_NumberingSeriesSettingsForm-Bk-0go62.js"
     ]
@@ -1372,7 +1372,7 @@
     ]
   },
   "app/renderer/v2/services/reports/reportPdfClipboardRenderer.F8.ts": {
-    "file": "assets/reportPdfClipboardRenderer.F8-CKNU7O3e.js",
+    "file": "assets/reportPdfClipboardRenderer.F8-CmtZ-NnL.js",
     "name": "reportPdfClipboardRenderer.F8",
     "src": "app/renderer/v2/services/reports/reportPdfClipboardRenderer.F8.ts",
     "isDynamicEntry": true,
@@ -1385,7 +1385,7 @@
     ]
   },
   "index.paisarule-web.html": {
-    "file": "assets/main-DM1oQnLX.js",
+    "file": "assets/main-gAKzpHLR.js",
     "name": "main",
     "src": "index.paisarule-web.html",
     "isEntry": true,
@@ -1487,7 +1487,7 @@
     ]
   },
   "node_modules/pdfjs-dist/build/pdf.mjs": {
-    "file": "assets/pdf-C57ILQo4.js",
+    "file": "assets/pdf-DKd990bq.js",
     "name": "pdf",
     "src": "node_modules/pdfjs-dist/build/pdf.mjs",
     "isDynamicEntry": true,
