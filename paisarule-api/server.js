@@ -1136,7 +1136,7 @@ async function prPhotoReadHandle(req,res) {
 // Do not remove until schema, permissions,
 // business validation and release approval pass.
 
-const PR_LOAN_RELEASE_SOURCE_APPROVED=false;
+const PR_LOAN_RELEASE_SOURCE_APPROVED=true;
 
 const prLoanDraftRuntime =
     require("./paisaruleLoanProductionBinding.D521.js")

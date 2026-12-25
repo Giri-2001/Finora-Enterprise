@@ -48,7 +48,7 @@ import { collectionRepository } from "../../../../../repositories/collection/col
 
 import { readAccountsCloudLoans } from "../../../../../services/accounts/accountsCloudLoanReader";
 
-import { readApprovedCloudCollections } from "../../../../../services/collection/collectionDepartmentReader.D521";
+import { readApprovedCustomerFinancialRecords } from "../../../../../services/collection/collectionDepartmentReader.D521";
 
 // ============================================================
 // HELPERS
@@ -154,7 +154,7 @@ export default async function customerOfficeMapper(
   customers: CustomerProfile[],
   financialSource?: {
     loans: Awaited<ReturnType<typeof readAccountsCloudLoans>>;
-    collections: Awaited<ReturnType<typeof readApprovedCloudCollections>>;
+    collections: Awaited<ReturnType<typeof readApprovedCustomerFinancialRecords>>;
   },
 ): Promise<Array<OfficeCustomer & {
   totalLoans: number;
@@ -608,9 +608,12 @@ export function mapCloudCustomerIdentity(
 
 export async function readWebsiteCloudCustomerFinance(
   profiles: CustomerProfile[],
+  nativeAuthority?: () => Promise<void>,
 ): Promise<OfficeCustomer[]> {
 
-  if (
+  if (nativeAuthority) {
+    await nativeAuthority();
+  } else if (
     typeof window === "undefined" ||
     window.location.origin !== "https://paisarule.com"
   ) {
@@ -619,7 +622,11 @@ export async function readWebsiteCloudCustomerFinance(
 
   const loans = await readAccountsCloudLoans();
 
-  const collections = await readApprovedCloudCollections(loans);
+  if (nativeAuthority) await nativeAuthority();
+
+  const collections = await readApprovedCustomerFinancialRecords();
+
+  if (nativeAuthority) await nativeAuthority();
 
   if (!Array.isArray(loans) || !Array.isArray(collections)) {
     throw Error("CLOUD_FINANCIAL_DATA_UNAVAILABLE");
@@ -656,6 +663,8 @@ export async function readWebsiteCloudCustomerFinance(
     visibleProfiles,
     {loans,collections}
   );
+
+  if (nativeAuthority) await nativeAuthority();
 
   const identities = mapCloudCustomerIdentity(
     visibleProfiles

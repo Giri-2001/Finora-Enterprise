@@ -728,11 +728,60 @@ export default function CustomerDepartment({
           // Continue the original verified financial read.
           // Financial values remain unavailable until success.
 
-          if (!nativeCustomerRead && websiteAuthenticatedCloud) {
+          async function assertNativeCustomerFinanceAuthority(): Promise<void> {
+            if (
+              !nativeCustomerRead ||
+              !nativeBinding ||
+              cancelled ||
+              nativeRevoked ||
+              revision !== storageManager.getLifecycleRevision() ||
+              storageManager.getStorageMode() !== StorageMode.CLOUD ||
+              storageManager.getDataContext() !== "REAL"
+            ) {
+              throw Error("NATIVE_CUSTOMER_FINANCE_SCOPE_REQUIRED");
+            }
+
+            const session = await readNativeCustomerOwnerSession();
+            const current = requireBusinessContext();
+            const verified = getPaisaruleVerifiedNumberingScope();
+            const config = storageManager.getConfiguration();
+
+            if (
+              cancelled ||
+              nativeRevoked ||
+              revision !== storageManager.getLifecycleRevision() ||
+              storageManager.getStorageMode() !== StorageMode.CLOUD ||
+              storageManager.getDataContext() !== "REAL" ||
+              session.binding !== nativeBinding ||
+              session.ownerId !== scope.ownerId ||
+              session.businessId !== scope.businessId ||
+              session.branchId !== scope.branchId ||
+              current.ownerId !== scope.ownerId ||
+              current.businessId !== scope.businessId ||
+              current.branchId !== scope.branchId ||
+              config.ownerId !== scope.ownerId ||
+              config.businessId !== scope.businessId ||
+              config.branchId !== scope.branchId ||
+              !verified ||
+              verified.binding !== nativeBinding ||
+              verified.ownerId !== scope.ownerId ||
+              verified.businessId !== scope.businessId ||
+              verified.branchId !== scope.branchId
+            ) {
+              throw Error("NATIVE_CUSTOMER_FINANCE_SCOPE_CHANGED");
+            }
+          }
+
+          if (nativeCustomerRead || websiteAuthenticatedCloud) {
             try {
 
               mappedCustomers =
-                await readWebsiteCloudCustomerFinance(profiles);
+                await readWebsiteCloudCustomerFinance(
+                  profiles,
+                  nativeCustomerRead
+                    ? assertNativeCustomerFinanceAuthority
+                    : undefined
+                );
 
               verifiedFinanceRead = true;
 
@@ -743,6 +792,7 @@ export default function CustomerDepartment({
 
           if (
             cancelled ||
+            nativeRevoked ||
             revision !== storageManager.getLifecycleRevision() ||
             storageManager.getStorageMode() !== StorageMode.CLOUD
           ) {

@@ -132,32 +132,57 @@ export function nativeLoanRendererBridge(): Plugin {
             }
 
 
-            // PAISARULE T5-R7E8C1
-            // Native-only customer financial summary.
+            // PAISARULE T6-R4-I2-R2B
+            // Customer finance is now wired in authoritative source.
+            // Validate the permanent connection without rewriting
+            // origin checks, imports, or session authority.
             const customerFinanceFile = id
                 .split("?")[0]
                 .replace(/\\/g, "/");
+
+            function requireFinanceSource(
+                markers: readonly string[],
+                label: string
+            ): void {
+                for (const marker of markers) {
+                    if (!code.includes(marker)) {
+                        throw Error(label + ": " + marker);
+                    }
+                }
+            }
 
             if (
                 customerFinanceFile.endsWith(
                     "/app/renderer/v2/components/customers/hub/CustomerDepartment.tsx"
                 )
             ) {
-                const guard =
-                    "if (!nativeCustomerRead && websiteAuthenticatedCloud) {";
-
-                if (code.split(guard).length !== 2) {
-                    throw Error("NATIVE_CUSTOMER_FINANCE_GUARD_MISMATCH");
-                }
-
-                code = code.replace(
-                    guard,
-                    "if (nativeCustomerRead || websiteAuthenticatedCloud) {"
-                );
+                requireFinanceSource([
+                    "async function assertNativeCustomerFinanceAuthority()",
+                    "if (nativeCustomerRead || websiteAuthenticatedCloud) {",
+                    "await readWebsiteCloudCustomerFinance(",
+                    "? assertNativeCustomerFinanceAuthority",
+                    "const session = await readNativeCustomerOwnerSession();",
+                    "NATIVE_CUSTOMER_FINANCE_SCOPE_REQUIRED",
+                    "NATIVE_CUSTOMER_FINANCE_SCOPE_CHANGED",
+                    "session.binding !== nativeBinding",
+                    "session.ownerId !== scope.ownerId",
+                    "session.businessId !== scope.businessId",
+                    "session.branchId !== scope.branchId",
+                    "verified.binding !== nativeBinding",
+                    "verified.ownerId !== scope.ownerId",
+                    "verified.businessId !== scope.businessId",
+                    "verified.branchId !== scope.branchId",
+                    "revision !== storageManager.getLifecycleRevision()",
+                    'storageManager.getDataContext() !== "REAL"',
+                    "nativeRevoked",
+                    "verifiedFinanceRead = true;",
+                    "CLOUD_CUSTOMER_FINANCE_SCOPE_CHANGED"
+                ], "NATIVE_CUSTOMER_FINANCE_GUARD_MISMATCH");
 
                 console.log(
                     "NATIVE_CUSTOMER_FINANCE_CONNECTION=PASS"
                 );
+
                 return { code, map: null };
             }
 
@@ -166,33 +191,38 @@ export function nativeLoanRendererBridge(): Plugin {
                     "/app/renderer/v2/components/customers/office/CustomerOfficeController/mappers/customerOfficeMapper.ts"
                 )
             ) {
-                const guard =
-                    'window.location.origin !== "https://paisarule.com"';
+                requireFinanceSource([
+                    "nativeAuthority?: () => Promise<void>",
+                    "if (nativeAuthority) {",
+                    'window.location.origin !== "https://paisarule.com"',
+                    "WEBSITE_FINANCE_ORIGIN_REQUIRED",
+                    "const loans = await readAccountsCloudLoans();",
+                    "const collections = await readApprovedCustomerFinancialRecords();",
+                    "CUSTOMER_FINANCIAL_SUMMARY_UNAVAILABLE",
+                    "UNVERIFIED_CUSTOMER_OUTSTANDING"
+                ], "NATIVE_CUSTOMER_FINANCE_ORIGIN_MISMATCH");
 
-                if (code.split(guard).length !== 2) {
-                    throw Error("NATIVE_CUSTOMER_FINANCE_ORIGIN_MISMATCH");
+                const authorityChecks =
+                    code.split("await nativeAuthority();").length - 1;
+
+                if (authorityChecks !== 4) {
+                    throw Error(
+                        "NATIVE_CUSTOMER_FINANCE_AUTHORITY_COUNT_MISMATCH"
+                    );
                 }
 
-                code = code.replace(
-                    guard,
-                    '(window.location.origin !== "https://paisarule.com" && !paisaruleNativeCustomerFinancePlatform())'
-                );
-
-                code =
-                    'import { isNativeCustomerPlatform as paisaruleNativeCustomerFinancePlatform } from "/app/renderer/v2/storage/adapters/paisaruleCloudCustomerTransport.D521";\n' +
-                    code;
-
-                code = replaceExact(
-                    code,
-                    /const collections = await readApprovedCloudCollections\(loans\);/g,
-                    "const collections = await readApprovedCustomerFinancialRecords();",
-                    1,
-                    "native-customer-express-financial-read"
-                );
-
-                code =
-                    'import { readApprovedCustomerFinancialRecords } from "/app/renderer/v2/services/collection/collectionDepartmentReader.D521";\n' +
-                    code;
+                if (
+                    code.includes(
+                        "const collections = await readApprovedCloudCollections(loans);"
+                    ) ||
+                    code.includes(
+                        "paisaruleNativeCustomerFinancePlatform"
+                    )
+                ) {
+                    throw Error(
+                        "NATIVE_CUSTOMER_FINANCE_LEGACY_REWRITE_PRESENT"
+                    );
+                }
 
                 console.log(
                     "NATIVE_CUSTOMER_EXPRESS_FINANCE=PASS"
@@ -201,11 +231,11 @@ export function nativeLoanRendererBridge(): Plugin {
                 console.log(
                     "NATIVE_CUSTOMER_FINANCE_ORIGIN=PASS"
                 );
+
                 return { code, map: null };
             }
 
-
-            const file = id
+const file = id
                 .split("?")[0]
                 .replace(/\\/g, "/");
 
