@@ -11,4 +11,6 @@ export interface NotificationBellProps {
 
   onClick?: () => void;
 
+
+  disabled?: boolean;
 }

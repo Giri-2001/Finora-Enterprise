@@ -62,6 +62,7 @@ export default function NotificationBell({
 
   unreadCount,
 
+  disabled = false,
   onClick,
 
 }: NotificationBellProps) {
@@ -125,21 +126,19 @@ export default function NotificationBell({
 
   return (
 
-    <div
+    <div aria-disabled={disabled}
 
       style={
         containerStyle
       }
 
-      onClick={
-        onClick
-      }
+      onClick={disabled ? undefined : onClick}
 
       title="Notifications"
 
       role="button"
 
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
 
       aria-label="Notifications"
 

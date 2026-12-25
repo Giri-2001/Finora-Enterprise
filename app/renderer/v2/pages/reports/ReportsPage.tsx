@@ -1,3 +1,5 @@
+import RemindersOverduesPanel from "./RemindersOverduesPanel.D521";
+
 import { isNativeCustomerPlatform as isReportsNativePlatform } from "../../storage/adapters/paisaruleCloudCustomerTransport.D521";
 import { requireCollectionCloudScope as requireReportsStartupScope, assertCollectionCloudScope as assertReportsStartupScope } from "../../storage/adapters/paisaruleCollectionRefresh.D521";
 // ============================================================
@@ -196,7 +198,8 @@ type ReportType =
   | "monthly-collections"
   | "outstanding-loans"
   | "closed-loans"
-  | "customer-closed-loans";
+  | "customer-closed-loans"
+  | "reminders-overdues";
 
 // ============================================================
 // ACTION TYPE
@@ -409,6 +412,18 @@ const REPORT_OPTIONS: ReportOption[] = [
     enabled: true,
 
     icon: CheckCircle2,
+  },
+
+  {
+    id: "reminders-overdues",
+
+    title: "Reminders & Overdues",
+
+    subtitle: "Upcoming EMI Reminders & Outstanding Installment Tracking",
+
+    enabled: true,
+
+    icon: CalendarRange,
   },
 ];
 
@@ -1068,6 +1083,10 @@ export default function ReportsPage() {
       return;
     }
 
+    if (selectedReport === "reminders-overdues") {
+      return;
+    }
+
     if (selectedReport === "loan-statement" && !selectedLoanId) {
       return;
     }
@@ -1494,6 +1513,12 @@ export default function ReportsPage() {
               {/* ===============================================
                   LOAN STATEMENT
               =============================================== */}
+
+              {selectedReport === "reminders-overdues" && (
+                <RemindersOverduesPanel
+                  dataVersion={reportDataVersion}
+                />
+              )}
 
               {selectedReport === "loan-statement" && (
                 <>

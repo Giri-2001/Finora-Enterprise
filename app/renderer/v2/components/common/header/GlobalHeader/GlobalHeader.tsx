@@ -26,6 +26,8 @@
 
 import {
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import {
@@ -153,9 +155,9 @@ export default function GlobalHeader({
 
   notificationUnreadCount = 0,
 
-  onNotificationsClick,
 
-  onWalletClick,
+
+
 }: GlobalHeaderProps) {
 
 
@@ -168,8 +170,23 @@ export default function GlobalHeader({
     isMobile,
   } = useResponsive();
 
+  const [headerViewportWidth, setHeaderViewportWidth] =
+    useState(() => window.innerWidth);
+
+  useLayoutEffect(() => {
+    const update = () =>
+      setHeaderViewportWidth(window.innerWidth);
+
+    window.addEventListener("resize", update);
+    update();
+
+    return () =>
+      window.removeEventListener("resize", update);
+  }, []);
+
   const isTablet =
-    tokens.meta.viewport === "tablet";
+    tokens.meta.viewport === "tablet" ||
+    (!isMobile && headerViewportWidth <= 1200);
 
   const useTwoRowHeader =
     isMobile || isTablet;
@@ -541,21 +558,105 @@ export default function GlobalHeader({
      RENDER
   ========================================================= */
 
-  // FINORA_R196_B_EXE_CENTER
-  // Only Windows/Electron desktop.
-  // Tablet/mobile retain their existing responsive layout.
-  const finoraExeHeaderExactCenter =
-    !isTablet &&
-    !useTwoRowHeader &&
-    typeof window !== "undefined" &&
-    (!cloudPreview && typeof window.finora?.loginSession?.validate === "function") &&
-    window.innerWidth >= 1024; // FINORA_R197_C_EXE_BRIDGE
+  // PAISARULE_T6_R7_UNIVERSAL_HEADER_CENTER
+  // Center against the full header, never the remaining flex space.
+  const headerRef = useRef<HTMLElement>(null);
+  const headerLeftRef = useRef<HTMLDivElement>(null);
+  const headerRightRef = useRef<HTMLDivElement>(null);
+  const headerDateRef = useRef<HTMLSpanElement>(null);
+  const headerWalletRef = useRef<HTMLDivElement>(null);
+
+  const [centerWidth, setCenterWidth] = useState(0);
+
+  const dedicatedTitleRow =
+    useTwoRowHeader &&
+    (headerViewportWidth <= 400 || centerWidth < 100);
+
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    const left = headerLeftRef.current;
+    const right = headerRightRef.current;
+    const date = headerDateRef.current;
+    const wallet = headerWalletRef.current;
+
+    if (!header || !left || !right || !date || !wallet) {
+      return;
+    }
+
+    const measure = () => {
+      const bounds = header.getBoundingClientRect();
+      const midpoint = bounds.left + bounds.width / 2;
+
+      const leftBoundary = useTwoRowHeader
+        ? date.getBoundingClientRect().right
+        : left.getBoundingClientRect().right;
+
+      const rightBoundary = useTwoRowHeader
+        ? wallet.getBoundingClientRect().left
+        : right.getBoundingClientRect().left;
+
+      const gap = globalHeaderTokens.spacing.small;
+
+      const half = Math.max(
+        0,
+        Math.min(
+          midpoint - leftBoundary - gap,
+          rightBoundary - midpoint - gap,
+        ),
+      );
+
+      const nextWidth = Math.floor(half * 2);
+
+      setCenterWidth((current) =>
+        current === nextWidth ? current : nextWidth,
+      );
+    };
+
+    measure();
+
+    const observer = new ResizeObserver(measure);
+
+    [header, left, right, date, wallet].forEach(
+      (element) => observer.observe(element),
+    );
+
+    window.addEventListener("resize", measure);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [
+    useTwoRowHeader,
+    globalHeaderTokens.spacing.small,
+    loginDateDisplay,
+    walletBalanceDisplay,
+    businessName,
+    department,
+  ]);
   return (
 
     <header
+      ref={headerRef}
       style={
-        isTablet
+        dedicatedTitleRow
           ? {
+              ...containerStyle,
+              width: "100%",
+              maxWidth: "100%",
+              minWidth: 0,
+              boxSizing: "border-box",
+              height: "auto",
+              minHeight: "126px",
+              gridTemplateColumns:
+                "minmax(0, 1fr) auto minmax(0, 1fr)",
+              gridTemplateRows: "44px 44px auto",
+              rowGap: "4px",
+              paddingInline: "4px",
+              paddingBottom: "6px",
+              alignItems: "center",
+            }
+          : isTablet ? {
               ...containerStyle,
               height: "102px",
               minHeight: "102px",
@@ -569,9 +670,7 @@ export default function GlobalHeader({
               overflow: "visible",
               boxSizing: "border-box",
             }
-          : finoraExeHeaderExactCenter
-            ? { ...containerStyle, position: "relative" }
-            : containerStyle
+          : containerStyle
       }
     >
 
@@ -581,6 +680,7 @@ export default function GlobalHeader({
       ===================================================== */}
 
       <div
+        ref={headerLeftRef}
         style={
           useTwoRowHeader
             ? {
@@ -675,47 +775,48 @@ export default function GlobalHeader({
           useTwoRowHeader
             ? {
                 ...centerStyle,
-                gridColumn: "2",
-                gridRow: "2",
-                width: "auto",
-                maxWidth: "none",
+                gridColumn: "1 / -1",
+                gridRow: dedicatedTitleRow ? "3" : "2",
+                width: dedicatedTitleRow
+                  ? "100%"
+                  : `${centerWidth}px`,
+                maxWidth: "100%",
                 justifySelf: "center",
-                overflow: "visible",
+                alignSelf: "center",
+                overflow: "hidden",
+                pointerEvents: "none",
               }
-            : finoraExeHeaderExactCenter
-              ? {
-                  ...centerStyle,
-                  position: "absolute",
-                  left: "50%",
-                  top: "50%",
-                  transform: "translate(-50%, -50%)",
-                  width: "max-content",
-                  maxWidth: "36vw",
-                  gridColumn: "auto",
-                  gridRow: "auto",
-                  overflow: "hidden",
-                  pointerEvents: "none",
-                  zIndex: 1,
-                }
-              : centerStyle
+            : {
+                ...centerStyle,
+                position: "absolute",
+                left: "50%",
+                top: "50%",
+                transform: "translate(-50%, -50%)",
+                width: `${centerWidth}px`,
+                maxWidth: "100%",
+                gridColumn: "auto",
+                gridRow: "auto",
+                overflow: "hidden",
+                pointerEvents: "none",
+                zIndex: 1,
+              }
         }
       >
 
         <div
           style={
-            isTablet
-              ? {
-                  ...departmentStyle,
-                  maxWidth: "none",
-                  overflow: "visible",
-                  textOverflow: "clip",
-                }
-              : finoraExeHeaderExactCenter
-              ? {
-                  ...departmentStyle,
-                  textShadow: "none",
-                }
-              : departmentStyle
+            {
+              ...departmentStyle,
+              width: "100%",
+              minWidth: 0,
+              maxWidth: "100%",
+              textAlign: "center",
+              overflow: "hidden",
+              textOverflow: dedicatedTitleRow ? "clip" : "ellipsis",
+              whiteSpace: dedicatedTitleRow ? "normal" : "nowrap",
+              overflowWrap: dedicatedTitleRow ? "anywhere" : "normal",
+              transform: "none",
+            }
           }
         >
 
@@ -745,6 +846,7 @@ export default function GlobalHeader({
       ===================================================== */}
 
       <div
+        ref={headerRightRef}
         style={
           useTwoRowHeader
             ? {
@@ -781,6 +883,7 @@ export default function GlobalHeader({
         =================================================== */}
 
         <span
+          ref={headerDateRef}
           style={
             useTwoRowHeader
               ? {
@@ -932,9 +1035,7 @@ export default function GlobalHeader({
 
             unreadCount={notificationUnreadCount}
 
-            onClick={() => {
-              onNotificationsClick?.();
-            }}
+            disabled={true}
 
           />
 
@@ -961,6 +1062,7 @@ export default function GlobalHeader({
         =================================================== */}
 
         <div
+          ref={headerWalletRef}
           style={
             useTwoRowHeader
               ? {
@@ -982,11 +1084,9 @@ export default function GlobalHeader({
 
           type="button"
 
-          onClick={() => {
-            onWalletClick?.();
-          }}
+          disabled aria-disabled={true}
 
-          aria-label="Open PAISARULE Wallet"
+          aria-label="PAISARULE Wallet unavailable"
 
           title="PAISARULE Wallet"
 
