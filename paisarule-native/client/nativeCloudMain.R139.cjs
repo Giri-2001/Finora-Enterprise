@@ -43,6 +43,7 @@ const CUSTOMER_WRITE = "paisarule:cloud:customer-write";
 const LOAN_REQUEST = "paisarule:cloud:loan-request";
 
 const LOAN_REQUEST_OPERATIONS = Object.freeze([
+  "notification-customer",
   "collection-list",
   "collection-quote",
   "collection-save",
@@ -1734,7 +1735,7 @@ function mountNativeCloudMain({
           return denied("IPC_INVALID_ARGUMENTS",400);
 
         if (Buffer.byteLength(rawBody,"utf8") >
-            (operation.startsWith("collection-") ? 32768 : 11206656))
+            (operation === "notification-customer" ? 8192 : operation.startsWith("collection-") ? 32768 : 11206656))
           return denied("IPC_INVALID_ARGUMENTS",413);
 
         if (typeof binding !== "string")

@@ -109,7 +109,11 @@ function captureInitialEntry(): EntryState {
 
 const initialEntry = captureInitialEntry();
 
-export default function PaisaruleCloudOwnerEntry() {
+export default function PaisaruleCloudOwnerEntry({
+  showReleaseDownloads = false,
+}: {
+  showReleaseDownloads?: boolean;
+} = {}) {
 
   const [entry, setEntry] = useState<EntryState>(
     initialEntry
@@ -291,6 +295,7 @@ export default function PaisaruleCloudOwnerEntry() {
   // PAISARULE_R35B: Render login during recovery.
   return (
     <PaisaruleCloudLogin
+      showReleaseDownloads={showReleaseDownloads}
       sessionRecovery={recovery}
       onRetrySession={()=>{
         setRecovery("CHECKING");

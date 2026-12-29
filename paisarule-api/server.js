@@ -1152,7 +1152,31 @@ const prLoanDraftRuntime =
 const prLoanDraftHttp =
     prLoanDraftRuntime.handle;
 
+const prNotificationOwnerBinding =
+    require("./paisaruleNotificationOwnerHttp.T7.cjs")
+        .createNotificationProductionBinding({
+            pool:dbPool
+        });
+
+// BEGIN PAISARULE_T1_DELIVERY_COMPOSITION
+const prDeliveryLifecycle =
+  require("./paisaruleNotificationDeliveryLifecycle.T1.cjs")
+    .createDeliveryLifecycle({
+      env: process.env,
+      createPool: options => new Pool(options),
+      log: code => console.log(code)
+    });
+// END PAISARULE_T1_DELIVERY_COMPOSITION
+
 const server = http.createServer(async (req, res) => {
+
+  if (await prDeliveryLifecycle.handle(req,res)) {
+    return;
+  }
+
+  if (await prNotificationOwnerBinding.handle(req,res)) {
+    return;
+  }
 
   if (await prLoanDraftHttp(req,res)) {
     return;
@@ -2347,7 +2371,73 @@ server.once("close",()=>{
   });
 });
 
+// BEGIN PAISARULE_T7_REMINDER_SERVER_COMPOSITION
+
+const prReminderServerLifecycle =
+  require("./paisaruleNotificationReminderServerLifecycle.T7.cjs")
+    .createReminderServerLifecycle({
+      createPool: options => new Pool(options),
+      env: process.env,
+      log: code => console.log(code)
+    });
+
+server.once("close", () => {
+  void prReminderServerLifecycle.stop().catch(() => {
+    console.error("REMINDER_SCHEDULER_STOP_FAILED");
+  });
+});
+
+// END PAISARULE_T7_REMINDER_SERVER_COMPOSITION
+
+// BEGIN PAISARULE_T1_DISPATCH_COMPOSITION
+const prNotificationDispatcher =
+  require("./paisaruleNotificationDispatchLifecycle.T1.cjs")
+    .createDispatchLifecycle({
+      createPool: options => new Pool(options),
+      env: process.env,
+      log: code => console.log(code)
+    });
+
+server.once("close", () => {
+  void prNotificationDispatcher.stop().catch(() => {
+    console.error("NOTIFICATION_DISPATCHER_STOP_FAILED");
+  });
+});
+// END PAISARULE_T1_DISPATCH_COMPOSITION
+
+
+server.once("close", () => {
+  void prDeliveryLifecycle.stop().catch(() => {
+    console.error("DELIVERY_RUNTIME_STOP_FAILED");
+  });
+});
+
 server.listen(parsedPort, HOST, () => {
+
+  try {
+    prDeliveryLifecycle.start();
+  } catch {
+    console.error("DELIVERY_RUNTIME_START_FAILED");
+  }
+
+  // BEGIN PAISARULE_T7_REMINDER_SERVER_START
+
+  try {
+    prReminderServerLifecycle.start();
+  } catch {
+    console.error("REMINDER_SCHEDULER_START_FAILED");
+  }
+
+  // END PAISARULE_T7_REMINDER_SERVER_START
+
+// BEGIN PAISARULE_T1_DISPATCH_START
+try {
+  prNotificationDispatcher.start();
+} catch {
+  console.error("NOTIFICATION_DISPATCHER_START_FAILED");
+}
+// END PAISARULE_T1_DISPATCH_START
+
 
   // PAISARULE R117: Start only when release approved.
 
@@ -2408,9 +2498,19 @@ function shutdown() {
 
   }, 30000);
 
-  const retentionStop = usernameRetentionScheduler
-    ? usernameRetentionScheduler.stop()
-    : Promise.resolve();
+  // BEGIN PAISARULE_T7_REMINDER_SERVER_SHUTDOWN
+
+  const retentionStop = Promise.all([
+    prDeliveryLifecycle.stop(),
+    usernameRetentionScheduler
+      ? usernameRetentionScheduler.stop()
+      : Promise.resolve(),
+
+    prReminderServerLifecycle.stop(),
+    prNotificationDispatcher.stop()
+  ]);
+
+  // END PAISARULE_T7_REMINDER_SERVER_SHUTDOWN
 
   // Close remote event subscriptions concurrently
   // with HTTP shutdown, instead of waiting for the

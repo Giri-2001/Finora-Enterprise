@@ -25,10 +25,23 @@ const CollectionStudioPage = lazy(loadCollectionStudioPage);
 
 import {
   setPaisaruleAuthenticatedCloudContext,
+  getPaisaruleVerifiedNumberingScope,
   clearPaisaruleAuthenticatedCloudContext
 } from "../../services/business/businessContextService";
 
 import AppShell from "../../layouts/AppShell";
+
+import {
+  parseOtpIssue,
+  parseOtpVerify
+} from "../../components/notifications/customer-notifications.T7/customerConsentOtp.T1";
+
+import {
+  CustomerNotificationApiContext,
+  type CustomerNotificationApi,
+  type CustomerNotificationPreference
+} from "../../components/notifications/customer-notifications.T7/CustomerNotificationData.T7";
+import type { NotificationInboxApi, NotificationPage } from "../../components/notifications/customer-notifications.T7/NotificationCenter.T7";
 
 const loadCustomerDepartment = () => import("../../components/customers/hub/CustomerDepartment");
 const CustomerDepartment = lazy(loadCustomerDepartment);
@@ -41,6 +54,7 @@ import PaisaruleCloudFooter
 
 import {
   useEffect,
+  useMemo,
   useRef,
   useState
 } from "react";
@@ -1630,6 +1644,193 @@ function invalidateCloudContext(preservePage = false){
     }
   }
 
+  // T7: Existing owner-authenticated, same-origin inbox. No client secret.
+  const websiteInbox = useMemo(() => {
+    const scopeKey = JSON.stringify([
+      session.ownerId, session.businessId, session.branchId, session.binding
+    ]);
+
+    const currentScope = () => {
+      const scope = getPaisaruleVerifiedNumberingScope();
+      if (
+        window.location.origin !== "https://paisarule.com" ||
+        !mountedRef.current || logoutRef.current || logoutPendingRef.current ||
+        cloudBusinessRef.current !== session.businessId ||
+        !scope || scope.ownerId !== session.ownerId ||
+        scope.businessId !== session.businessId ||
+        scope.branchId !== session.branchId || scope.binding !== session.binding
+      ) throw Error("NOTIFICATION_SCOPE_UNAVAILABLE");
+      return scope.revision;
+    };
+
+    async function requestNotification(action: Record<string, unknown>, signal?: AbortSignal) {
+      const revision = currentScope();
+      if (signal?.aborted) throw Error("NOTIFICATION_REQUEST_CANCELLED");
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      signal?.addEventListener("abort", cancel, {once:true});
+      const timer = window.setTimeout(cancel, 15000);
+      try {
+        const response = await fetch("/owner/notifications/customer", {
+          method:"POST",
+          credentials:"same-origin",
+          redirect:"error",
+          cache:"no-store",
+          referrerPolicy:"no-referrer",
+          headers:{
+            "Content-Type":"application/json",
+            "X-Paisarule-Session-Binding":session.binding
+          },
+          body:JSON.stringify(action),
+          signal:controller.signal
+        });
+        if (response.status !== 200) throw Error("NOTIFICATION_REQUEST_DENIED");
+        const payload = await response.json();
+        if (
+          controller.signal.aborted || signal?.aborted ||
+          currentScope() !== revision ||
+          payload?.success !== true ||
+          !payload.data || typeof payload.data !== "object"
+        ) throw Error("NOTIFICATION_RESPONSE_UNAVAILABLE");
+        return payload.data;
+      } finally {
+        window.clearTimeout(timer);
+        signal?.removeEventListener("abort", cancel);
+      }
+    }
+
+    const api: NotificationInboxApi & CustomerNotificationApi = {
+      async issueConsentOtp(customerId,consentConfirmed,signal) {
+
+        if(!/^PAISA-CUS-(?!000000$)\d{6}$/.test(customerId))
+          throw Error("INVALID_CUSTOMER_ID");
+
+        return parseOtpIssue(
+          await requestNotification({
+            action:"otpIssue",
+            customerId,
+            consentConfirmed
+          },signal)
+        );
+      },
+
+      async verifyConsentOtp(customerId,challengeId,code,signal) {
+
+        if(
+          !/^PAISA-CUS-(?!000000$)\d{6}$/.test(customerId) ||
+          !/^[a-f0-9]{32}$/.test(challengeId) ||
+          !/^\d{6}$/.test(code)
+        ) throw Error("INVALID_CUSTOMER_OTP");
+
+        return parseOtpVerify(
+          await requestNotification({
+            action:"otpVerify",
+            customerId,
+            challengeId,
+            code
+          },signal),
+          customerId
+        );
+      },
+      async list(input, signal) {
+        const data = await requestNotification({action:"list", ...input}, signal);
+        const counts = ["unreadCount","totalCount","sentCount","failedCount","deliveredCount"];
+        if (!Array.isArray(data.rows) ||
+          !counts.every(key => typeof data[key] === "string" &&
+            /^\d+$/.test(data[key]) && Number.isSafeInteger(Number(data[key]))) ||
+          !["today","keepFrom","selectedDate"].every(key =>
+            typeof data[key] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data[key]))
+        ) throw Error("NOTIFICATION_PAGE_INVALID");
+        return data as NotificationPage;
+      },
+      async preference(customerId, signal) {
+
+        if (!/^PAISA-CUS-(?!000000$)\d{6}$/.test(customerId)) {
+          throw Error("INVALID_CUSTOMER_ID");
+        }
+
+        const data = await requestNotification(
+          {action:"preference", customerId},
+          signal
+        );
+
+        if (
+          data.customerId !== customerId ||
+          typeof data.enabled !== "boolean" ||
+          typeof data.eligibleToEnable !== "boolean" ||
+          typeof data.verificationRequired !== "boolean" ||
+          !(
+            data.registeredEmail === null ||
+            typeof data.registeredEmail === "string"
+          ) ||
+          typeof data.revision !== "string" ||
+          !/^\d+$/.test(data.revision)
+        ) throw Error("INVALID_NOTIFICATION_PREFERENCE");
+
+        for (const key of [
+          "firstEnabledAt","lastEnabledAt","lastDisabledAt"
+        ]) {
+          if (
+            data[key] !== null &&
+            (
+              typeof data[key] !== "string" ||
+              !Number.isFinite(Date.parse(data[key]))
+            )
+          ) throw Error("INVALID_NOTIFICATION_TIMESTAMP");
+        }
+
+        return data as CustomerNotificationPreference;
+      },
+
+      async toggle(customerId, enabled) {
+
+        if (
+          !/^PAISA-CUS-(?!000000$)\d{6}$/.test(customerId) ||
+          typeof enabled !== "boolean"
+        ) throw Error("INVALID_NOTIFICATION_TOGGLE");
+
+        const data = await requestNotification({
+          action:"toggle",
+          customerId,
+          enabled
+        });
+
+        if (
+          data.enabled !== enabled ||
+          typeof data.changed !== "boolean" ||
+          typeof data.revision !== "string" ||
+          !/^\d+$/.test(data.revision)
+        ) throw Error("NOTIFICATION_TOGGLE_NOT_CONFIRMED");
+      },
+
+      async markRead(notificationId) {
+        const data = await requestNotification({action:"markRead",notificationId});
+        if (data.status !== "READ") throw Error("NOTIFICATION_READ_NOT_CONFIRMED");
+        return {status:data.status};
+      },
+      async markAllRead() {
+        const data = await requestNotification({action:"markAllRead"});
+        if (data.status !== "READ") throw Error("NOTIFICATION_READ_NOT_CONFIRMED");
+        return {status:data.status};
+      }
+    };
+    return {api, scopeKey};
+  }, [session.ownerId, session.businessId, session.branchId, session.binding]);
+
+  // Only Reception may navigate on website inspection shortcuts.
+  // Never abandon a draft, report, collection or other active workspace.
+  useEffect(() => {
+    if (phase !== "READY" || page !== "reception") return;
+    const onShortcut = () => {
+      if (cloudBusinessRef.current && !logoutRef.current && !logoutPendingRef.current) {
+        setMessage("");
+        setPage("settings");
+      }
+    };
+    window.addEventListener("PAISARULE_WEB_INSPECTION_SHORTCUT", onShortcut);
+    return () => window.removeEventListener("PAISARULE_WEB_INSPECTION_SHORTCUT", onShortcut);
+  }, [phase, page]);
+
   // PAISARULE_R88H14R2A
   if(phase!=="READY"){
 
@@ -1990,12 +2191,7 @@ function invalidateCloudContext(preservePage = false){
 
         onLogout={()=>void logout()}
 
-        onNotificationsClick={()=>{
-
-          setMessage(
-            "Cloud notifications are not connected yet."
-          );
-        }}
+        notificationInbox={websiteInbox}
 
         onWalletClick={()=>{
 
@@ -2041,10 +2237,12 @@ function invalidateCloudContext(preservePage = false){
         }>
 {page==="customerDepartment" ? (
 
-          <CustomerDepartment
-            authenticatedCloud={true}
-            companyName={session.businessName ?? ""}
-          />
+          <CustomerNotificationApiContext.Provider value={websiteInbox.api}>
+            <CustomerDepartment
+              authenticatedCloud={true}
+              companyName={session.businessName ?? ""}
+            />
+          </CustomerNotificationApiContext.Provider>
 
         ) : page === "loans" ? (
 

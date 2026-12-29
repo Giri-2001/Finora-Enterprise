@@ -68,7 +68,10 @@ async function nativeDirectLoanFetch(input, init) {
     collectionOperations.has(collectionName) &&
     target.href === COLLECTION_BASE + collectionName;
 
-  if ((!allowedLoan && !allowedCollection) ||
+  const allowedNotification =
+    target.href === "https://native-api.paisarule.com/native/v1/owner/notifications/customer";
+
+  if ((!allowedLoan && !allowedCollection && !allowedNotification) ||
 
       init?.method !== "POST" ||
       init.redirect !== "manual" ||
@@ -113,6 +116,10 @@ async function nativeDirectLoanFetch(input, init) {
     body = Buffer.from(init.body);
   } else {
     throw Error("INVALID_NATIVE_LOAN_BODY");
+  }
+
+    if (allowedNotification && (body.length < 1 || body.length > 8192)) {
+    throw Error("NOTIFICATION_REQUEST_LIMIT");
   }
 
     if (allowedCollection && body.length > 32768) {

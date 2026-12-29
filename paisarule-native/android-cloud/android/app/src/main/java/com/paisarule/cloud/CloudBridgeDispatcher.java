@@ -962,6 +962,8 @@ final class CloudBridgeDispatcher {
                         );
 
                     if (rawBody.length() > 11206656 ||
+                        ("notification-customer".equals(selected) &&
+                         rawBody.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 8192) ||
                         (selected.startsWith("collections/") &&
                          rawBody.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 32768))
                         return settingsFailure(

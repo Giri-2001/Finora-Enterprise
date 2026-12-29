@@ -154,6 +154,8 @@ final class CloudWebMessageBridge {
     // TASK4 - Loan envelope limits preserve original HTTPS limits.
     private static int loanRequestLimit(String operation) {
 
+        if ("notification-customer".equals(operation)) return 8192;
+
         if ("document-upload".equals(operation))
             return 11206656;
 

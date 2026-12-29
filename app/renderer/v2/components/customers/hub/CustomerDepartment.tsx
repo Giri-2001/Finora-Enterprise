@@ -277,6 +277,7 @@ export default function CustomerDepartment({
   // ==========================================================
 
   const [customers, setCustomers] = useState<OfficeCustomer[]>([]);
+  const [nativeFinanceStatus, setNativeFinanceStatus] = useState("");
 
   const [verifiedCustomerFinance, setVerifiedCustomerFinance] =
     useState<{ scopeKey: string; revision: number } | null>(null);
@@ -483,6 +484,7 @@ export default function CustomerDepartment({
       }
       try {
         setCustomersLoading(true);
+        setNativeFinanceStatus("");
         setVerifiedCustomerFinance(null);
         setCloudIdentity(null);
         setNativeWizardAuthority(null);
@@ -785,8 +787,33 @@ export default function CustomerDepartment({
 
               verifiedFinanceRead = true;
 
-            } catch {
+            } catch (error) {
               // No false zero balances or local fallback.
+              if (nativeCustomerRead && !cancelled && !nativeRevoked) {
+                const code = error instanceof Error ? error.message : "";
+
+                const allowed = [
+                  "NATIVE_CUSTOMER_FINANCE_SCOPE_REQUIRED",
+                  "NATIVE_CUSTOMER_FINANCE_SCOPE_CHANGED",
+                  "VERIFIED_ACCOUNTS_SCOPE_REQUIRED",
+                  "ACCOUNTS_CLOUD_SCOPE_CHANGED",
+                  "CLOUD_PORTFOLIO_UNAVAILABLE",
+                  "INVALID_PORTFOLIO_RESPONSE",
+                  "CLOUD_COLLECTION_LIST_UNAVAILABLE",
+                  "CLOUD_COLLECTION_RECORD_INVALID",
+                  "AUTHENTICATED_COLLECTION_SCOPE_REQUIRED",
+                  "REPORT_COLLECTION_RECORD_INVALID",
+                  "REPORT_COLLECTION_STATUS_INVALID",
+                  "UNVERIFIED_CUSTOMER_OUTSTANDING",
+                  "CUSTOMER_FINANCIAL_SUMMARY_UNAVAILABLE"
+                ];
+
+                setNativeFinanceStatus(
+                  allowed.includes(code)
+                    ? code
+                    : "FINANCE_READ_UNAVAILABLE"
+                );
+              }
             }
           }
 
@@ -1135,6 +1162,11 @@ export default function CustomerDepartment({
         />
       ) : (
         <>
+          {nativeCustomerRead && nativeFinanceStatus && !customersLoading && (
+            <small role="status" style={{padding:"4px 12px"}}>
+              Financial summary unavailable: {nativeFinanceStatus}
+            </small>
+          )}
           {customersLoading ? null : customerLoadError ? (
             <div>{customerLoadError}</div>
           ) : authenticatedCloud ? (

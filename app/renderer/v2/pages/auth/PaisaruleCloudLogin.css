@@ -1203,3 +1203,117 @@
 }
 
 /* END PAISARULE_R198V26P2_SAVED_REMOVAL */
+
+
+/* PAISARULE_T7_RELEASE_DOWNLOAD_UI */
+
+.pr-cloud .pr-cloud-release-downloads {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cloud-outline);
+  min-width: 0;
+}
+
+.pr-cloud .pr-cloud-release-downloads h3 {
+  margin: 0 0 9px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--cloud-foreground);
+}
+
+.pr-cloud .pr-cloud-release-download-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.pr-cloud .pr-cloud-release-download-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 7px 5px;
+  border: 1px solid var(--cloud-accent);
+  border-radius: 10px;
+  background: var(--cloud-surface-soft);
+  color: var(--cloud-accent);
+  text-align: center;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.pr-cloud .pr-cloud-release-download-link small {
+  color: var(--cloud-foreground-soft);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.pr-cloud .pr-cloud-release-download-link:focus-visible {
+  outline: 2px solid var(--cloud-accent);
+  outline-offset: 3px;
+}
+
+.pr-cloud .pr-cloud-release-download-link:hover {
+  background: var(--cloud-surface);
+}
+
+/* Website-only scrolling: never affects native login. */
+
+.pr-cloud:has(.pr-cloud-release-downloads) {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pr-cloud:has(.pr-cloud-release-downloads)
+  > .pr-cloud-container {
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.pr-cloud:has(.pr-cloud-release-downloads)
+  .pr-cloud-login-section {
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  justify-content: flex-start;
+}
+
+.pr-cloud:has(.pr-cloud-release-downloads)
+  .pr-cloud-auth-wrap {
+  flex-shrink: 0;
+  margin-top: 0;
+}
+
+.pr-cloud:has(.pr-cloud-release-downloads)
+  .pr-cloud-footer {
+  flex-shrink: 0;
+}
+
+@media (max-width: 420px) {
+  .pr-cloud .pr-cloud-release-downloads {
+    margin-top: 10px;
+    padding-top: 9px;
+  }
+
+  .pr-cloud .pr-cloud-release-download-grid {
+    gap: 7px;
+  }
+
+  .pr-cloud .pr-cloud-release-download-link {
+    min-height: 44px;
+    font-size: 12px;
+  }
+}

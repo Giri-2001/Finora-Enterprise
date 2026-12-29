@@ -207,6 +207,12 @@ function createLoanFinalTransaction({
                 fail("FINAL_LOAN_SCOPE_CHANGED");
             }
 
+            // TASK7: Queue only after final owner authority.
+            // This outbox shares the financial transaction.
+            await require(
+                "./paisaruleNotificationFinancialHooks.T7.cjs"
+            ).afterLoan(client,scope,result);
+
             commitAttempted=true;
 
             const confirmation=

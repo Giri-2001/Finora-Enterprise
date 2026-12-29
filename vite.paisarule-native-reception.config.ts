@@ -43,7 +43,7 @@ function nativeReceptionTransport(): Plugin {
         code.match(requestPattern) || [];
 
       if (
-        guards.length !== 2 ||
+        guards.length !== 3 ||
         requests.length !== 1
       ) {
         this.error(
@@ -64,6 +64,18 @@ function nativeReceptionTransport(): Plugin {
           "const response = await nativeReceptionRequest(operation, signal);"
         );
 
+      const inboxAnchor =
+        'const response = await fetch("/owner/notifications/customer", {';
+
+      if (patched.split(inboxAnchor).length !== 2) {
+        this.error("Unexpected native notification request contract");
+      }
+
+      const connected = patched.replace(
+        inboxAnchor,
+        'const response = await nativeLoanRendererFetch("https://paisarule.com/owner/notifications/customer", {'
+      );
+
       transformed++;
 
       return {
@@ -72,7 +84,10 @@ import {
   nativeReceptionAvailable,
   nativeReceptionRequest
 } from "/paisarule-native/renderer/nativeReceptionTransport.ts";
-` + patched,
+import {
+  nativeLoanRendererFetch
+} from "/app/renderer/v2/storage/adapters/paisaruleNativeLoanRenderer.T4R6C";
+` + connected,
 
         map: null
       };

@@ -36,6 +36,7 @@
         operation === "settings.save";
 
     const loanOperations = Object.freeze([
+        "notification-customer",
         "commit",
         "confirmations",
         "create",
@@ -60,6 +61,9 @@
     ]);
 
     function loanRequestLimit(operation) {
+
+        if (operation === "notification-customer")
+            return 8192;
 
         if (operation === "collection-list" ||
             operation === "collection-quote" ||

@@ -67,7 +67,165 @@
   <body>
     <div id="root"></div>
 
-    <script
+    <script type="module">
+if (import.meta.env.VITE_PAISARULE_BRAND_POPUP === "1") {
+  const host = window.location.hostname;
+
+  const allowedHost =
+    window.location.protocol === "https:" &&
+    (
+      host === "paisarule.com" ||
+      /^[0-9a-f]{8}-paisarule-website\.d-girishkumar4171\.workers\.dev$/i.test(host)
+    );
+
+  if (allowedHost) {
+
+    const openPaisaruleBrandDialog = () => {
+
+      if (document.getElementById("pr-brand-shortcut-dialog")) {
+        return;
+      }
+
+      if (!document.body) return;
+
+      const image =
+        document.querySelector(
+          'button[title="Refresh current page"] img'
+        ) ||
+        Array.from(document.images).find(
+          item => /paisarule/i.test(item.alt)
+        );
+
+      const icon = document.querySelector(
+        'link[rel~="icon"]'
+      );
+
+      const logo =
+        image?.currentSrc ||
+        image?.src ||
+        icon?.href;
+
+      const dialog = document.createElement("dialog");
+      dialog.id = "pr-brand-shortcut-dialog";
+      dialog.setAttribute("aria-label", "PAISARULE");
+
+      Object.assign(dialog.style, {
+        margin: "auto",
+        padding: "32px",
+        width: "min(340px, 85vw)",
+        maxWidth: "calc(100vw - 32px)",
+        boxSizing: "border-box",
+        borderRadius: "24px",
+        border: "1px solid #c9a227",
+        background: "#ffffff",
+        color: "#17202a",
+        fontFamily: "inherit",
+        textAlign: "center",
+        boxShadow: "0 20px 80px #0005"
+      });
+
+      if (logo) {
+        const photo = document.createElement("img");
+
+        photo.src = logo;
+        photo.alt = "PAISARULE";
+
+        Object.assign(photo.style, {
+          display: "block",
+          width: "160px",
+          height: "160px",
+          objectFit: "contain",
+          margin: "0 auto 18px",
+          borderRadius: "20px"
+        });
+
+        dialog.appendChild(photo);
+      }
+
+      const title = document.createElement("h2");
+      title.textContent = "PAISARULE";
+
+      Object.assign(title.style, {
+        fontSize: "24px",
+        fontWeight: "750",
+        letterSpacing: "1px",
+        margin: "0 0 24px"
+      });
+
+      dialog.appendChild(title);
+
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "Close";
+
+      Object.assign(close.style, {
+        minHeight: "44px",
+        padding: "10px 28px",
+        border: "1px solid #c9a227",
+        borderRadius: "12px",
+        background: "#f7eabe",
+        color: "#17202a",
+        cursor: "pointer",
+        fontFamily: "inherit",
+        fontWeight: "700"
+      });
+
+      close.addEventListener(
+        "click",
+        () => dialog.close()
+      );
+
+      dialog.appendChild(close);
+
+      dialog.addEventListener(
+        "close",
+        () => dialog.remove(),
+        { once: true }
+      );
+
+      document.body.appendChild(dialog);
+
+      try {
+        dialog.showModal();
+        close.focus();
+      } catch {
+        dialog.remove();
+      }
+    };
+
+    window.addEventListener(
+      "keydown",
+      event => {
+
+        const key = event.key.toLowerCase();
+        const modifier = event.ctrlKey || event.metaKey;
+
+        const inspectionShortcut =
+          key === "f12" ||
+          (
+            modifier &&
+            event.shiftKey &&
+            ["i", "j", "c"].includes(key)
+          ) ||
+          (
+            modifier &&
+            !event.shiftKey &&
+            key === "u"
+          );
+
+        if (!inspectionShortcut) return;
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        openPaisaruleBrandDialog();
+      },
+      { capture: true }
+    );
+  }
+}
+</script>
+<script
       type="module"
       src="/app/renderer/v2/main.tsx"
     ></script>

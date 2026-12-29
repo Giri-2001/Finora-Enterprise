@@ -30,6 +30,10 @@ const CUSTOMER_ROUTES=new Set([
     "/owner/storage/customers/draft/edit/discover"
 ]);
 
+const NOTIFICATION_ROUTES=new Set([
+    "/owner/notifications/customer"
+]);
+
 const MEDIA_ROUTES=new Set([
     "/owner/storage/customers/media/start",
     "/owner/storage/customers/media/status",
@@ -44,14 +48,26 @@ function createCustomerProductionAuthority({
     kind="CUSTOMER"
 }={}){
 
-    if(kind!=="CUSTOMER" && kind!=="MEDIA"){
+    if(kind!=="CUSTOMER" && kind!=="MEDIA" && kind!=="NOTIFICATION"){
         throw Error("INVALID_CUSTOMER_AUTHORITY_KIND");
     }
 
-    const routes=
-        kind==="MEDIA" ? MEDIA_ROUTES : CUSTOMER_ROUTES;
+    const routes=kind==="MEDIA"
+        ? MEDIA_ROUTES
+        : kind==="NOTIFICATION"
+            ? NOTIFICATION_ROUTES
+            : CUSTOMER_ROUTES;
 
     const identityKeys=Object.keys(PRODUCTION_IDENTITY);
+
+    if (
+        kind==="NOTIFICATION" &&
+        env.PAISARULE_NOTIFICATION_RELEASE_APPROVED!=="1"
+    ) {
+        return async function denyNotification() {
+            return false;
+        };
+    }
 
     const limitedAuthority=
         createLimitedCustomerWriteAuthority({env,now});

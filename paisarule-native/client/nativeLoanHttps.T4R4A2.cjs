@@ -20,6 +20,9 @@ function collectionOperation(operation) {
 }
 
 function nativeOperationUrl(operation) {
+ if(operation==="notification-customer"){
+  return "https://native-api.paisarule.com/native/v1/owner/notifications/customer";
+ }
  return collectionOperation(operation)
   ? COLLECTION_BASE + operation.slice("collection-".length)
   : BASE + operation;
@@ -48,6 +51,7 @@ if(MAX_REQUEST_BYTES>MAX_DOCUMENT_BYTES){
 }
 
 const OPERATIONS=Object.freeze([
+ "notification-customer",
  "commit",
  "confirmations",
  "create",
@@ -182,6 +186,8 @@ function denied(error,httpStatus=503){
 
 function requestLimit(operation){
 
+ if(operation==="notification-customer")return 8192;
+
  if(collectionOperation(operation))return 32768;
 
  if(operation==="create")return MAX_REQUEST_BYTES;
@@ -196,6 +202,8 @@ function requestLimit(operation){
 }
 
 function responseLimit(operation){
+
+ if(operation==="notification-customer")return 131072;
 
  if([
   "document-download",

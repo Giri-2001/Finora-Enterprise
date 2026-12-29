@@ -15,10 +15,23 @@ if (!root) {
 
 root.setAttribute("spellcheck", "false");
 
+// Best-effort website shortcut handling. Not a browser security boundary.
+window.addEventListener("keydown", event => {
+  const key = event.key.toLowerCase();
+  const modifier = event.ctrlKey || event.metaKey;
+  const inspectionShortcut = key === "f12" ||
+    (modifier && event.shiftKey && ["i","j","c"].includes(key)) ||
+    (modifier && !event.shiftKey && key === "u");
+  if (!inspectionShortcut) return;
+  event.preventDefault();
+  event.stopPropagation();
+  window.dispatchEvent(new Event("PAISARULE_WEB_INSPECTION_SHORTCUT"));
+}, {capture:true});
+
 createRoot(root).render(
   <React.StrictMode>
     <ThemeProvider>
-      <PaisaruleCloudOwnerEntry />
+      <PaisaruleCloudOwnerEntry showReleaseDownloads={true} />
       <FinoraDialogHost />
     </ThemeProvider>
   </React.StrictMode>

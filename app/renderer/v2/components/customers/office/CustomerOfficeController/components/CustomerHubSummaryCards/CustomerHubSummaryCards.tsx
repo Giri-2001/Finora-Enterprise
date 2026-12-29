@@ -332,11 +332,14 @@ export default function CustomerHubSummaryCards({
           CUSTOMER DATA
       ===================================================== */}
 
-      <div
+      <button
+        type="button"
         style={{
           ...cardStyle(summaryStyles),
 
           order: summaryStyles.customerDataOrder,
+          fontFamily: "inherit",
+          cursor: "pointer"
         }}
         onClick={onOpenCustomerData}
       >
@@ -345,7 +348,7 @@ export default function CustomerHubSummaryCards({
         <div style={valueStyle(summaryStyles)}>View</div>
 
         <div style={descriptionStyle(summaryStyles)}>Profile Details</div>
-      </div>
+      </button>
     </div>
   );
 }

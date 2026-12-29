@@ -740,6 +740,12 @@ for(const entry of previousDates.rows){
         "ATOMIC_LOAN_UPDATE_FAILED"
     );
 
+    // TASK7: Preserve the authoritative receipt.
+    // A replay returns earlier and cannot enqueue again.
+    await require(
+        "./paisaruleNotificationFinancialHooks.T7.cjs"
+    ).afterCollection(client,scope,collection);
+
     return {
         committed:false,
         alreadyCommitted:false,

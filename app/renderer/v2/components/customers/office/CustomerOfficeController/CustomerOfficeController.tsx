@@ -21,6 +21,8 @@ import { useEffect, useState } from "react";
 
 import SmartWallPanel from "./components/SmartWallPanel";
 
+import CustomerNotificationData from "../../../notifications/customer-notifications.T7/CustomerNotificationData.T7";
+
 import WorkDeskPanel from "./components/WorkDeskPanel";
 
 import useCustomerOfficeController from "./hooks/useCustomerOfficeController";
@@ -37,7 +39,7 @@ import { getLoansResult } from "../../../../repositories/loan/loanRepository";
    VIEW MODE
 =========================================================== */
 
-type CustomerOfficeView = "wall" | "workspace";
+type CustomerOfficeView = "wall" | "workspace" | "data";
 
 /* ===========================================================
    COMPONENT
@@ -236,7 +238,7 @@ export default function CustomerOfficeController({
      * No duplicate page is created here.
      */
 
-    console.log("FINORA CUSTOMER DATA REQUEST");
+    setView("data");
   }
 
   /* =========================================================
@@ -253,7 +255,7 @@ export default function CustomerOfficeController({
 
   useEffect(() => {
 
-    if (view !== "workspace") return;
+    if (view !== "workspace" && view !== "data") return;
 
     const handleWorkspaceBack = () => {
       handleReturnToWall();
@@ -340,7 +342,12 @@ export default function CustomerOfficeController({
         controller.clearSelection();
       }}
     >
-      {view === "wall" || !financialDataAvailable ? (
+      {view === "data" ? (
+        <CustomerNotificationData
+          customers={customers}
+          onBack={handleReturnToWall}
+        />
+      ) : view === "wall" || !financialDataAvailable ? (
         /* ===================================================
              CUSTOMER RECEPTION WALL
           =================================================== */

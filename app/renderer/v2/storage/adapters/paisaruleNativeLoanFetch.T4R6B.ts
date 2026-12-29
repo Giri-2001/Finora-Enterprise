@@ -107,7 +107,9 @@ export function createNativeLoanFetch(
 
         if (
             typeof input !== "string" ||
-            (!input.startsWith(PREFIX) && !input.startsWith(COLLECTION_PREFIX))
+            (!input.startsWith(PREFIX) &&
+             !input.startsWith(COLLECTION_PREFIX) &&
+             input !== "https://paisarule.com/owner/notifications/customer")
         ) {
             throw Error("NATIVE_LOAN_ROUTE_DENIED");
         }
@@ -115,15 +117,24 @@ export function createNativeLoanFetch(
         const collectionRequest =
             input.startsWith(COLLECTION_PREFIX);
 
-        const operation = collectionRequest
-            ? "collection-" + input.slice(COLLECTION_PREFIX.length)
-            : input.slice(PREFIX.length);
+        const notificationRequest =
+            input === "https://paisarule.com/owner/notifications/customer";
+
+        const operation = notificationRequest
+            ? "notification-customer"
+            : collectionRequest
+                ? "collection-" + input.slice(COLLECTION_PREFIX.length)
+                : input.slice(PREFIX.length);
+
+        if (!notificationRequest && operation === "notification-customer") {
+            throw Error("NATIVE_NOTIFICATION_ROUTE_DENIED");
+        }
 
         if (!collectionRequest && operation.startsWith("collection-")) {
             throw Error("NATIVE_COLLECTION_ROUTE_DENIED");
         }
 
-        if (!OPERATIONS.has(operation)) {
+        if (!notificationRequest && !OPERATIONS.has(operation)) {
             throw Error("NATIVE_LOAN_OPERATION_DENIED");
         }
 
@@ -176,7 +187,7 @@ export function createNativeLoanFetch(
         const rawBody = init.body;
 
         const requestLimit =
-            collectionRequest ? 32768 : operation === "document-upload"
+            notificationRequest ? 8192 : collectionRequest ? 32768 : operation === "document-upload"
                 ? MAX_DOCUMENT
                 : MAX_REQUEST;
 
@@ -350,6 +361,7 @@ export function createNativeLoanFetch(
             const body = JSON.stringify(result.body);
 
             const responseLimit =
+                notificationRequest ? 131072 :
                 operation === "document-download" ||
                 operation === "document-preview"
                     ? MAX_DOCUMENT

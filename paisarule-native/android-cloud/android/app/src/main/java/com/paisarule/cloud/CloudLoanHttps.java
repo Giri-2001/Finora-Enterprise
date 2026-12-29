@@ -138,6 +138,9 @@ final class CloudLoanHttps {
     }
 
     private static String operationUrl(String operation) {
+        if ("notification-customer".equals(operation)) {
+            return "https://native-api.paisarule.com/native/v1/owner/notifications/customer";
+        }
         if (collectionOperation(operation)) {
             return COLLECTION_BASE +
                 operation.substring("collections/".length());
@@ -151,7 +154,7 @@ final class CloudLoanHttps {
     }
 
     static boolean allowed(String operation) {
-        return OPERATIONS.contains(operation) || collectionOperation(operation);
+        return "notification-customer".equals(operation) || OPERATIONS.contains(operation) || collectionOperation(operation);
     }
 
     private static boolean hex(String value) {
@@ -357,6 +360,8 @@ final class CloudLoanHttps {
 
     private static int requestLimit(String operation) {
 
+        if ("notification-customer".equals(operation)) return 8192;
+
         if (collectionOperation(operation))
             return 32 * 1024;
 
@@ -371,6 +376,8 @@ final class CloudLoanHttps {
     }
 
     private static int responseLimit(String operation) {
+
+        if ("notification-customer".equals(operation)) return 131072;
 
         if("document-download".equals(operation))
             return MAX_DOCUMENT;

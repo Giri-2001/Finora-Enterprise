@@ -10,6 +10,8 @@ import {
 } from "./paisaruleOwnerAuthClient.D521";
 import { lazy, Suspense } from "react";
 
+const BUSINESS_REGISTRATION_BUTTON_ENABLED = false;
+
 const PaisaruleBusinessRegistration = lazy(
   () => import("./PaisaruleBusinessRegistration")
 );
@@ -42,6 +44,7 @@ const THEMES: {
 ];
 
 type CloudLoginProps = {
+  showReleaseDownloads?: boolean;
   sessionRecovery?: "CHECKING" | "NONE" | "ACTIVE" | "UNAVAILABLE";
   onRetrySession?: () => void;
   enabled?: boolean;
@@ -51,6 +54,7 @@ type CloudLoginProps = {
 };
 
 export default function PaisaruleCloudLogin({
+  showReleaseDownloads = false,
   enabled = false,
   sessionRecovery = "NONE",
   onRetrySession,
@@ -1791,10 +1795,41 @@ export default function PaisaruleCloudLogin({
               <button
                 className="pr-cloud-register"
                 type="button"
-                onClick={openBusinessRegistration}
+                aria-disabled={!BUSINESS_REGISTRATION_BUTTON_ENABLED}
+                onClick={BUSINESS_REGISTRATION_BUTTON_ENABLED ? openBusinessRegistration : undefined}
               >
                 Create Business Account
               </button>
+
+              {/* PAISARULE_T7_RELEASE_DOWNLOAD_UI */}
+              {(import.meta.env.VITE_PAISARULE_WEB_ONLY === "1" || showReleaseDownloads === true) && (
+                <section
+                  className="pr-cloud-release-downloads"
+                  aria-label="Download PAISARULE"
+                >
+                  <h3>Download PAISARULE</h3>
+                  <div className="pr-cloud-release-download-grid">
+                    <a
+                      href="/downloads/windows"
+                      download
+                      className="pr-cloud-release-download-link"
+                      aria-label="Download PAISARULE for Windows"
+                    >
+                      <span>Windows</span>
+                      <small>Download EXE</small>
+                    </a>
+                    <a
+                      href="/downloads/android"
+                      download
+                      className="pr-cloud-release-download-link"
+                      aria-label="Download PAISARULE for Android"
+                    >
+                      <span>Android</span>
+                      <small>Download APK</small>
+                    </a>
+                  </div>
+                </section>
+              )}
 
               <dialog
                 ref={removalDialogRef}

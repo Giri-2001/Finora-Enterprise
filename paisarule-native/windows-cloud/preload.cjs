@@ -783,6 +783,7 @@ contextBridge.exposeInMainWorld("paisaruleNativeCustomers", Object.freeze({
     const binding = args[2];
 
     const allowed = [
+      "notification-customer",
       "collection-list",
       "collection-quote",
       "collection-save",
@@ -813,7 +814,7 @@ contextBridge.exposeInMainWorld("paisaruleNativeCustomers", Object.freeze({
     if (rawBody.length === 0) return denied();
 
     if (rawBody.length >
-        (operation.startsWith("collection-") ? 32768 : 11206656))
+        (operation === "notification-customer" ? 8192 : operation.startsWith("collection-") ? 32768 : 11206656))
       return denied();
 
     if (typeof binding !== "string") return denied();

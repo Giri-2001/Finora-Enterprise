@@ -154,6 +154,7 @@ export default function GlobalHeader({
   onLogout,
 
   notificationUnreadCount = 0,
+  onNotificationsClick,
 
 
 
@@ -1035,7 +1036,8 @@ export default function GlobalHeader({
 
             unreadCount={notificationUnreadCount}
 
-            disabled={true}
+            disabled={!onNotificationsClick}
+            onClick={onNotificationsClick}
 
           />
 
@@ -1086,9 +1088,9 @@ export default function GlobalHeader({
 
           disabled aria-disabled={true}
 
-          aria-label="PAISARULE Wallet unavailable"
+          aria-label="PAISARULE Wallet unavailable. Display placeholder only."
 
-          title="PAISARULE Wallet"
+          title="Wallet unavailable - display placeholder only"
 
           style={
             useTwoRowHeader
@@ -1189,12 +1191,7 @@ export default function GlobalHeader({
                   : undefined,
             }}
           >
-            {
-              walletBalanceDisplay.replace(
-                /^₹\s*/,
-                "₹ ",
-              )
-            }
+            {"\u20B9 1"}
           </span>
 
         </button>

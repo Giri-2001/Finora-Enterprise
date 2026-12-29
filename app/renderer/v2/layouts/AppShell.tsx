@@ -32,7 +32,9 @@
 // IMPORTS
 // ============================================================
 
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { ReactNode, ComponentProps, CSSProperties } from "react";
+import NotificationCenter from "../components/notifications/customer-notifications.T7/NotificationCenter.T7";
 
 import { useTheme } from "../themes/provider";
 
@@ -83,6 +85,11 @@ interface AppShellProps {
 
   notificationUnreadCount?: number;
 
+  notificationInbox?: Readonly<{
+    api: ComponentProps<typeof NotificationCenter>["api"];
+    scopeKey: string;
+  }>;
+
   onNotificationsClick?: () => void;
 
   onWalletClick?: () => void;
@@ -115,8 +122,7 @@ export default function AppShell({
   onLogout,
 
   notificationUnreadCount = 0,
-
-  onNotificationsClick,
+  notificationInbox,
 
   onWalletClick,
 }: AppShellProps) {
@@ -125,6 +131,50 @@ export default function AppShell({
   // ==========================================================
 
   const { theme } = useTheme();
+
+  const [openNotificationScope, setOpenNotificationScope] =
+    useState<string | null>(null);
+
+  const [notificationBadge, setNotificationBadge] =
+    useState<{ scopeKey: string; count: number } | null>(null);
+
+  const notificationScope = notificationInbox?.scopeKey;
+
+  const notificationOpen =
+    Boolean(
+      notificationInbox &&
+      notificationScope &&
+      openNotificationScope === notificationScope
+    );
+
+  useEffect(() => {
+    setOpenNotificationScope(null);
+    setNotificationBadge(null);
+  }, [notificationScope]);
+
+  const effectiveNotificationCount =
+    notificationInbox && notificationBadge &&
+    notificationBadge.scopeKey === notificationScope
+      ? notificationBadge.count
+      : notificationUnreadCount;
+
+  const updateNotificationBadge = useCallback((value: number) => {
+    if (!notificationScope || !Number.isSafeInteger(value) || value < 0) return;
+    setNotificationBadge(previous =>
+      previous?.scopeKey === notificationScope && previous.count === value
+        ? previous
+        : {scopeKey: notificationScope, count: value}
+    );
+  }, [notificationScope]);
+
+  function openNotifications() {
+    if (!notificationInbox || !notificationScope) return;
+    setOpenNotificationScope(notificationScope);
+  }
+
+  function closeNotifications() {
+    setOpenNotificationScope(null);
+  }
 
   const department =
     page === "reception"
@@ -213,13 +263,13 @@ export default function AppShell({
         cloudPreview={cloudPreview}
         cloudBusinessName={cloudBusinessName}
         cloudBusinessDate={cloudBusinessDate}
-        department={department}
-        onBack={onBack}
-        canGoBack={canGoBack}
+        department={notificationOpen ? "Notification Center" : department}
+        onBack={notificationOpen ? closeNotifications : onBack}
+        canGoBack={notificationOpen || canGoBack}
         onRefreshCurrentPage={onRefreshCurrentPage}
         onLogout={onLogout}
-        notificationUnreadCount={notificationUnreadCount}
-        onNotificationsClick={onNotificationsClick}
+        notificationUnreadCount={effectiveNotificationCount}
+        onNotificationsClick={notificationInbox ? openNotifications : undefined}
         onWalletClick={onWalletClick}
       />
 
@@ -247,7 +297,7 @@ export default function AppShell({
 
           boxSizing: "border-box",
 
-          display: "flex",
+          display: notificationOpen ? "none" : "flex",
 
           flexDirection: "column",
 
@@ -320,8 +370,43 @@ export default function AppShell({
           }}
         >
           {children}
+
+
         </div>
       </div>
+      {notificationOpen && notificationInbox && (
+        <div
+          className="pr-notification-page-v2"
+          role="region"
+          aria-label="Notification Center"
+          style={{
+            flex: "1 1 0",
+            minHeight: 0,
+            minWidth: 0,
+            width: "100%",
+            overflowY: "auto",
+            overflowX: "hidden",
+            boxSizing: "border-box",
+            background: theme.colors.background.page,
+            color: theme.colors.text.primary,
+            "--pn-surface": theme.colors.background.surface,
+            "--pn-muted-surface": theme.colors.background.surfaceMuted,
+            "--pn-text": theme.colors.text.primary,
+            "--pn-secondary": theme.colors.text.secondary,
+            "--pn-border": theme.colors.border.default,
+            "--pn-brand": theme.colors.brand.accent,
+            "--pn-shadow": theme.components.card.shadow
+          } as CSSProperties}
+        >
+          <NotificationCenter
+            key={notificationInbox.scopeKey}
+            api={notificationInbox.api}
+            scopeKey={notificationInbox.scopeKey}
+            onClose={closeNotifications}
+            onUnreadCount={updateNotificationBadge}
+          />
+        </div>
+      )}
     </main>
   );
 }
