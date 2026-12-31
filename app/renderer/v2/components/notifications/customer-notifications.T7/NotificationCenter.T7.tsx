@@ -149,7 +149,11 @@ function Card({
 
     return (
         <article className={
-            "pn-card" + (item.unread ? " pn-unread" : "")
+            "pn-card" +
+            (item.unread ? " pn-unread" : "") +
+            (item.status === "DELIVERED" ? " pn-card-delivered" :
+             item.status === "FAILED" ? " pn-card-failed" :
+             item.status === "SENT" ? " pn-card-sent" : "")
         }>
             <div className="pn-card-heading">
                 <Mail size={19} aria-hidden="true"/>

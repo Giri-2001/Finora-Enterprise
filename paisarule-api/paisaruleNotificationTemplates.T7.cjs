@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const crypto=require('node:crypto');
 
 const {
-  TYPES,safeText,formatMoney,formatDate
+  TYPES,safeText,formatMoney,formatDate,readReminderDetails
 }=require('./paisaruleNotificationEventContract.T7.cjs');
 
 const {
@@ -72,6 +72,14 @@ function createTemplates({logoPath}) {
     ];
 
     const p=event.event_payload || {};
+    const reminderType=['UPCOMING_EMI','OVERDUE_EMI']
+      .includes(event.notification_type);
+    const reminderData=reminderType ? readReminderDetails({
+      ...p,
+      type:event.notification_type,
+      sourceReference:event.source_reference,
+      amountPaise:event.amount_paise
+    }) : null;
 
     switch(event.notification_type) {
       case 'MEMBERSHIP_WELCOME':
@@ -122,8 +130,13 @@ function createTemplates({logoPath}) {
         hero=formatMoney(event.amount_paise);
         rows.push(
           ['Loan Number',safeText(p.loanNumber)],
+          ...(reminderData ? [['EMI Number',String(reminderData.emiNumber).padStart(2,'0')]] : []),
           ['Due Date',formatDate(event.business_date)],
-          ['Due Amount',hero]
+          ...(reminderData ? [
+            ['Upcoming EMI',formatMoney(reminderData.emiAmountPaise)],
+            ['Late Fee (if overdue)',formatMoney(reminderData.configuredLateFeePaise)],
+            ['Currently Due',hero]
+          ] : [['Due Amount',hero]])
         );
         break;
 
@@ -135,8 +148,13 @@ function createTemplates({logoPath}) {
         hero=formatMoney(event.amount_paise);
         rows.push(
           ['Loan Number',safeText(p.loanNumber)],
+          ...(reminderData ? [['EMI Number',String(reminderData.emiNumber).padStart(2,'0')]] : []),
           ['Due Date',formatDate(event.business_date)],
-          ['Overdue Amount',hero]
+          ...(reminderData ? [
+            ['Overdue EMI',formatMoney(reminderData.emiAmountPaise)],
+            ['Late Fee',formatMoney(reminderData.lateFeePaise)],
+            ['Total Overdue',hero]
+          ] : [['Overdue Amount',hero]])
         );
         break;
     }
@@ -145,10 +163,10 @@ function createTemplates({logoPath}) {
 
     const details=rows.map(([label,value])=>`
       <tr>
-        <td style="padding:12px;color:#475467;border-bottom:1px solid #E4E7EC;vertical-align:top;font-size:${event.notification_type === "MEMBERSHIP_WELCOME" ? 13 : 15}px;">
+        <td style="padding:12px;color:#475467;border-bottom:1px solid #E4E7EC;vertical-align:top;font-size:${(event.notification_type === "MEMBERSHIP_WELCOME" || reminderType) ? 13 : 15}px;">
           ${esc(label)}
         </td>
-        <td style="padding:12px;color:#101828;border-bottom:1px solid #E4E7EC;font-weight:700;font-size:${event.notification_type === "MEMBERSHIP_WELCOME" ? 15 : 17}px;overflow-wrap:anywhere;">
+        <td style="padding:12px;color:#101828;border-bottom:1px solid #E4E7EC;font-weight:700;font-size:${(event.notification_type === "MEMBERSHIP_WELCOME" || reminderType) ? 15 : 17}px;overflow-wrap:anywhere;">
           ${esc(value)}
         </td>
       </tr>`).join('');

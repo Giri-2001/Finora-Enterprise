@@ -95,6 +95,7 @@ function buildRemindersOverduesReport(snapshot) {
                 dueDate: balance.dueDate,
                 dueAmount: balance.dueAmount,
                 lateFee: balance.lateFee,
+                configuredLateFee: loan.lateFee,
                 status: date.status,
                 statusLabel: date.label,
                 tone: date.tone,

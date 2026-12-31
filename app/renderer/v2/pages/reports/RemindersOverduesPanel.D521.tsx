@@ -257,6 +257,10 @@ export default function RemindersOverduesPanel({
 
         let timer: number | undefined;
 
+        // Reset only when the report lifecycle is replaced.
+        // Background refresh must not hide a verified table.
+        setState({ kind: "loading" });
+
         function clearTimer(): void {
             if (timer !== undefined) {
                 window.clearTimeout(timer);
@@ -286,8 +290,6 @@ export default function RemindersOverduesPanel({
             const started = performance.now();
 
             let nextDelay = REMINDER_REFRESH_INTERVAL_MS;
-
-            setState({ kind: "loading" });
 
             try {
                 const report =

@@ -73,6 +73,51 @@ function formatDate(value) {
  * No financial operation is performed by this module.
  */
 
+function readReminderDetails(input) {
+  const keys=[
+    'emiNumber',
+    'emiAmountPaise',
+    'lateFeePaise',
+    'configuredLateFeePaise'
+  ];
+
+  if (keys.every(key=>input[key]===undefined)) {
+    // Original queued events have no financial fee evidence.
+    // Never invent missing historical late fees.
+    return null;
+  }
+
+  if (!['UPCOMING_EMI','OVERDUE_EMI'].includes(input.type)) {
+    throw Error('NOTIFICATION_REMINDER_TYPE_INVALID');
+  }
+
+  const emiNumber=input.emiNumber;
+
+  if (!Number.isSafeInteger(emiNumber) || emiNumber<=0 ||
+      !safeText(input.sourceReference).endsWith(':EMI:'+emiNumber)) {
+    throw Error('NOTIFICATION_REMINDER_EMI_INVALID');
+  }
+
+  const emiAmountPaise=paise(input.emiAmountPaise);
+  const lateFeePaise=paise(input.lateFeePaise);
+  const configuredLateFeePaise=paise(input.configuredLateFeePaise);
+
+  const expected=input.type==='OVERDUE_EMI'
+    ? paise(BigInt(emiAmountPaise)+BigInt(lateFeePaise))
+    : emiAmountPaise;
+
+  if (paise(input.amountPaise)!==expected) {
+    throw Error('NOTIFICATION_REMINDER_TOTAL_MISMATCH');
+  }
+
+  return Object.freeze({
+    emiNumber,
+    emiAmountPaise,
+    lateFeePaise,
+    configuredLateFeePaise
+  });
+}
+
 function buildFinancialEvent(input) {
   if (!input || !TYPES.slice(1).includes(input.type)) {
     throw Error('NOTIFICATION_EVENT_TYPE_INVALID');
@@ -122,6 +167,8 @@ function buildFinancialEvent(input) {
 
   if (reminder) {
     payload.reminderDate=dateOnly(input.reminderDate);
+    const details=readReminderDetails(input);
+    if (details) Object.assign(payload,details);
   }
 
   if (input.type==='UPCOMING_EMI' &&
@@ -172,5 +219,6 @@ module.exports=Object.freeze({
   paise,
   formatMoney,
   formatDate,
+  readReminderDetails,
   buildFinancialEvent
 });

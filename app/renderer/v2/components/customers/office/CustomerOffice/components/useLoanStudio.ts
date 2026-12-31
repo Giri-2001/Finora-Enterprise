@@ -7,7 +7,7 @@ import {
 } from "./GoldCloudLoanStudioContract.T4R19G2F";
 
 // ============================================================
-// FINORA ENTERPRISE OS™
+// FINORA ENTERPRISE OSâ„¢
 // LOAN STUDIO STATE / BUSINESS ENGINE
 //
 // RESPONSIBILITY:
@@ -35,7 +35,7 @@ import {
 //   created loan + active customer.
 // - STANDARD Loan behaviour remains backward compatible.
 // - GOLD entry only changes INITIAL launch state.
-// - Existing Steps 2–6 remain authoritative.
+// - Existing Steps 2â€“6 remain authoritative.
 //
 // FINANCIAL PERSISTENCE RULE:
 //
@@ -62,9 +62,9 @@ import {
 //
 // <LoanStudio />
 //
-// â†’ Step 1
-// â†’ empty principal
-// â†’ existing workflow unchanged
+// Ã¢â€ â€™ Step 1
+// Ã¢â€ â€™ empty principal
+// Ã¢â€ â€™ existing workflow unchanged
 //
 // GOLD:
 //
@@ -75,9 +75,9 @@ import {
 //   goldStepOne={preparedGoldStepOne}
 // />
 //
-// â†’ Step 2
-// â†’ sanctioned Gold principal preloaded
-// â†’ Gold Step-1 snapshot remains available to shared workflow
+// Ã¢â€ â€™ Step 2
+// Ã¢â€ â€™ sanctioned Gold principal preloaded
+// Ã¢â€ â€™ Gold Step-1 snapshot remains available to shared workflow
 //
 // VERSION : 2.6
 // STATUS  : Production + Gold Entry Foundation
@@ -1530,13 +1530,16 @@ export function useLoanStudio({
   ]);
 
   /* ==========================================================
-     STEP 3 — DOCUMENT EVIDENCE
+     STEP 3 â€” DOCUMENT EVIDENCE
   ========================================================== */
 
   const [documents, setDocuments] =
     useState<DocumentsStudioItem[]>(
       initialDraftDocuments,
     );
+
+  const hf1DocumentsRef = useRef(documents);
+  hf1DocumentsRef.current = documents;
 
   useEffect(() => {
     const restoredCustomerId =
@@ -1550,6 +1553,19 @@ export function useLoanStudio({
       restoredDocumentsCustomerIdRef.current =
         "";
 
+      return;
+    }
+
+    // HF1: A customer selection is not document deletion.
+    // Keep Cloud Standard evidence until the server confirms
+    // the existing draft transition or the user recovers it.
+    if (
+      draftMode === "STANDARD" &&
+      cloudCustomerMode &&
+      requiresCloudLoanWorkspace() &&
+      isCurrentCloudRecoveryScope() &&
+      cloudRecoveryReady
+    ) {
       return;
     }
 
@@ -1865,7 +1881,7 @@ export function useLoanStudio({
   const [durationType, setDurationType] = useState(() => readInitialDraftString("durationType", "months"));
 
   /* ==========================================================
-     STEP 1 â†’ STEP 2 REPAYMENT SYNC
+     STEP 1 Ã¢â€ â€™ STEP 2 REPAYMENT SYNC
   ========================================================== */
 
   const syncedRepaymentType =
@@ -3322,7 +3338,10 @@ export function useLoanStudio({
     // Do not silently discard documents or report
     // a successful save before media upload exists.
 
-    const verifiedDocumentManifest = documents.map(document => {
+    const transitionSourceCustomerId =
+      getHf1ConfirmedDocumentCustomer();
+
+    const verifiedDocumentManifest = hf1DocumentsRef.current.map(document => {
       const item = document as DocumentsStudioItem & {
         mediaId?: string;
         sha256?: string;
@@ -3333,8 +3352,13 @@ export function useLoanStudio({
           typeof item.mediaId !== "string" ||
           !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(item.mediaId) ||
           typeof item.sha256 !== "string" ||
-          !/^[a-f0-9]{64}$/.test(item.sha256) ||
-          item.customerId !== verifiedCloudSelectedCustomer.customerId) {
+          !/^[a-f0-9]{64}$/.test(item.sha256) ||           (
+             item.customerId !== verifiedCloudSelectedCustomer.customerId &&
+             (
+               !transitionSourceCustomerId ||
+               item.customerId !== transitionSourceCustomerId
+             )
+           )) {
         throw Error("LOAN_PRIVATE_MEDIA_NOT_VERIFIED");
       }
 
@@ -3435,7 +3459,78 @@ export function useLoanStudio({
     new Map<string, Awaited<ReturnType<typeof prepareCloudLoanDocument>>>()
   );
 
-  function isVerifiedCloudDocument(item: DocumentsStudioItem): boolean {
+  function getHf1ConfirmedDocumentCustomer(): string | undefined {
+    if (
+      draftMode !== "STANDARD" ||
+      !cloudCustomerMode ||
+      !cloudRecoveryReady ||
+      !isCurrentCloudRecoveryScope() ||
+      documentUploadBusyRef.current ||
+      cloudDocumentUploadFailure ||
+      cloudRecoveryOperationRef.current ||
+      cloudFinalBusyRef.current ||
+      hasPendingFinalLoan()
+    ) {
+      return undefined;
+    }
+
+    try {
+      const snapshot = cloudExplicitSaveRef.current?.snapshot();
+      const draft = snapshot?.draft;
+      const items = hf1DocumentsRef.current;
+
+      if (
+        !snapshot ||
+        !snapshot.synchronized ||
+        snapshot.busy ||
+        snapshot.recoveryRequired ||
+        snapshot.state !== "SYNCED" ||
+        !draft ||
+        draft.mode !== "STANDARD" ||
+        draft.status !== "UNFINISHED" ||
+        typeof draft.payload.customerId !== "string" ||
+        !/^PAISA-CUS-(?!000000$)\d{6}$/.test(draft.payload.customerId) ||
+        !Array.isArray(draft.payload.documents) ||
+        draft.payload.documents.length !== items.length ||
+        items.length === 0
+      ) {
+        return undefined;
+      }
+
+      const sourceCustomerId = draft.payload.customerId;
+      const ids = new Set<string>();
+
+      for (let index = 0; index < items.length; index++) {
+        const item = items[index] as DocumentsStudioItem & {
+          mediaId?: string;
+        };
+
+        const manifestItem = draft.payload.documents[index];
+
+        if (
+          !isVerifiedCloudDocument(item, sourceCustomerId) ||
+          typeof item.mediaId !== "string" ||
+          ids.has(item.mediaId) ||
+          !manifestItem ||
+          manifestItem.mediaId !== item.mediaId
+        ) {
+          return undefined;
+        }
+
+        ids.add(item.mediaId);
+      }
+
+      return sourceCustomerId;
+
+    } catch {
+      return undefined;
+    }
+  }
+
+  function isVerifiedCloudDocument(
+    item: DocumentsStudioItem,
+    expectedCustomerId = activeCustomerId,
+  ): boolean {
     const document = item as DocumentsStudioItem & {
       mediaId?: string;
       sha256?: string;
@@ -3447,9 +3542,9 @@ export function useLoanStudio({
       /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(document.mediaId) &&
       typeof document.sha256 === "string" &&
       /^[a-f0-9]{64}$/.test(document.sha256) &&
-      typeof activeCustomerId === "string" &&
-      /^PAISA-CUS-(?!000000$)\d{6}$/.test(activeCustomerId) &&
-      document.customerId === activeCustomerId &&
+      typeof expectedCustomerId === "string" &&
+      /^PAISA-CUS-(?!000000$)\d{6}$/.test(expectedCustomerId) &&
+      document.customerId === expectedCustomerId &&
       typeof document.size === "number" &&
       Number.isSafeInteger(document.size) &&
       document.size >= 1 &&
@@ -5477,6 +5572,14 @@ export function useLoanStudio({
       const coordinator =
         cloudExplicitSaveRef.current;
 
+      const beforeTransition = coordinator.snapshot();
+      const previousDocuments = hf1DocumentsRef.current;
+
+      const requiresHf1Refresh =
+        previousDocuments.length > 0 &&
+        beforeTransition.draft?.payload.customerId !== payload.customerId &&
+        getHf1ConfirmedDocumentCustomer() !== undefined;
+
       const confirmed = await coordinator.save(
         step as LoanDraftStep,
         payload,
@@ -5512,6 +5615,95 @@ export function useLoanStudio({
         ]) !== cloudCustomerScopeKey
       ) {
         return false;
+      }
+
+      if (requiresHf1Refresh) {
+        const saved = coordinator.snapshot();
+        const draft = saved.draft;
+        const targetCustomerId = payload.customerId;
+
+        if (
+          !saved.synchronized ||
+          saved.recoveryRequired ||
+          saved.state !== "SYNCED" ||
+          !draft ||
+          !beforeTransition.draft ||
+          draft.mode !== "STANDARD" ||
+          draft.status !== "UNFINISHED" ||
+          draft.draftId !== beforeTransition.draft.draftId ||
+          draft.revision <= beforeTransition.draft.revision ||
+          typeof targetCustomerId !== "string" ||
+          draft.payload.customerId !== targetCustomerId ||
+          !sameLoanDraftPayload(draft.payload,payload) ||
+          hf1DocumentsRef.current !== previousDocuments
+        ) {
+          throw Error("HF1_DOCUMENT_TRANSITION_NOT_CONFIRMED");
+        }
+
+        const recovered = await recoverCloudLoanDocuments({
+          draftId: draft.draftId,
+          customerId: targetCustomerId,
+          browserBinding: currentScope.binding,
+        });
+
+        const latest = coordinator.snapshot();
+
+        if (
+          !cloudSaveMountedRef.current ||
+          !isCurrentCloudRecoveryScope() ||
+          cloudExplicitSaveRef.current !== coordinator ||
+          !latest.synchronized ||
+          latest.recoveryRequired ||
+          latest.draft?.draftId !== draft.draftId ||
+          latest.draft?.revision !== draft.revision ||
+          latest.draft?.payload.customerId !== targetCustomerId ||
+          hf1DocumentsRef.current !== previousDocuments ||
+          recovered.draftId !== draft.draftId ||
+          recovered.customerId !== targetCustomerId ||
+          recovered.revision !== draft.revision ||
+          recovered.manifestSyncRequired ||
+          recovered.documents.length !== previousDocuments.length
+        ) {
+          throw Error("HF1_DOCUMENT_REFRESH_CONTEXT_CHANGED");
+        }
+
+        const refreshed: DocumentsStudioItem[] =
+          previousDocuments.map(previous => {
+            const oldItem = previous as DocumentsStudioItem & {
+              mediaId?: string;
+              sha256?: string;
+            };
+
+            const matches = recovered.documents.filter(
+              item => item.mediaId === oldItem.mediaId
+            );
+
+            if (matches.length !== 1) {
+              throw Error("HF1_DOCUMENT_REFRESH_IDENTITY_MISMATCH");
+            }
+
+            const item = matches[0];
+
+            if (
+              !isVerifiedCloudDocument(item, targetCustomerId) ||
+              item.sha256 !== oldItem.sha256 ||
+              item.size !== oldItem.size ||
+              item.mimeType !== oldItem.mimeType ||
+              item.categoryId !== oldItem.categoryId
+            ) {
+              throw Error("HF1_DOCUMENT_REFRESH_INTEGRITY_MISMATCH");
+            }
+
+            return {
+              ...item,
+              url: previous.url,
+            };
+          });
+
+        // Only server-verified metadata can replace the old
+        // customer association. No upload or deletion occurs.
+        hf1DocumentsRef.current = refreshed;
+        setDocuments(refreshed);
       }
 
       // Automatic persistence confirms the exact submitted
@@ -7744,13 +7936,13 @@ export function useLoanStudio({
    GOLD flow:
 
    Loan persisted
-        â†“
+        Ã¢â€ â€œ
    Build physical custody request
-        â†“
+        Ã¢â€ â€œ
    Re-load latest Gold Storage state
-        â†“
+        Ã¢â€ â€œ
    Re-check Rack capacity
-        â†“
+        Ã¢â€ â€œ
    Persist OCCUPIED custody allocation
 
    If custody fails, the just-created Loan is removed through
@@ -7974,7 +8166,7 @@ Loan Number: ${finalizedLoanNumber}`,
 
 
   /* ==========================================================
-     APPROVE / CREATE LOAN — GLOBAL PROCESSING WRAPPER
+     APPROVE / CREATE LOAN â€” GLOBAL PROCESSING WRAPPER
   ========================================================== */
 
   async function handleApproveLoan(): Promise<void> {

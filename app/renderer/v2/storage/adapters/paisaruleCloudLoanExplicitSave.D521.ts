@@ -126,11 +126,30 @@ export function createCloudLoanExplicitSave(
         state.draft?.mode === "STANDARD"
       ) {
 
+        // Standard unfinished drafts may change customer.
+        // Existing private documents must retain identical references.
+        // The server validates and reassigns them atomically.
         if (
           state.draft.payload.customerId !==
             submitted.customerId
         ) {
-          return false;
+          const previousDocuments =
+            state.draft.payload.documents;
+
+          const nextDocuments = submitted.documents;
+
+          if (
+            typeof submitted.customerId !== "string" ||
+            !/^PAISA-CUS-(?!000000$)\d{6}$/.test(
+              submitted.customerId
+            ) ||
+            !Array.isArray(previousDocuments) ||
+            !Array.isArray(nextDocuments) ||
+            canonical(previousDocuments) !==
+              canonical(nextDocuments)
+          ) {
+            return false;
+          }
         }
 
         state = await controller.save(

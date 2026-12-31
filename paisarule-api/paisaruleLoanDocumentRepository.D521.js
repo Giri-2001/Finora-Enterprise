@@ -361,7 +361,18 @@ function createLoanDocumentRepository({
             fail("DOCUMENT_RESERVATION_CONFLICT");
         }
 
-        const replay = lifecycle.reserveUpload(
+        if (
+            record.mediaId !== metadata.mediaId ||
+            record.documentId !== metadata.documentId ||
+            record.requestId !== metadata.requestId ||
+            record.draftId !== metadata.draftId ||
+            record.customerId !== metadata.customerId ||
+            record.loanId !== null
+        ) {
+            fail("DOCUMENT_REQUEST_IDENTITY_MISMATCH");
+        }
+
+const replay = lifecycle.reserveUpload(
 
             input,
 

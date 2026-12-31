@@ -385,6 +385,18 @@
     border-top: 3px solid #ef4444;
 }
 
+.pn-card.pn-card-delivered {
+    border-top: 3px solid #10b981;
+}
+
+.pn-card.pn-card-failed {
+    border-top: 3px solid #ef4444;
+}
+
+.pn-card.pn-card-sent {
+    border-top: 3px solid #3b82f6;
+}
+
 .pn-card-heading {
     font-size: 15px;
     font-weight: 700;

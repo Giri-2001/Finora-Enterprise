@@ -144,7 +144,15 @@ function mapDocumentRow(
 
     if (
         row.request_fingerprint !==
-        lifecycle.fingerprint(metadata)
+        lifecycle.fingerprint({
+            ...metadata,
+            customerId:
+                row.upload_customer_id == null
+                    ? metadata.customerId
+                    : integrity.validateTextIdentity(
+                        row.upload_customer_id
+                    )
+        })
     ) {
         fail("DATABASE_DOCUMENT_FINGERPRINT_MISMATCH");
     }

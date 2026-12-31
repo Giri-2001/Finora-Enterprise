@@ -621,7 +621,7 @@ function createLoanDraftRepository(client,scope){
         await verifyTransactionScope();
 
         const locked=await client.query(`
-            SELECT ${RETURNING}
+            SELECT owner_id, business_id, branch_id, ${RETURNING}
             FROM public.paisarule_loan_drafts
             WHERE owner_id=$1
               AND business_id=$2
@@ -641,6 +641,121 @@ function createLoanDraftRepository(client,scope){
             currentStep,
             JSON.parse(payload)
         );
+
+
+        // HF1: Atomic verified document reassociation.
+        // Existing caller retains transaction ownership.
+
+        const previousCustomerId =
+            locked.rows[0].draft_payload?.customerId ?? null;
+
+        const nextCustomerId =
+            JSON.parse(payload)?.customerId ?? null;
+
+        if (
+            locked.rows[0].mode === "STANDARD" &&
+            previousCustomerId !== nextCustomerId
+        ) {
+            const {
+                reassociateDraftDocuments
+            } = require(
+                "./paisaruleLoanDraftDocumentReassociation.HF1.cjs"
+            );
+
+            const {
+                resolveLoanCustomer
+            } = require(
+                "./paisaruleLoanCustomerAdapter.D521.cjs"
+            );
+
+            const {
+                mapDocumentRow
+            } = require(
+                "./paisaruleLoanDocumentRowMapper.D521.js"
+            );
+
+            const transitionScope = Object.freeze({
+                ownerId: keys[0],
+                businessId: keys[1],
+                branchId: keys[2]
+            });
+
+            await reassociateDraftDocuments({
+                client,
+                scope: transitionScope,
+                lockedDraft: locked.rows[0],
+                nextCustomerId,
+                verifyTransactionScope,
+
+                async resolveActiveCustomer({
+                    client: actualClient,
+                    scope: actualScope,
+                    customerId
+                }) {
+                    if (
+                        actualClient !== client ||
+                        actualScope.ownerId !== keys[0] ||
+                        actualScope.businessId !== keys[1] ||
+                        actualScope.branchId !== keys[2]
+                    ) {
+                        fail("LOAN_TRANSACTION_SCOPE_MISMATCH");
+                    }
+
+                    await verifyTransactionScope();
+
+                    const found = await client.query(`
+                        SELECT
+                            owner_id,
+                            business_id,
+                            branch_id,
+                            customer_id,
+                            profile
+                        FROM public.paisarule_customers
+                        WHERE owner_id=$1
+                          AND business_id=$2
+                          AND branch_id=$3
+                          AND customer_id=$4
+                        FOR SHARE
+                    `,[...keys,customerId]);
+
+                    if (found.rowCount !== 1) {
+                        return null;
+                    }
+
+                    const row = found.rows[0];
+
+                    if (
+                        row.owner_id !== keys[0] ||
+                        row.business_id !== keys[1] ||
+                        row.branch_id !== keys[2] ||
+                        row.customer_id !== customerId
+                    ) {
+                        fail("DOCUMENT_CUSTOMER_SCOPE_MISMATCH");
+                    }
+
+                    const customer =
+                        resolveLoanCustomer(row.profile);
+
+                    if (customer.customerId !== customerId) {
+                        fail("DOCUMENT_CUSTOMER_SCOPE_MISMATCH");
+                    }
+
+                    return Object.freeze({
+                        ...transitionScope,
+                        customerId: customer.customerId,
+                        active: true
+                    });
+                },
+
+                mapDocumentRow(row) {
+                    return mapDocumentRow(
+                        row,
+                        transitionScope,
+                        { maxFileBytes: 8388608 }
+                    );
+                }
+            });
+        }
 
         const result=await client.query(`
             UPDATE public.paisarule_loan_drafts

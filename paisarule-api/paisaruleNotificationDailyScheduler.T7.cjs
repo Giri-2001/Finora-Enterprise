@@ -2,7 +2,8 @@
 
 const {
     dateOnly,
-    safeText
+    safeText,
+    paise
 }=require("./paisaruleNotificationEventContract.T7.cjs");
 
 const {
@@ -81,7 +82,14 @@ function buildDailyEvents(report,day){
         }
 
         const dueDate=dateOnly(row.dueDate);
-        const amountPaise=moneyPaise(row.dueAmount);
+        const overdue=dueDate<day;
+        const emiAmountPaise=moneyPaise(row.dueAmount);
+        const lateFeePaise=moneyPaise(row.lateFee);
+        const configuredLateFeePaise=moneyPaise(row.configuredLateFee);
+
+        const amountPaise=overdue
+            ? paise(BigInt(emiAmountPaise)+BigInt(lateFeePaise))
+            : emiAmountPaise;
 
         if(amountPaise==="0"){
             continue;
@@ -119,7 +127,11 @@ function buildDailyEvents(report,day){
             // Actual server scheduler date.
             reminderDate:day,
 
-            // Exact original report amount.
+            // Exact authoritative installment evidence.
+            emiNumber:installment,
+            emiAmountPaise,
+            lateFeePaise,
+            configuredLateFeePaise,
             amountPaise
         }));
     }
