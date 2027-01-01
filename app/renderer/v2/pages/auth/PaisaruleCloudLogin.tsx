@@ -10,6 +10,12 @@ import {
 } from "./paisaruleOwnerAuthClient.D521";
 import { lazy, Suspense } from "react";
 
+import {
+  readOwnerAccessRestriction,
+  ownerAccessMessage,
+  ownerAccessPopup
+} from "./paisaruleOwnerAccessNotice.T2";
+
 const BUSINESS_REGISTRATION_BUTTON_ENABLED = false;
 
 const PaisaruleBusinessRegistration = lazy(
@@ -524,6 +530,13 @@ export default function PaisaruleCloudLogin({
         Record<string, unknown>;
 
       if (data.success === false) {
+
+        const restriction =
+          readOwnerAccessRestriction(data);
+
+        if (restriction) {
+          return restriction;
+        }
 
         if (data.status === "ALREADY_LOGGED_IN") {
 
@@ -1050,7 +1063,8 @@ export default function PaisaruleCloudLogin({
     message === "Already logged in on another device. Please log out there before signing in.";
 
   const loginPopup =
-    alreadyLoggedIn
+    ownerAccessPopup(message) ??
+    (alreadyLoggedIn
       ? {
           title: "Already Logged In",
           description: "Your account is active on another device.",
@@ -1081,7 +1095,7 @@ export default function PaisaruleCloudLogin({
           detail: "Please try again later.",
           action: "Try Again"
         }
-      : null;
+      : null);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [registrationOpen, setRegistrationOpen] = useState(
     () => /^\/business-registration\/?$/.test(window.location.pathname)
@@ -1355,6 +1369,20 @@ export default function PaisaruleCloudLogin({
         );
 
         onAuthenticated(result);
+
+        return;
+      }
+
+      const restriction =
+        readOwnerAccessRestriction(result);
+
+      if (restriction) {
+
+        setPassword("");
+
+        setRemoteConflict(null);
+
+        setMessage(ownerAccessMessage(restriction));
 
         return;
       }

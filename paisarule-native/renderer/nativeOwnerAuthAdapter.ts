@@ -4,6 +4,10 @@ import type {
   OwnerRecoveryResult
 } from "../../app/renderer/v2/pages/auth/paisaruleOwnerAuthClient.D521";
 
+import {
+  readOwnerAccessRestriction
+} from "../../app/renderer/v2/pages/auth/paisaruleOwnerAccessNotice.T2";
+
 type NativeAuthBridge = Readonly<{
   recoverSession: () => Promise<unknown>;
 
@@ -232,6 +236,13 @@ export async function loginCloudOwner(
       const data = result as Record<string, unknown>;
 
       if (data.success === false) {
+
+        const restriction =
+          readOwnerAccessRestriction(data);
+
+        if (restriction) {
+          return restriction;
+        }
 
         switch (data.status) {
 

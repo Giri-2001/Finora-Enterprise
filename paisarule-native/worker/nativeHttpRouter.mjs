@@ -364,6 +364,14 @@ export function createNativeHttpRouter({
           await auth.login(credentials, request);
 
         if (result?.success !== true) {
+
+          const restriction =
+            projectTask2OwnerRestriction(result);
+
+          if (restriction) {
+            return reply(403,restriction);
+          }
+
           return mapFailure(result);
         }
 
@@ -632,3 +640,65 @@ export function createNativeHttpRouter({
 
   return Object.freeze({ handle });
 }
+// TASK2_RESTRICTION_PROJECTION_BEGIN
+
+function projectTask2OwnerRestriction(data) {
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data) ||
+    data.success !== false ||
+    ![
+      "OWNER_ACCESS_BLOCKED",
+      "OWNER_ACCESS_MAINTENANCE"
+    ].includes(data.status)
+  ) {
+    return null;
+  }
+
+  for (const key of ["startsAt","endsAt"]) {
+
+    const value=data[key];
+
+    if (
+      typeof value !== "string" ||
+      !Number.isFinite(Date.parse(value)) ||
+      new Date(value).toISOString() !== value
+    ) {
+      return null;
+    }
+  }
+
+  if (
+    Date.parse(data.endsAt) <=
+    Date.parse(data.startsAt)
+  ) {
+    return null;
+  }
+
+  for (const key of [
+    "sessionToken",
+    "bearerToken",
+    "recoveryToken",
+    "authorization",
+    "binding",
+    "flowBinding",
+    "intentId",
+    "challengeId"
+  ]) {
+
+    if (key in data) {
+      return null;
+    }
+  }
+
+  return Object.freeze({
+    success:false,
+    status:data.status,
+    startsAt:data.startsAt,
+    endsAt:data.endsAt
+  });
+}
+
+// TASK2_RESTRICTION_PROJECTION_END

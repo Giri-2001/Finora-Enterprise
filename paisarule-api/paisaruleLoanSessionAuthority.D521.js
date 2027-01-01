@@ -74,6 +74,10 @@ const OPERATIONS=new Set([
     "COLLECTION_SAVE",
     "COLLECTION_LIST",
     "COLLECTION_RECOVER",
+    "COLLECTION_DISCOVER",
+    "COLLECTION_PREPARE",
+    "COLLECTION_CANCEL",
+    "COLLECTION_ACKNOWLEDGE",
     "CREATE",
     "SAVE", "REMOVE_DOCUMENT", "REJECT_DRAFT",
     "GET",
@@ -82,6 +86,9 @@ const OPERATIONS=new Set([
 
 const WRITE_OPERATIONS=new Set([
     "COLLECTION_SAVE",
+    "COLLECTION_PREPARE",
+    "COLLECTION_CANCEL",
+    "COLLECTION_ACKNOWLEDGE",
     "CREATE",
     "SAVE", "REMOVE_DOCUMENT", "REJECT_DRAFT", "FINAL_COMMIT"
 ]);
@@ -275,6 +282,10 @@ function createLoanSessionAuthority(options){
 
                 url:operation==="COLLECTION_SAVE"
                     ?"/owner/storage/collections/save"
+                    :["COLLECTION_PREPARE",
+                      "COLLECTION_CANCEL",
+                      "COLLECTION_ACKNOWLEDGE"].includes(operation)
+                    ?"/owner/storage/collections/recover"
                     :operation==="FINAL_COMMIT"
                     ?"/owner/storage/loans/draft/commit"
                     :operation==="CREATE"

@@ -66,6 +66,10 @@ import type {
   OwnerCloudSession
 } from "./paisaruleOwnerAuthClient.D521";
 
+import {
+  watchBrowserOwnerRevocation
+} from "./paisaruleBrowserRevocation.T2";
+
 type Props = {
   session: OwnerCloudSession;
   onLogout: () => void;
@@ -1529,9 +1533,38 @@ function invalidateCloudContext(preservePage = false){
 
     void check("validate");
 
+    // PAISARULE TASK2 HF2: Website-only remote revocation.
+    const stopRevocationWatch =
+      window.location.origin === "https://paisarule.com" &&
+      !("paisaruleNativeAuth" in window)
+        ? watchBrowserOwnerRevocation(session, () => {
+            if (
+              !active ||
+              terminal ||
+              logoutRef.current ||
+              logoutPendingRef.current
+            ) return;
+
+            terminal = true;
+            authorized = false;
+            networkLocked = false;
+
+            requestRef.current?.abort();
+
+            try {
+              clearReloadNavigation();
+              invalidateCloudContext();
+            } finally {
+              setPhase("SESSION_LOCK");
+              onLogout();
+            }
+          })
+        : () => {};
+
     return ()=>{
 
       active=false;
+      stopRevocationWatch();
 
       mountedRef.current=false;
       requestRef.current?.abort();

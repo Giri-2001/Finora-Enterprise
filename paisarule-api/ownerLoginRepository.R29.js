@@ -3,6 +3,10 @@
 const crypto=require("node:crypto");
 
 const {
+  readLoginAccess
+}=require("./paisaruleSubscriberAccessRepository.T2.cjs");
+
+const {
   verifyOwnerPassword
 }=require("./ownerPasswordSecurity");
 
@@ -183,6 +187,22 @@ function createOwnerLoginRepository({
       ){
 
         return await rollback(INVALID);
+      }
+
+      // TASK2: Password verified and owner row locked.
+      // Do not create or recover a session during a restriction.
+
+      const subscriberAccess =
+        await readLoginAccess(client,owner.owner_id);
+
+      if (subscriberAccess.allowed !== true) {
+
+        return await rollback({
+          success:false,
+          status:subscriberAccess.status,
+          startsAt:subscriberAccess.startsAt,
+          endsAt:subscriberAccess.endsAt
+        });
       }
 
       // Only expired sessions may be automatically

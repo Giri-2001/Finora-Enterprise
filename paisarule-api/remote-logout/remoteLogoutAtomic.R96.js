@@ -17,6 +17,10 @@ const {
     issueReplacementSession
 } = require("./remoteLogoutHandoff.R95.js");
 
+const {
+    readLoginAccess
+} = require("../paisaruleSubscriberAccessRepository.T2.cjs");
+
 function equalDigest(a,b) {
 
     return (
@@ -377,6 +381,19 @@ function createRemoteLogoutAtomic({
                         ? outcome.status
                         : "REMOTE_LOGOUT_INVALID"
                 });
+            }
+
+            // TASK2: Check again after successful OTP verification.
+            // Preserve the previous session if access is restricted.
+
+            const subscriberAccess =
+                await readLoginAccess(
+                    client,
+                    identity.ownerId
+                );
+
+            if (subscriberAccess.allowed !== true) {
+                return await finish(invalid());
             }
 
             // Revocation, consumption and replacement share one transaction.

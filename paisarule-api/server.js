@@ -866,6 +866,18 @@ const {
   createRegistrationCloudAdminPendingRoute
 } = require("./registrationCloudAdminPendingRoute");
 
+const prSubscriberAdminRoute =
+  require("./paisaruleSubscriberAdminRoute.T2.cjs")
+    .createSubscriberAdminRoute({
+      enabled:
+        !!dbPool &&
+        !!prCloudAdminGateway.registrationAuth &&
+        process.env.PAISARULE_CLOUD_ADMIN_RELEASE_APPROVED === "1",
+      pool: dbPool,
+      registrationAuth:
+        prCloudAdminGateway.registrationAuth || null
+    });
+
 const prCloudAdminPendingCloudRoute =
   createRegistrationCloudAdminPendingRoute({
     enabled:
@@ -1220,6 +1232,10 @@ const server = http.createServer(async (req, res) => {
     !!process.env.RAILWAY_PROJECT_ID &&
     await prCloudAdminReviewCloudRoute(req, res)
   ) {
+    return;
+  }
+
+  if (await prSubscriberAdminRoute(req, res)) {
     return;
   }
 

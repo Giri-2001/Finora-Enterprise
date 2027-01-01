@@ -179,7 +179,31 @@ function createLoanReadRepository({
             fail("INCONSISTENT_STORED_LOAN");
         }
 
-        return loan;
+        // PAISARULE HF1: authoritative immutable creation time.
+        // Never trust a timestamp supplied inside loan_payload.
+
+        const created=row.created_at;
+
+        if(
+            !(created instanceof Date) &&
+            (
+                typeof created!=="string" ||
+                !/(?:Z|[+-][0-9]{2}:?[0-9]{2})$/i.test(created)
+            )
+        ){
+            fail("INVALID_SERVER_LOAN_CREATION_TIME");
+        }
+
+        const timestamp=new Date(created);
+
+        if(!Number.isFinite(timestamp.getTime())){
+            fail("INVALID_SERVER_LOAN_CREATION_TIME");
+        }
+
+        return {
+            ...loan,
+            createdAt:timestamp.toISOString()
+        };
     }
 
     async function listCustomerLoans(input){
@@ -217,6 +241,8 @@ function createLoanReadRepository({
                 loan_number,
 
                 customer_id,
+
+                created_at,
 
                 loan_payload
 
@@ -332,6 +358,7 @@ function createLoanReadRepository({
                     loan_id,
                     loan_number,
                     customer_id,
+                    created_at,
                     loan_payload
 
                 FROM public.paisarule_loans
@@ -456,6 +483,8 @@ function createLoanReadRepository({
                 loan_number,
 
                 customer_id,
+
+                created_at,
 
                 loan_payload
 

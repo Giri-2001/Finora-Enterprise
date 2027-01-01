@@ -928,6 +928,46 @@ final class CloudOwnerAuthController {
             JSONObject data = response.body;
 
             if (
+                response.httpStatus == 403 &&
+                data != null &&
+                Boolean.FALSE.equals(data.opt("success"))
+            ) {
+
+                String status = text(data,"status");
+
+                if (
+                    "OWNER_ACCESS_BLOCKED".equals(status) ||
+                    "OWNER_ACCESS_MAINTENANCE".equals(status)
+                ) {
+
+                    String startsAt = text(data,"startsAt");
+
+                    String endsAt = text(data,"endsAt");
+
+                    if (
+                        !data.has("sessionToken") &&
+                        !data.has("bearerToken") &&
+                        !data.has("recoveryToken") &&
+                        !data.has("authorization") &&
+                        !data.has("binding") &&
+                        !data.has("flowBinding") &&
+                        !data.has("intentId") &&
+                        !data.has("challengeId") &&
+                        time(endsAt) > time(startsAt)
+                    ) {
+
+                        JSONObject safe = fail(status);
+
+                        safe.put("startsAt",startsAt);
+
+                        safe.put("endsAt",endsAt);
+
+                        return safe;
+                    }
+                }
+            }
+
+            if (
                 response.httpStatus == 409 &&
                 "ALREADY_LOGGED_IN".equals(
                     text(data,"status")

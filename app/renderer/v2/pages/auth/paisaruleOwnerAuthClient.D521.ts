@@ -18,6 +18,11 @@ export type OwnerCloudSession = Readonly<{
   loginAt?: string;
 }>;
 
+import {
+  readOwnerAccessRestriction,
+  type OwnerAccessRestriction
+} from "./paisaruleOwnerAccessNotice.T2";
+
 type FailureStatus =
   | "ALREADY_LOGGED_IN"
   | "INVALID_CREDENTIALS"
@@ -26,6 +31,11 @@ type FailureStatus =
 
 export type OwnerCloudLoginResult =
   | OwnerCloudSession
+  | (OwnerAccessRestriction & Readonly<{
+      recoveryAvailable?: never;
+      maskedEmail?: never;
+      recoveryExpiresAt?: never;
+    }>)
   | Readonly<{
       success: false;
       status: FailureStatus;
@@ -409,6 +419,16 @@ export async function loginCloudOwner(
     );
 
     const data=await response.json();
+
+    if(response.status===403){
+
+      const restriction =
+        readOwnerAccessRestriction(data);
+
+      if(restriction) {
+        return restriction;
+      }
+    }
 
     if(response.status===429){
 

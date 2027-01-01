@@ -17,6 +17,10 @@
  * All failures are reduced to { accepted: false }.
  */
 
+const {
+  preparePremiumSecurityEmail
+} = require("./paisarulePremiumSecurityEmail.T2.cjs");
+
 const ENDPOINT = "https://api.resend.com/emails";
 
 const MESSAGE_ID =
@@ -66,6 +70,15 @@ function createRegistrationOtpResendTransport({
       return Object.freeze({ accepted: false });
     }
 
+    let premiumMessage;
+
+    try {
+      premiumMessage = preparePremiumSecurityEmail(message);
+    } catch {
+      // No provider request was made.
+      return Object.freeze({ accepted: false });
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -78,12 +91,7 @@ function createRegistrationOtpResendTransport({
           "Content-Type": "application/json",
           Accept: "application/json"
         },
-        body: JSON.stringify({
-          from: message.from,
-          to: [message.to],
-          subject: message.subject,
-          text: message.text
-        }),
+        body: JSON.stringify(premiumMessage),
         signal: controller.signal
       });
 

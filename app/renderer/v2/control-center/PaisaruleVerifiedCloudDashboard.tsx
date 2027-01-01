@@ -1,5 +1,6 @@
 import "./PaisaruleReviewPopupPremium.css";
-import { RefreshCw, LogOut, History, ArrowLeft } from "lucide-react";
+import { RefreshCw, LogOut, History, ArrowLeft, Users } from "lucide-react";
+import PaisaruleSubscribers from "./PaisaruleSubscribers.T2";
 import PaisaruleAdminOwnerContact from "./PaisaruleAdminOwnerContact";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PaisaruleRegistrationHistory from "./PaisaruleRegistrationHistory";
@@ -52,18 +53,24 @@ export function PaisaruleVerifiedCloudDashboard({
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
   const [historyRevision, setHistoryRevision] = useState(0);
+  function resolvePage(): "PENDING" | "HISTORY" | "SUBSCRIBERS" {
+
+    if (window.location.hash === "#subscribers") {
+      return "SUBSCRIBERS";
+    }
+
+    return window.location.hash === "#review-history"
+      ? "HISTORY" : "PENDING";
+  }
+
   const [activePage, setActivePage] =
-    useState<"PENDING" | "HISTORY">(
-      () => window.location.hash === "#review-history"
-        ? "HISTORY" : "PENDING"
+    useState<"PENDING" | "HISTORY" | "SUBSCRIBERS">(
+      resolvePage
     );
 
   useEffect(() => {
     function syncPage() {
-      setActivePage(
-        window.location.hash === "#review-history"
-          ? "HISTORY" : "PENDING"
-      );
+      setActivePage(resolvePage());
       window.scrollTo(0, 0);
     }
 
@@ -72,9 +79,15 @@ export function PaisaruleVerifiedCloudDashboard({
       window.removeEventListener("hashchange", syncPage);
   }, []);
 
-  function navigatePage(next: "PENDING" | "HISTORY") {
+  function navigatePage(
+    next: "PENDING" | "HISTORY" | "SUBSCRIBERS"
+  ) {
     window.location.hash =
-      next === "HISTORY" ? "review-history" : "pending";
+      next === "SUBSCRIBERS"
+        ? "subscribers"
+        : next === "HISTORY"
+          ? "review-history"
+          : "pending";
     setActivePage(next);
     window.scrollTo(0, 0);
   }
@@ -252,6 +265,20 @@ export function PaisaruleVerifiedCloudDashboard({
     }
   }
 
+  if (activePage === "SUBSCRIBERS") {
+
+    return (
+      <PaisaruleSubscribers
+        onUnauthorized={onUnauthorized}
+        onLogout={onLogout}
+        onBack={() => {
+          navigatePage("PENDING");
+          void refresh();
+        }}
+      />
+    );
+  }
+
   if (activePage === "HISTORY") {
     return (
       <main
@@ -342,6 +369,16 @@ export function PaisaruleVerifiedCloudDashboard({
           <p>New Business Registration Administration</p>
         </div>
         <div style={{display:"flex", gap:10, flexWrap:"wrap"}}>
+          <button
+            type="button"
+            className="pr-admin-action"
+            disabled={reviewBusy}
+            onClick={() => navigatePage("SUBSCRIBERS")}
+          >
+            <Users size={17} aria-hidden="true" />
+            Subscribers
+          </button>
+
           <button
             type="button"
             className="pr-admin-action"

@@ -435,6 +435,24 @@ function createOwnerAuthDispatch({
 
       if (
         result?.success===false &&
+        (
+          result.status==="OWNER_ACCESS_BLOCKED" ||
+          result.status==="OWNER_ACCESS_MAINTENANCE"
+        )
+      ) {
+
+        respond(res,403,{
+          success:false,
+          status:result.status,
+          startsAt:result.startsAt,
+          endsAt:result.endsAt
+        });
+
+        return true;
+      }
+
+      if (
+        result?.success===false &&
         result.status==="INVALID_CREDENTIALS"
       ) {
 
